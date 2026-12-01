@@ -1069,7 +1069,16 @@ const RADIANT_PANOMATIC: &[P] = &[
             sides: ["L", "R"],
         },
     ),
-    P::cont("Volume", 0.8, Display::GainCurve),
+    P::cont(
+        "Volume",
+        0.8,
+        Display::Custom(|v| {
+            let raw = (v.clamp(0.0, 1.0) * 320.0).round();
+            let value = raw * (1.0 / 256.0);
+            let gain = if value == 1.0 { value } else { ((value * 2.39789534).exp() - 1.0) * 0.1 };
+            if gain <= 0.0 { "-inf dB".to_owned() } else { format!("{:+.1} dB", 20.0 * gain.log10()) }
+        }),
+    ),
     P::menu("LFO Shape", 0.0, &["Sine", "Triangle", "Square"]),
     P::menu("LFO Target", 0.0, &["Off", "Pan", "Volume"]),
     P::cont("LFO Amount", 0.0, PERCENT),
@@ -1081,7 +1090,7 @@ const RADIANT_PANOMATIC: &[P] = &[
             let span = 65_536 - speed;
             let x = (span as f32 / 65_536.0) * 50_001.0_f32.ln();
             let period = ((x.exp() - 1.0) * span as f32) * (2048.0 / 44_100.0);
-            format!("{:.2} s", period)
+            format!("{:.2} s", period / 44_100.0)
         }),
     ),
 ];

@@ -1055,6 +1055,27 @@ const ARPEGGIATOR: &[P] = &[
     P::menu("Rate (Arp 2)", 6.0 / 14.0, ARP_RATE_MULTIPLIERS), // 32
 ];
 
+// ---- 60 Radiant PanOMatic (ported as a native Honeydew DSP module) ----
+
+const RADIANT_PANOMATIC: &[P] = &[
+    P::ENABLE,
+    P::cont(
+        "Pan",
+        0.5,
+        Display::Pan {
+            decimals: 0,
+            unit: "%",
+            centre: "Centre",
+            sides: ["L", "R"],
+        },
+    ),
+    P::cont("Volume", 0.8, Display::GainCurve),
+    P::menu("LFO Shape", 0.0, &["Sine", "Triangle", "Square"]),
+    P::menu("LFO Target", 0.0, &["Off", "Pan", "Volume"]),
+    P::cont("LFO Amount", 0.0, PERCENT),
+    P::cont("LFO Speed", 0.5, Display::power(0.01, 10.0, 2, 2, " Hz")),
+];
+
 pub static MODULES: &[ModuleSpec] = &[
     ModuleSpec::effect(24, "Tuner", "Tuner", false, TUNER, &[]),
     ModuleSpec::effect(
@@ -1149,4 +1170,5 @@ pub static MODULES: &[ModuleSpec] = &[
         ARPEGGIATOR,
         &["GLOBAL", "ARP 1", "ARP 2"],
     ),
+    ModuleSpec::effect(60, "Radiant PanOMatic", "Radiant PanOMatic", false, RADIANT_PANOMATIC, &[]),
 ];

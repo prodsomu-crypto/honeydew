@@ -1143,7 +1143,7 @@ impl Processor {
             Self::DeEsser(state) => state.reset(),
             Self::Denoise(state) => state.reset(),
             Self::HalfTime(state) => state.reset(),
-            Self::RadiantPanOMatic(state) => state.reset(params, self.sample_rate),
+            Self::RadiantPanOMatic(state) => state.reset(params),
             Self::Monitor => {}
         }
     }

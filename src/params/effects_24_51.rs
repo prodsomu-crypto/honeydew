@@ -1189,5 +1189,12 @@ pub static MODULES: &[ModuleSpec] = &[
         ARPEGGIATOR,
         &["GLOBAL", "ARP 1", "ARP 2"],
     ),
-    ModuleSpec::effect(60, "Radiant PanOMatic", "Radiant PanOMatic", false, RADIANT_PANOMATIC, &[]),
+    ModuleSpec::effect(
+        60,
+        "Radiant PanOMatic",
+        "Radiant PanOMatic",
+        false,
+        RADIANT_PANOMATIC,
+        &[],
+    ),
 ];

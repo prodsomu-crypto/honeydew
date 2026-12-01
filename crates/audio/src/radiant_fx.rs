@@ -48,9 +48,9 @@ impl PanOMatic {
         self.set_gains(self.pan, self.volume);
     }
 
-    pub fn reset(&mut self, params: &[f32], sample_rate: f32) {
+    pub fn reset(&mut self, params: &[f32]) {
         self.phase = 0;
-        self.refresh(params, sample_rate);
+        self.refresh(params, self.sample_rate);
         self.gains = self.target_gains;
     }
 

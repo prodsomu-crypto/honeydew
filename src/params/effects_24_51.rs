@@ -1073,7 +1073,17 @@ const RADIANT_PANOMATIC: &[P] = &[
     P::menu("LFO Shape", 0.0, &["Sine", "Triangle", "Square"]),
     P::menu("LFO Target", 0.0, &["Off", "Pan", "Volume"]),
     P::cont("LFO Amount", 0.0, PERCENT),
-    P::cont("LFO Speed", 0.5, Display::power(0.01, 10.0, 2, 2, " Hz")),
+    P::cont(
+        "LFO Speed",
+        0.5,
+        Display::Custom(|v| {
+            let speed = (v.clamp(0.0, 1.0) * 55_000.0).round() as i32;
+            let span = 65_536 - speed;
+            let x = (span as f32 / 65_536.0) * 50_001.0_f32.ln();
+            let period = ((x.exp() - 1.0) * span as f32) * (2048.0 / 44_100.0);
+            format!("{:.2} s", period)
+        }),
+    ),
 ];
 
 pub static MODULES: &[ModuleSpec] = &[

@@ -122,7 +122,7 @@ mod tests {
     fn modulation_stays_finite() {
         let mut fx = PanOMatic::new(48_000.0);
         let params = [1.0, 0.5, 0.8, 0.0, 0.5, 1.0, 0.8];
-        fx.reset(&params, 48_000.0);
+        fx.reset(&params);
         for _ in 0..20_000 {
             let (l, r) = fx.process_frame(0.5, -0.5);
             assert!(l.is_finite() && r.is_finite());

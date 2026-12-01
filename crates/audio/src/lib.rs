@@ -539,7 +539,10 @@ impl AudioEffect {
             }
             60 => {
                 let params = vec![1.0, 0.5, 0.8, 0.0, 0.0, 0.0, 0.5];
-                (params, Processor::RadiantPanOMatic(Box::new(radiant_fx::PanOMatic::new(sample_rate))))
+                (
+                    params,
+                    Processor::RadiantPanOMatic(Box::new(radiant_fx::PanOMatic::new(sample_rate))),
+                )
             }
             _ => return Err(EffectError::UnsupportedEffect(id)),
         };

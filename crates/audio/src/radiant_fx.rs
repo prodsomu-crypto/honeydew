@@ -113,7 +113,7 @@ mod tests {
     fn centre_and_unity_is_transparent() {
         let mut fx = PanOMatic::new(48_000.0);
         let params = [1.0, 0.5, 0.8, 0.0, 0.0, 0.0, 0.5];
-        fx.reset(&params, 48_000.0);
+        fx.reset(&params);
         let (l, r) = fx.process_frame(0.25, -0.5);
         assert!((l - 0.25).abs() < 1e-5);
         assert!((r + 0.5).abs() < 1e-5);

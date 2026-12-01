@@ -33,6 +33,7 @@ pub mod ogg_writer;
 pub mod pitcher;
 pub mod pitcher2;
 pub mod playback;
+pub mod radiant_fx;
 mod reverbs;
 pub mod sample;
 pub mod sample_edit;
@@ -111,6 +112,7 @@ pub fn effect_info(id: u16) -> Option<EffectInfo> {
         de_esser::DE_ESSER => ("De-esser", de_esser::PARAMS),
         denoise::DENOISE => ("Denoise", denoise::PARAMS),
         half_time::HALF_TIME => ("Half Time", half_time::PARAMS),
+        60 => ("Radiant PanOMatic", 7),
         _ => return None,
     };
     Some(EffectInfo {
@@ -535,6 +537,10 @@ impl AudioEffect {
                     Processor::HalfTime(Box::new(state)),
                 )
             }
+            60 => {
+                let params = vec![1.0, 0.5, 0.8, 0.0, 0.0, 0.0, 0.5];
+                (params, Processor::RadiantPanOMatic(Box::new(radiant_fx::PanOMatic::new(sample_rate))))
+            }
             _ => return Err(EffectError::UnsupportedEffect(id)),
         };
         let mut effect = Self {
@@ -947,6 +953,7 @@ enum Processor {
     DeEsser(Box<de_esser::DeEsserState>),
     Denoise(Box<denoise::DenoiseState>),
     HalfTime(Box<half_time::HalfTimeState>),
+    RadiantPanOMatic(Box<radiant_fx::PanOMatic>),
     Monitor,
 }
 
@@ -993,6 +1000,7 @@ impl Processor {
             Self::DeEsser(state) => state.refresh(params, sample_rate),
             Self::Denoise(state) => state.refresh(params, sample_rate),
             Self::HalfTime(state) => state.refresh(params, sample_rate),
+            Self::RadiantPanOMatic(state) => state.refresh(params, sample_rate),
             Self::Monitor => {}
         }
     }
@@ -1073,6 +1081,7 @@ impl Processor {
             Self::DeEsser(state) => state.process_frame(l, r),
             Self::Denoise(state) => state.process_frame(l, r),
             Self::HalfTime(state) => state.process_frame(l, r),
+            Self::RadiantPanOMatic(state) => state.process_frame(l, r),
             Self::Monitor => (l, r),
         }
     }
@@ -1134,6 +1143,7 @@ impl Processor {
             Self::DeEsser(state) => state.reset(),
             Self::Denoise(state) => state.reset(),
             Self::HalfTime(state) => state.reset(),
+            Self::RadiantPanOMatic(state) => state.reset(params, self.sample_rate),
             Self::Monitor => {}
         }
     }

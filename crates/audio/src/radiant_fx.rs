@@ -20,16 +20,26 @@ pub struct PanOMatic {
 impl PanOMatic {
     pub fn new(sample_rate: f32) -> Self {
         let mut state = Self {
-            sample_rate: sample_rate.max(1.0), pan: 0.0, volume: 1.0, shape: 0, target: 0,
-            amount: 0.0, phase: 0, increment: 0, max_step: 0.001,
-            gains: [1.0, 1.0, 0.0, 0.0], target_gains: [1.0, 1.0, 0.0, 0.0],
+            sample_rate: sample_rate.max(1.0),
+            pan: 0.0,
+            volume: 1.0,
+            shape: 0,
+            target: 0,
+            amount: 0.0,
+            phase: 0,
+            increment: 0,
+            max_step: 0.001,
+            gains: [1.0, 1.0, 0.0, 0.0],
+            target_gains: [1.0, 1.0, 0.0, 0.0],
         };
         state.max_step = 0.001 * 44_100.0 / state.sample_rate;
         state
     }
 
     pub fn refresh(&mut self, params: &[f32], sample_rate: f32) {
-        if params.len() < 7 || !sample_rate.is_finite() || sample_rate <= 0.0 { return; }
+        if params.len() < 7 || !sample_rate.is_finite() || sample_rate <= 0.0 {
+            return;
+        }
         self.sample_rate = sample_rate;
         self.max_step = 0.001 * 44_100.0 / sample_rate;
         self.pan = (params[1].clamp(0.0, 1.0) * 256.0).round() / 128.0 - 1.0;
@@ -38,7 +48,12 @@ impl PanOMatic {
         self.shape = (params[3].clamp(0.0, 1.0) * 2.0).round() as usize;
         self.target = (params[4].clamp(0.0, 1.0) * 2.0).round() as usize;
         let raw_amount = (params[5].clamp(0.0, 1.0) * 128.0).round();
-        self.amount = raw_amount * if self.target == 1 { 1.0 / 128.0 } else { 1.0 / 256.0 };
+        self.amount = raw_amount
+            * if self.target == 1 {
+                1.0 / 128.0
+            } else {
+                1.0 / 256.0
+            };
         let raw_speed = (params[6].clamp(0.0, 1.0) * 55_000.0).round() as i32;
         let span = 65_536 - raw_speed;
         let x = (span as f32 / 65_536.0) * 50001.0_f32.ln();
@@ -76,7 +91,13 @@ impl PanOMatic {
         let phase = self.phase as f32 / 4_294_967_296.0;
         match self.shape {
             1 => 1.0 - 4.0 * (phase - 0.5).abs(),
-            2 => if phase < 0.5 { 1.0 } else { -1.0 },
+            2 => {
+                if phase < 0.5 {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
             _ => (phase * TAU).sin(),
         }
     }
@@ -96,14 +117,21 @@ impl PanOMatic {
             let delta = self.target_gains[i] - self.gains[i];
             self.gains[i] += delta.clamp(-self.max_step, self.max_step);
         }
-        (left * self.gains[0] + right * self.gains[2], right * self.gains[1] + left * self.gains[3])
+        (
+            left * self.gains[0] + right * self.gains[2],
+            right * self.gains[1] + left * self.gains[3],
+        )
     }
 }
 
 #[inline]
 fn volume_gain(raw: f32) -> f32 {
     let value = raw * (1.0 / 256.0);
-    if value == 1.0 { value } else { ((value * 2.39789534).exp() - 1.0) * 0.1 }
+    if value == 1.0 {
+        value
+    } else {
+        ((value * 2.39789534).exp() - 1.0) * 0.1
+    }
 }
 
 #[cfg(test)]

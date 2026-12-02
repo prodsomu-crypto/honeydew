@@ -1382,6 +1382,8 @@ pub struct RackPanel {
     /// Issue #68: the Lemon card (channel index, instance id) whose editor shows full screen, which drives it: the card
     /// shows its last frame meanwhile.
     pub lemon_full: Option<(usize, i32)>,
+    /// Radiant equivalent currently open in the expanded editor.
+    radiant_full: Option<(usize, i32)>,
     /// The rack tab's centre height in points ([`crate::ui::main_screen::rack_tab_pill`]): a side rack's collapse tab
     /// sits there. The host sets it each frame.
     pub tab_y: f32,
@@ -2312,8 +2314,9 @@ impl RackPanel {
             }
             _ => None,
         };
-        // Issue #68: a Lemon card showing its editor has the full screen button in that cell.
-        let full = lemon.is_some() && crate::plugins::lemon_open(self.channel_id, id).is_some();
+        // Lemon editors and Radiant modules both get an expanded editor button.
+        let radiant = honeydew_audio::radiant::definition(module.type_id).is_some();
+        let full = radiant || (lemon.is_some() && crate::plugins::lemon_open(self.channel_id, id).is_some());
         let has_popout = window.is_some() || full;
         let preset = module.file.preset_name.clone();
         let preset_w = preset_width(text_width(ui, &preset, m.font_id(FontSize::Pt10)), m.u(1.0));
@@ -2448,7 +2451,13 @@ impl RackPanel {
         }
         if full {
             let b = icon_button(base.with("full screen"), popout, IconId::Expand);
-            edits.full = widgets::button(ui, cx, &b, true).clicked();
+            if widgets::button(ui, cx, &b, true).clicked() {
+                if radiant {
+                    self.radiant_full = Some((self.channel, id));
+                } else {
+                    edits.full = true;
+                }
+            }
             crate::ui::tooltip::tip(ui, popout, "Full screen", None);
         }
         let b = icon_button(base.with("menu"), menu, IconId::Menu);
@@ -2620,6 +2629,46 @@ impl RackPanel {
                 });
             let moves = soundfont_player::cc_moves(module, state, &shown.settings, fonts);
             edits.ccs.extend(moves);
+        }
+        // Expanded, full-window editor for Radiant modules. It exposes every live parameter independently
+        // of the compact card layout and routes changes through the normal rack parameter path.
+        if self.radiant_full == Some((self.channel, id)) {
+            let mut open = true;
+            let viewport = ui.ctx().content_rect();
+            let mut changed = Vec::new();
+            let mut last_changed = None;
+            eframe::egui::Window::new(module.title())
+                .id(base.with("radiant full editor"))
+                .open(&mut open)
+                .fixed_pos(viewport.min)
+                .fixed_size(viewport.size())
+                .show(ui.ctx(), |editor_ui| {
+                    editor_ui.heading(module.title());
+                    eframe::egui::ScrollArea::vertical().show(editor_ui, |editor_ui| {
+                        for index in 1..module.params.len() {
+                            let name = module.param_spec(index).map_or("Parameter", |p| p.name);
+                            let response = editor_ui.add(
+                                eframe::egui::Slider::new(&mut module.params[index], 0.0..=1.0)
+                                    .text(name)
+                                    .show_value(true),
+                            );
+                            if response.changed() {
+                                changed.push(index as i32);
+                                last_changed = Some(index as i32);
+                            }
+                        }
+                    });
+                });
+            edits.changed.extend(changed);
+            if let Some(param) = last_changed {
+                edits.touch = Some(Touch {
+                    target: AutomationTarget { instance_id: id, param },
+                    pick: None,
+                });
+            }
+            if !open {
+                self.radiant_full = None;
+            }
         }
     }
 

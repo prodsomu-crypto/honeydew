@@ -143,6 +143,7 @@ struct RadiantEditor
     juce::Point<float> lastPosition;
     juce::Point<float> downPosition;
     juce::Time downTime;
+    bool dragged = false;
     int track = -1;
     std::uint64_t key = 0;
     std::uint16_t id = 0;
@@ -284,30 +285,37 @@ struct RadiantEditor
             target = editor.get();
         const auto local = target->getLocalPoint(editor.get(), position.roundToInt()).toFloat();
         const auto now = juce::Time::getCurrentTime();
+        if (action == 1)
+        {
+            downPosition = position;
+            downTime = now;
+            dragged = false;
+        }
         const auto source = juce::Desktop::getInstance().getMainMouseSource();
-        const auto modifier = button != 0 ? juce::ModifierKeys::rightButtonModifier
-            : action != 0 ? (button != 0 ? juce::ModifierKeys::rightButtonModifier : juce::ModifierKeys::leftButtonModifier)
-                                          : juce::ModifierKeys();
+        const auto modifier = action == 0 ? juce::ModifierKeys()
+            : (button != 0 ? juce::ModifierKeys::rightButtonModifier : juce::ModifierKeys::leftButtonModifier);
         const juce::MouseEvent event(
             source, local, modifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
             target, target, now,
             target->getLocalPoint(editor.get(), downPosition.roundToInt()).toFloat(),
-            downTime, juce::jmax(1, clicks), action == 2);
+            downTime, juce::jmax(1, clicks), dragged);
 
         if (action == 1)
         {
             pressed = target;
-            downPosition = position;
-            downTime = now;
             target->mouseDown(event);
+            if (clicks > 1)
+                target->mouseDoubleClick(event);
         }
         else if (action == 2)
         {
             (pressed != nullptr ? pressed : target)->mouseUp(event);
             pressed = nullptr;
+            dragged = false;
         }
         else if (action == 3)
         {
+            dragged = true;
             if (pressed != nullptr)
                 pressed->mouseDrag(event);
             else

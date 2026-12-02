@@ -235,7 +235,7 @@ mod native {
         );
         fn honeydew_radiant_latency_samples(instance: *const c_void) -> i32;
         #[cfg(target_os = "android")]
-        fn honeydew_radiant_ui_create(id: u16) -> *mut c_void;
+        fn honeydew_radiant_ui_create(id: u16, editor_key: u64) -> *mut c_void;
         #[cfg(target_os = "android")]
         fn honeydew_radiant_ui_destroy(instance: *mut c_void);
         #[cfg(target_os = "android")]

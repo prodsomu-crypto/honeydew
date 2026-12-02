@@ -75,15 +75,12 @@ void* honeydew_radiant_create(std::uint16_t id) noexcept
             return nullptr;
 
         auto instance = std::make_unique<Instance>();
-        instance->processor = lynx::makeEffect(*kind);
+        const auto slot = lynx::makeEffectSlot(*kind);
+        instance->processor = lynx::makeEffect(slot);
         if (!instance->processor)
             return nullptr;
 
-        const auto& info = lynx::effectInfo(*kind);
-        const auto count = std::min(info.params.size(), instance->params.size());
-        for (std::size_t i = 0; i < count; ++i)
-            instance->params[i] = info.params[i].defaultValue;
-
+        instance->params = slot.params;
         return instance.release();
     }
     catch (...)

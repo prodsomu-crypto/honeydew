@@ -21,7 +21,7 @@ fn find_library(root: &Path, name: &str) -> Option<PathBuf> {
             if let Some(found) = find_library(&path, name) {
                 return Some(found);
             }
-        } else if path.file_name().is_some_and(|file| {
+        } else if path.file_name().and_then(|file| file.to_str()).is_some_and(|file| {
             file == format!("lib{name}.a") || file == format!("{name}.lib")
         }) {
             return Some(path);
@@ -46,7 +46,9 @@ fn main() {
         return;
     }
 
-    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("missing CARGO_MANIFEST_DIR"));
+    let manifest = PathBuf::from(
+        env::var_os("CARGO_MANIFEST_DIR").expect("missing CARGO_MANIFEST_DIR"),
+    );
     let root = manifest.join("../..");
     let adapter = root.join("vendor/radiant-adapter");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("missing OUT_DIR"));
@@ -55,8 +57,10 @@ fn main() {
 
     let mut configure = Command::new("cmake");
     configure
-        .arg("-S").arg(&adapter)
-        .arg("-B").arg(&build)
+        .arg("-S")
+        .arg(&adapter)
+        .arg("-B")
+        .arg(&build)
         .arg("-DLYNX_BUILD_APP=OFF")
         .arg("-DCMAKE_BUILD_TYPE=Release")
         .arg("-DCMAKE_POSITION_INDEPENDENT_CODE=ON")
@@ -67,11 +71,20 @@ fn main() {
             .or_else(|| env::var_os("ANDROID_NDK_ROOT"))
             .or_else(|| env::var_os("NDK_HOME"))
             .map(PathBuf::from)
-            .or_else(|| env::var_os("ANDROID_HOME").map(|home| PathBuf::from(home).join("ndk/28.0.13004108")))
-            .expect("Android Radiant DSP build requires ANDROID_NDK_HOME (or ANDROID_HOME/ndk/28.0.13004108)");
+            .or_else(|| {
+                env::var_os("ANDROID_HOME")
+                    .map(|home| PathBuf::from(home).join("ndk/28.0.13004108"))
+            })
+            .expect(
+                "Android Radiant DSP build requires ANDROID_NDK_HOME \
+                 (or ANDROID_HOME/ndk/28.0.13004108)",
+            );
         let toolchain = ndk.join("build/cmake/android.toolchain.cmake");
         if !toolchain.is_file() {
-            panic!("Android NDK CMake toolchain not found at {}", toolchain.display());
+            panic!(
+                "Android NDK CMake toolchain not found at {}",
+                toolchain.display()
+            );
         }
         let abi = if target.starts_with("aarch64-") {
             "arm64-v8a"
@@ -96,10 +109,14 @@ fn main() {
     let jobs = env::var("CARGO_BUILD_JOBS").unwrap_or_else(|_| "4".to_owned());
     let mut compile = Command::new("cmake");
     compile
-        .arg("--build").arg(&build)
-        .arg("--config").arg("Release")
-        .arg("--target").arg("honeydew_radiant_bridge")
-        .arg("--parallel").arg(jobs);
+        .arg("--build")
+        .arg(&build)
+        .arg("--config")
+        .arg("Release")
+        .arg("--target")
+        .arg("honeydew_radiant_bridge")
+        .arg("--parallel")
+        .arg(jobs);
     run(&mut compile, "Radiant DSP native build");
 
     // The CMake bridge links the upstream core. These are its PUBLIC static dependencies.

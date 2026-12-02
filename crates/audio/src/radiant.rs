@@ -298,3 +298,23 @@ impl RadiantProcessor for CompatibleEffect {
         self.inner.control()
     }
 }
+
+
+#[cfg(test)]
+mod equivalent_tests {
+    use super::*;
+
+    #[test]
+    fn all_radiant_equivalents_construct_as_audio_effects() {
+        assert_eq!(EFFECTS.len(), 32);
+        for definition in EFFECTS {
+            let info = crate::effect_info(definition.id)
+                .unwrap_or_else(|| panic!("missing audio metadata for {}", definition.name));
+            assert_eq!(info.id, definition.id);
+            assert_eq!(info.name, definition.name);
+            let effect = crate::AudioEffect::new(definition.id, 48_000.0)
+                .unwrap_or_else(|error| panic!("{} failed to construct: {error:?}", definition.name));
+            assert_eq!(effect.type_id(), definition.id);
+        }
+    }
+}

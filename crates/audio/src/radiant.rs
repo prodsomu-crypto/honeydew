@@ -234,6 +234,22 @@ mod native {
             key_right: *const f32,
         );
         fn honeydew_radiant_latency_samples(instance: *const c_void) -> i32;
+        #[cfg(target_os = "android")]
+        fn honeydew_radiant_ui_create(id: u16) -> *mut c_void;
+        #[cfg(target_os = "android")]
+        fn honeydew_radiant_ui_destroy(instance: *mut c_void);
+        #[cfg(target_os = "android")]
+        fn honeydew_radiant_ui_size(instance: *mut c_void, width: *mut u32, height: *mut u32);
+        #[cfg(target_os = "android")]
+        fn honeydew_radiant_ui_render(instance: *mut c_void, rgba: *mut u8, capacity: i32) -> i32;
+        #[cfg(target_os = "android")]
+        fn honeydew_radiant_ui_pointer(instance: *mut c_void, x: f32, y: f32, action: i32, button: i32, clicks: i32);
+        #[cfg(target_os = "android")]
+        fn honeydew_radiant_ui_wheel(instance: *mut c_void, x: f32, y: f32, dx: f32, dy: f32);
+        #[cfg(target_os = "android")]
+        fn honeydew_radiant_ui_set_parameters(instance: *mut c_void, values: *const f32, count: i32);
+        #[cfg(target_os = "android")]
+        fn honeydew_radiant_ui_get_parameters(instance: *mut c_void, values: *mut f32, capacity: i32) -> i32;
     }
 
     pub(super) fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {
@@ -272,6 +288,74 @@ mod native {
             let instance = NonNull::new(unsafe { honeydew_radiant_create(id) })
                 .ok_or(EffectError::UnsupportedEffect(id))?;
             Ok(Self { instance })
+        }
+    }
+
+
+    #[cfg(target_os = "android")]
+    pub(crate) struct NativeRadiantEditor {
+        instance: NonNull<c_void>,
+        width: u32,
+        height: u32,
+        parameters: usize,
+    }
+
+    #[cfg(target_os = "android")]
+    impl NativeRadiantEditor {
+        pub(crate) fn new(id: u16) -> Option<Self> {
+            let definitions = parameter_definitions(id)?;
+            let instance = NonNull::new(unsafe { honeydew_radiant_ui_create(id) })?;
+            let (mut width, mut height) = (0, 0);
+            unsafe { honeydew_radiant_ui_size(instance.as_ptr(), &mut width, &mut height) };
+            if width == 0 || height == 0 {
+                unsafe { honeydew_radiant_ui_destroy(instance.as_ptr()) };
+                return None;
+            }
+            Some(Self { instance, width, height, parameters: definitions.len() })
+        }
+
+        pub(crate) fn size(&self) -> (usize, usize) {
+            (self.width as usize, self.height as usize)
+        }
+
+        pub(crate) fn render(&mut self) -> Option<Vec<u8>> {
+            let bytes = (self.width as usize).checked_mul(self.height as usize)?.checked_mul(4)?;
+            let mut rgba = vec![0; bytes];
+            let result = unsafe {
+                honeydew_radiant_ui_render(self.instance.as_ptr(), rgba.as_mut_ptr(), i32::try_from(bytes).ok()?)
+            };
+            (result != 0).then_some(rgba)
+        }
+
+        pub(crate) fn pointer(&mut self, x: f32, y: f32, action: i32, button: i32, clicks: i32) {
+            unsafe { honeydew_radiant_ui_pointer(self.instance.as_ptr(), x, y, action, button, clicks) };
+        }
+
+        pub(crate) fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32) {
+            unsafe { honeydew_radiant_ui_wheel(self.instance.as_ptr(), x, y, dx, dy) };
+        }
+
+        pub(crate) fn set_parameters(&mut self, values: &[f32]) {
+            let count = self.parameters.min(values.len());
+            unsafe {
+                honeydew_radiant_ui_set_parameters(self.instance.as_ptr(), values.as_ptr(), count as i32);
+            }
+        }
+
+        pub(crate) fn parameters(&mut self) -> Vec<f32> {
+            let mut values = vec![0.0; self.parameters];
+            let count = unsafe {
+                honeydew_radiant_ui_get_parameters(self.instance.as_ptr(), values.as_mut_ptr(), values.len() as i32)
+            };
+            values.truncate(count.max(0) as usize);
+            values
+        }
+    }
+
+    #[cfg(target_os = "android")]
+    impl Drop for NativeRadiantEditor {
+        fn drop(&mut self) {
+            unsafe { honeydew_radiant_ui_destroy(self.instance.as_ptr()) };
         }
     }
 
@@ -345,6 +429,8 @@ mod native {
 
 #[cfg(has_radiant_native)]
 pub(crate) use native::NativeRadiantProcessor;
+#[cfg(all(has_radiant_native, target_os = "android"))]
+pub(crate) use native::NativeRadiantEditor;
 
 /// Original Radiant parameter names and defaults on native targets; unsupported targets return None.
 pub fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {

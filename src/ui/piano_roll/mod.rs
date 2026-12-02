@@ -2721,10 +2721,15 @@ fn slice_items() -> Vec<PopupItem<MoreOp>> {
     heads.into_iter().chain(sizes).chain(parts).collect()
 }
 
+/// `a` moved `t` of the way toward `b`, preserving an editable colour value.
+fn mix_rgba(a: Rgba, b: Rgba, t: f32) -> Rgba {
+    let ch = |x: f32, y: f32| x + (y - x) * t;
+    Rgba::rgb(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b))
+}
+
 /// `a` moved `t` of the way toward `b`.
 fn mix(a: Rgba, b: Rgba, t: f32) -> Color32 {
-    let ch = |x: f32, y: f32| x + (y - x) * t;
-    Rgba::rgb(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b)).to_color32()
+    mix_rgba(a, b, t).to_color32()
 }
 
 /// What the grid's key rows show (grid background steps 2, 4 and 6).
@@ -2840,10 +2845,17 @@ fn paint_notes(
     if let Some(past) = past {
         painter.rect_filled(past, 0.0, Color32::from_black_alpha(PAST_END_LANE_ALPHA));
     }
+    // FL Studio desktop uses softer note bodies than the high-contrast mobile blocks:
+    // tint the control surface with the channel colour, then reserve the brighter channel
+    // colour for a restrained outline. Selection gets a small text-colour lift.
+    let body = mix_rgba(theme.colors.control_fill, color, 0.64);
     let (normal, pale) = (
-        color.to_color32(),
-        mix(color, theme.colors.text, graph_lane::SELECTED_TINT),
+        body.to_color32(),
+        mix(body, theme.colors.text, graph_lane::SELECTED_TINT),
     );
+    let edge = color.to_color32().gamma_multiply(0.78);
+    let highlight = theme.colors.text.to_color32().gamma_multiply(0.13);
+    let radius = px * 1.5;
     let ink = theme.colors.background.to_color32();
     let font = names.and(label_font(g, m));
     for (i, e) in events.iter().enumerate() {
@@ -2854,7 +2866,15 @@ fn paint_notes(
                 normal
             };
             let r = cell(r);
-            painter.rect_filled(r, 0.0, fill);
+            painter.rect_filled(r, radius, fill);
+            painter.rect_stroke(
+                r,
+                radius,
+                egui::Stroke::new(px, edge),
+                egui::StrokeKind::Inside,
+            );
+            let top = r.with_max_y((r.top() + px).min(r.bottom()));
+            painter.rect_filled(top, radius, highlight);
             let &Event::Note { key, slide, .. } = e else {
                 continue;
             };

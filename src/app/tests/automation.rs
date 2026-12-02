@@ -539,6 +539,10 @@ fn modulate_recent_control_sets_a_modulators_target_in_one_undo_step() {
     rig.frame(vec![]);
     let drive = rig.text_rect("Drive").center();
     rig.touch_at(drive);
+    // Tweaking the Modulator's own Amount must not steal the destination from Drive.
+    let amount = rig.text_rect("Amount").center();
+    rig.touch_at(amount);
+    assert_eq!(rig.recent(), Some((2, DRIVE)));
     let undos = rig.undos();
     card_item(&mut rig, "Modulator", "Modulate recent control");
     rig.frame(vec![]);

@@ -1,0 +1,94 @@
+name: Android Release APK (temporary signing key)
+
+on:
+  push:
+    branches:
+      - feature/pc-note-style-modulator-fix
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: android-release-arm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android and native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108'
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      # This key exists only on the GitHub runner for this job. No repository secrets or
+      # user-generated keystore are needed. It is intentionally not suitable for publishing.
+      - name: Create temporary release signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYSTORE="$RUNNER_TEMP/honeydew-temporary-release.p12"
+          PASSWORD="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt \
+            -storetype PKCS12 \
+            -keystore "$KEYSTORE" \
+            -storepass "$PASSWORD" \
+            -keypass "$PASSWORD" \
+            -alias honeydew-temporary \
+            -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=Honeydew Private Build,OU=GitHub Actions,O=Personal Use,C=IN"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$KEYSTORE"
+            echo "ANDROID_KEYSTORE_PASSWORD=$PASSWORD"
+            echo "ANDROID_KEY_ALIAS=honeydew-temporary"
+            echo "ANDROID_KEY_PASSWORD=$PASSWORD"
+            echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and verify signed release APK
+        run: tools/android-dist.sh --release
+
+      - name: Create checksum
+        run: |
+          APK="$(find target -maxdepth 1 -name 'honeydew-android-*-arm.apk' -print -quit)"
+          test -n "$APK"
+          sha256sum "$APK" > "$APK.sha256"
+
+      - name: Upload installable release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: honeydew-android-release-apk
+          path: |
+            target/honeydew-android-*-arm.apk
+            target/honeydew-android-*-arm.apk.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Delete temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/honeydew-temporary-release.p12"

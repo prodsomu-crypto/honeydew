@@ -288,8 +288,19 @@ impl HoneydewApp {
         let mut pick = None;
         for (channel, touch) in touches.into_iter().flatten() {
             if let Some(ch) = self.song.channels.get(channel) {
-                self.recent = Some((ch.id, touch.target));
-                self.recent_held |= touch.pick.is_none();
+                // A Modulator's own controls configure the source; they must not replace the destination
+                // parameter that "Modulate recent control" will use. A parameter-menu pick is still a
+                // deliberate action on that parameter, so it remains the recent control for that action.
+                let is_modulator_source = ch
+                    .rack
+                    .get(touch.target.instance_id)
+                    .is_some_and(|module| {
+                        module.type_id == honeydew_audio::modulator::MODULATOR
+                    });
+                if !is_modulator_source || touch.pick.is_some() {
+                    self.recent = Some((ch.id, touch.target));
+                    self.recent_held |= touch.pick.is_none();
+                }
                 pick = touch.pick.or(pick);
             }
         }

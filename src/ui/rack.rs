@@ -69,7 +69,7 @@ use crate::ui::widgets::{self, Button, Control, ParamMenu};
 use crate::ui::{UiCtx, focus_lost};
 
 pub(crate) mod lemon_card;
-#[cfg(has_radiant_ui)]
+#[cfg(target_os = "android")]
 pub(crate) mod radiant_card;
 mod plugin_card;
 #[cfg(test)]
@@ -1375,7 +1375,7 @@ pub struct RackPanel {
     /// Each built-in Lemon plugin's card: its editor's texture and the pointer's state.
     lemon_cards: HashMap<(usize, i32), lemon_card::LemonCard>,
     /// Radiant's original JUCE editor surface and touch state, by channel and module id.
-    #[cfg(has_radiant_ui)]
+    #[cfg(target_os = "android")]
     radiant_cards: HashMap<(usize, i32), radiant_card::RadiantCard>,
     /// The card column's width and the U, in device pixels, as last laid out: a Lemon card's height follows its width.
     column: (f32, f32),
@@ -1467,7 +1467,7 @@ impl RackPanel {
         {
             return h;
         }
-        #[cfg(has_radiant_ui)]
+        #[cfg(target_os = "android")]
         if honeydew_audio::radiant::definition(module.type_id).is_some() && !module.minimized && u > 0.0 {
             let card = self.radiant_cards.get(&(self.channel, module.instance_id));
             let size = radiant_card::size(card, module);
@@ -2492,7 +2492,7 @@ impl RackPanel {
                 return edits;
             }
         }
-        #[cfg(has_radiant_ui)]
+        #[cfg(target_os = "android")]
         if shown && radiant {
             let key = (self.channel, id);
             let card_state = self.radiant_cards.entry(key).or_default();

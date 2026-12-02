@@ -211,6 +211,7 @@ mod native {
     use std::{
         ffi::{CStr, c_char, c_void},
         ptr::NonNull,
+        sync::atomic::{AtomicU64, Ordering},
     };
 
     unsafe extern "C" {

@@ -89,6 +89,8 @@ public final class HoneydewActivity extends NativeActivity {
     protected void onCreate(Bundle state) {
         // Publish physical density before NativeActivity starts the Rust app thread.
         onDisplayDpi(getResources().getDisplayMetrics().xdpi);
+        // JUCE needs its Android JNI classes and application context before any JUCE GUI API is used.
+        com.rmsl.juce.Java.initialiseJUCE(getApplicationContext());
         super.onCreate(state);
         hideSystemBars();
         getSystemService(AudioManager.class).registerAudioDeviceCallback(outputs, null);

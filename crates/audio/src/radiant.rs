@@ -293,7 +293,6 @@ mod native {
         }
     }
 
-
     #[cfg(target_os = "android")]
     pub struct NativeRadiantEditor {
         instance: NonNull<c_void>,
@@ -315,7 +314,12 @@ mod native {
                 unsafe { honeydew_radiant_ui_destroy(instance.as_ptr()) };
                 return None;
             }
-            Some(Self { instance, width, height, parameters: definitions.len() })
+            Some(Self {
+                instance,
+                width,
+                height,
+                parameters: definitions.len(),
+            })
         }
 
         pub fn size(&self) -> (usize, usize) {
@@ -323,15 +327,28 @@ mod native {
         }
 
         pub fn render(&mut self) -> Option<Vec<u8>> {
-            let bytes = (self.width as usize).checked_mul(self.height as usize)?.checked_mul(4)?;
+            let bytes = (self.width as usize)
+                .checked_mul(self.height as usize)?
+                .checked_mul(4)?;
             let mut rgba = vec![0; bytes];
             let result = unsafe {
-                honeydew_radiant_ui_render(self.instance.as_ptr(), rgba.as_mut_ptr(), i32::try_from(bytes).ok()?)
+                honeydew_radiant_ui_render(
+                    self.instance.as_ptr(),
+                    rgba.as_mut_ptr(),
+                    i32::try_from(bytes).ok()?,
+                )
             };
             (result != 0).then_some(rgba)
         }
 
-        pub fn pointer(&mut self, x: f32, y: f32, action: i32, button: i32, clicks: i32) {
+        pub fn pointer(
+            &mut self,
+            x: f32,
+            y: f32,
+            action: i32,
+            button: i32,
+            clicks: i32,
+        ) {
             unsafe { honeydew_radiant_ui_pointer(self.instance.as_ptr(), x, y, action, button, clicks) };
         }
 
@@ -349,7 +366,11 @@ mod native {
         pub fn parameters(&mut self) -> Vec<f32> {
             let mut values = vec![0.0; self.parameters];
             let count = unsafe {
-                honeydew_radiant_ui_get_parameters(self.instance.as_ptr(), values.as_mut_ptr(), values.len() as i32)
+                honeydew_radiant_ui_get_parameters(
+                    self.instance.as_ptr(),
+                    values.as_mut_ptr(),
+                    values.len() as i32,
+                )
             };
             values.truncate(count.max(0) as usize);
             values

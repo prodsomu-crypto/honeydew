@@ -2537,7 +2537,7 @@ impl RackPanel {
                                 available,
                                 radiant_card::size(Some(card_state), module),
                             );
-                            changed = radiant_card::show(full_ui, editor_rect, module, card_state, self.channel);
+                            changed = radiant_card::show(full_ui, editor_rect, module, card_state);
                             let close_size = m.u(1.5);
                             let close_rect = Rect::from_min_size(
                                 pos2(screen.right() - m.u(2.3), screen.top() + m.u(0.25)),
@@ -2565,7 +2565,7 @@ impl RackPanel {
                     self.radiant_full = None;
                 }
             } else {
-                changed = radiant_card::show(ui, content, module, card_state, self.channel);
+                changed = radiant_card::show(ui, content, module, card_state);
             }
             edits.changed.extend(changed.iter().copied());
             if let Some(&param) = changed.last() {

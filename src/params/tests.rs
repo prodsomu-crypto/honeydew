@@ -99,7 +99,11 @@ fn radiant_equivalents_are_registered_as_distinct_modules() {
     assert_eq!(honeydew_audio::radiant::EFFECTS.len(), 32);
     let mut ids = std::collections::BTreeSet::new();
     for effect in honeydew_audio::radiant::EFFECTS {
-        assert!(ids.insert(effect.id), "duplicate Radiant module id {}", effect.id);
+        assert!(
+            ids.insert(effect.id),
+            "duplicate Radiant module id {}",
+            effect.id
+        );
         let radiant = spec(effect.id);
         let compatible = spec(effect.base_type_id);
         assert_eq!(radiant.display_name, effect.name);

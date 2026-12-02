@@ -475,7 +475,19 @@ pub fn panel_for(type_id: u16) -> Option<&'static Panel> {
             (honeydew_audio::denoise::DENOISE, fx::denoise::panel()),
             (honeydew_audio::half_time::HALF_TIME, fx::half_time::panel()),
         ];
-        fx.chain(inst).chain(lemon).collect()
+        let mut panels = fx.chain(inst).chain(lemon).collect::<Vec<_>>();
+        let radiant = honeydew_audio::radiant::EFFECTS
+            .iter()
+            .filter_map(|effect| {
+                let panel = panels
+                    .iter()
+                    .find(|(id, _)| *id == effect.base_type_id)
+                    .map(|(_, panel)| panel.clone())?;
+                Some((effect.id, panel))
+            })
+            .collect::<Vec<_>>();
+        panels.extend(radiant);
+        panels
     });
     PANELS.iter().find(|(id, _)| *id == type_id).map(|(_, p)| p)
 }

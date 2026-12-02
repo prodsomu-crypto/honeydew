@@ -198,7 +198,6 @@ mod tests {
     }
 }
 
-
 /// Native Radiant parameter metadata, exposed to Honeydew's parameter registry.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ParameterDefinition {
@@ -224,29 +223,46 @@ mod native {
         fn honeydew_radiant_reset(instance: *mut c_void);
         fn honeydew_radiant_set_parameter(instance: *mut c_void, index: u32, value: f32);
         fn honeydew_radiant_process(
-            instance: *mut c_void, left: *mut f32, right: *mut f32, frames: i32,
-            bpm: f64, start_beat: f64, playing: i32, key_left: *const f32, key_right: *const f32,
+            instance: *mut c_void,
+            left: *mut f32,
+            right: *mut f32,
+            frames: i32,
+            bpm: f64,
+            start_beat: f64,
+            playing: i32,
+            key_left: *const f32,
+            key_right: *const f32,
         );
         fn honeydew_radiant_latency_samples(instance: *const c_void) -> i32;
     }
 
     pub(super) fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {
         let count = unsafe { honeydew_radiant_parameter_count(id) };
-        if count < 0 || count > 191 { return None; }
+        if count < 0 || count > 191 {
+            return None;
+        }
 
         let mut parameters = Vec::with_capacity(count as usize);
         for index in 0..count as u32 {
             let name = unsafe { honeydew_radiant_parameter_name(id, index) };
-            if name.is_null() { return None; }
-            let name = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
+            if name.is_null() {
+                return None;
+            }
+            let name = unsafe { CStr::from_ptr(name) }
+                .to_string_lossy()
+                .into_owned();
             let default = unsafe { honeydew_radiant_parameter_default(id, index) };
-            if !default.is_finite() || !(0.0..=1.0).contains(&default) { return None; }
+            if !default.is_finite() || !(0.0..=1.0).contains(&default) {
+                return None;
+            }
             parameters.push(ParameterDefinition { name, default });
         }
         Some(parameters)
     }
 
-    pub(crate) struct NativeRadiantProcessor { instance: NonNull<c_void> }
+    pub(crate) struct NativeRadiantProcessor {
+        instance: NonNull<c_void>,
+    }
 
     // Each processor belongs to one AudioEffect and is called only by that effect's audio thread.
     unsafe impl Send for NativeRadiantProcessor {}
@@ -260,7 +276,9 @@ mod native {
     }
 
     impl Drop for NativeRadiantProcessor {
-        fn drop(&mut self) { unsafe { honeydew_radiant_destroy(self.instance.as_ptr()) }; }
+        fn drop(&mut self) {
+            unsafe { honeydew_radiant_destroy(self.instance.as_ptr()) };
+        }
     }
 
     impl RadiantProcessor for NativeRadiantProcessor {
@@ -272,7 +290,9 @@ mod native {
             Ok(())
         }
 
-        fn reset(&mut self) { unsafe { honeydew_radiant_reset(self.instance.as_ptr()) }; }
+        fn reset(&mut self) {
+            unsafe { honeydew_radiant_reset(self.instance.as_ptr()) };
+        }
 
         fn set_parameter(&mut self, index: usize, value: f32) {
             if let Ok(index) = u32::try_from(index) {
@@ -285,21 +305,34 @@ mod native {
         }
 
         fn process_keyed(
-            &mut self, left: &mut [f32], right: &mut [f32],
-            key: Option<(&[f32], &[f32])>, context: ProcessContext,
+            &mut self,
+            left: &mut [f32],
+            right: &mut [f32],
+            key: Option<(&[f32], &[f32])>,
+            context: ProcessContext,
         ) {
-            if left.len() != right.len() || left.len() > i32::MAX as usize { return; }
+            if left.len() != right.len() || left.len() > i32::MAX as usize {
+                return;
+            }
             let (key_left, key_right) = match key {
                 Some((key_left, key_right))
                     if key_left.len() == left.len() && key_right.len() == right.len() =>
-                { (key_left.as_ptr(), key_right.as_ptr()) }
+                {
+                    (key_left.as_ptr(), key_right.as_ptr())
+                }
                 _ => (std::ptr::null(), std::ptr::null()),
             };
             unsafe {
                 honeydew_radiant_process(
-                    self.instance.as_ptr(), left.as_mut_ptr(), right.as_mut_ptr(), left.len() as i32,
-                    context.tempo_bpm as f64, context.start_beat, i32::from(context.playing),
-                    key_left, key_right,
+                    self.instance.as_ptr(),
+                    left.as_mut_ptr(),
+                    right.as_mut_ptr(),
+                    left.len() as i32,
+                    context.tempo_bpm as f64,
+                    context.start_beat,
+                    i32::from(context.playing),
+                    key_left,
+                    key_right,
                 );
             }
         }
@@ -316,9 +349,14 @@ pub(crate) use native::NativeRadiantProcessor;
 /// Original Radiant parameter names and defaults on native targets; unsupported targets return None.
 pub fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {
     #[cfg(has_radiant_native)]
-    { native::parameter_definitions(id) }
+    {
+        native::parameter_definitions(id)
+    }
     #[cfg(not(has_radiant_native))]
-    { let _ = id; None }
+    {
+        let _ = id;
+        None
+    }
 }
 
 /// A Radiant effect exposed as its own saved Honeydew module type.
@@ -569,7 +607,6 @@ mod equivalent_tests {
     }
 }
 
-
 #[cfg(all(test, has_radiant_native))]
 mod native_tests {
     use super::*;
@@ -586,11 +623,16 @@ mod native_tests {
         for definition in EFFECTS {
             let parameters = parameter_definitions(definition.id)
                 .unwrap_or_else(|| panic!("{} has no native parameter metadata", definition.name));
-            assert!(!parameters.is_empty(), "{} has no parameters", definition.name);
+            assert!(
+                !parameters.is_empty(),
+                "{} has no parameters",
+                definition.name
+            );
 
             let mut processor = NativeRadiantProcessor::new(definition.id)
                 .unwrap_or_else(|error| panic!("{} did not construct: {error:?}", definition.name));
-            processor.prepare(context.sample_rate)
+            processor
+                .prepare(context.sample_rate)
                 .unwrap_or_else(|error| panic!("{} did not prepare: {error:?}", definition.name));
 
             let mut left = (0..256)
@@ -600,7 +642,9 @@ mod native_tests {
             processor.process(&mut left, &mut right, context);
 
             assert!(
-                left.iter().chain(right.iter()).all(|sample| sample.is_finite()),
+                left.iter()
+                    .chain(right.iter())
+                    .all(|sample| sample.is_finite()),
                 "{} produced a non-finite sample",
                 definition.name
             );

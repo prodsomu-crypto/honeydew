@@ -74,7 +74,11 @@ pub fn effect_info(id: u16) -> Option<EffectInfo> {
         let base = effect_info(effect.base_type_id)?;
         let parameter_count = radiant::parameter_definitions(id)
             .map_or(base.parameter_count, |parameters| parameters.len());
-        return Some(EffectInfo { id, name: effect.name, parameter_count });
+        return Some(EffectInfo {
+            id,
+            name: effect.name,
+            parameter_count,
+        });
     }
     let (name, parameter_count) = match id {
         3 => ("Equalizer", 21),
@@ -347,9 +351,12 @@ impl AudioEffect {
         if radiant::definition(id).is_some() {
             #[cfg(has_radiant_native)]
             {
-                let definitions = radiant::parameter_definitions(id)
-                    .ok_or(EffectError::UnsupportedEffect(id))?;
-                let defaults = definitions.iter().map(|parameter| parameter.default).collect::<Vec<_>>();
+                let definitions =
+                    radiant::parameter_definitions(id).ok_or(EffectError::UnsupportedEffect(id))?;
+                let defaults = definitions
+                    .iter()
+                    .map(|parameter| parameter.default)
+                    .collect::<Vec<_>>();
                 let processor = radiant::NativeRadiantProcessor::new(id)?;
                 return Self::from_radiant(id, sample_rate, Box::new(processor), &defaults, 8192);
             }

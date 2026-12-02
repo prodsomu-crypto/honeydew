@@ -21,9 +21,13 @@ fn find_library(root: &Path, name: &str) -> Option<PathBuf> {
             if let Some(found) = find_library(&path, name) {
                 return Some(found);
             }
-        } else if path.file_name().and_then(|file| file.to_str()).is_some_and(|file| {
-            file == format!("lib{name}.a") || file == format!("{name}.lib")
-        }) {
+        } else if path
+            .file_name()
+            .and_then(|file| file.to_str())
+            .is_some_and(|file| {
+                file == format!("lib{name}.a") || file == format!("{name}.lib")
+            })
+        {
             return Some(path);
         }
     }
@@ -46,9 +50,8 @@ fn main() {
         return;
     }
 
-    let manifest = PathBuf::from(
-        env::var_os("CARGO_MANIFEST_DIR").expect("missing CARGO_MANIFEST_DIR"),
-    );
+    let manifest =
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("missing CARGO_MANIFEST_DIR"));
     let root = manifest.join("../..");
     let adapter = root.join("vendor/radiant-adapter");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("missing OUT_DIR"));
@@ -133,7 +136,9 @@ fn main() {
         let path = find_library(&build, library).unwrap_or_else(|| {
             panic!("CMake built Radiant but did not produce the static library {library}");
         });
-        let directory = path.parent().expect("static library has no parent directory");
+        let directory = path
+            .parent()
+            .expect("static library has no parent directory");
         println!("cargo:rustc-link-search=native={}", directory.display());
         println!("cargo:rustc-link-lib=static={library}");
     }

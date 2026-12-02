@@ -2528,7 +2528,9 @@ impl RackPanel {
                 .auto_shrink([false, false])
                 .show(ui, |editor_ui| {
                     for index in 1..module.params.len() {
-                        let name = module.param_spec(index).map_or("Parameter", |parameter| parameter.name);
+                        let name = module
+                            .param_spec(index)
+                            .map_or("Parameter", |parameter| parameter.name);
                         let response = editor_ui.add(
                             eframe::egui::Slider::new(&mut module.params[index], 0.0..=1.0)
                                 .text(name)

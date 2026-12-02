@@ -48,3 +48,5 @@ if(ANDROID)
     target_link_libraries(honeydew_radiant_bridge PUBLIC radiant_app)
 endif()
 set_target_properties(honeydew_radiant_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# Rebuild Android release after Radiant submodule portability fix.

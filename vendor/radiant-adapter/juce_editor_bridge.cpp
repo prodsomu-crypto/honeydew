@@ -18,6 +18,7 @@
 #include "ui/PluginEditors.h"
 #include "ui/ProEditors.h"
 #include "ui/Theme.h"
+#include "ui/ThemeSettings.h"
 #include "ui/VisualEditors.h"
 
 namespace
@@ -37,6 +38,12 @@ void initialiseJuce()
     juceGui = std::make_unique<juce::ScopedJuceInitialiser_GUI>();
     radiantLookAndFeel = std::make_unique<lynx::theme::LookAndFeel>();
     juce::LookAndFeel::setDefaultLookAndFeel(radiantLookAndFeel.get());
+
+    lynx::themes::Spec radiantTheme;
+    radiantTheme.name = "Radiant";
+    radiantTheme.accent = 0xffd0bcff;
+    radiantTheme.background = 0xff141218;
+    lynx::themeui::apply(radiantTheme, false);
 }
 
 std::optional<EffectKind> effectKind(std::uint16_t id) noexcept

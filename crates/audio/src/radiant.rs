@@ -211,8 +211,9 @@ mod native {
     use std::{
         ffi::{CStr, c_char, c_void},
         ptr::NonNull,
-        sync::atomic::{AtomicU64, Ordering},
     };
+    #[cfg(target_os = "android")]
+    use std::sync::atomic::{AtomicU64, Ordering};
 
     unsafe extern "C" {
         fn honeydew_radiant_create(id: u16) -> *mut c_void;

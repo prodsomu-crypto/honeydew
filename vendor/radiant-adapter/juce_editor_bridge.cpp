@@ -240,6 +240,7 @@ struct RadiantEditor
             manager->runDispatchLoopUntil(1);
 
         juce::Graphics graphics(frame);
+        graphics.fillAll(juce::Colours::transparentBlack);
         editor->paintEntireComponent(graphics, true);
         std::size_t at = 0;
         for (int y = 0; y < h; ++y)
@@ -272,7 +273,8 @@ struct RadiantEditor
         const juce::MouseEvent event(
             source, local, modifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
             target, target, now,
-            downPosition, downTime, juce::jmax(1, clicks), action == 2);
+            target->getLocalPoint(editor.get(), downPosition.roundToInt()).toFloat(),
+            downTime, juce::jmax(1, clicks), action == 2);
 
         if (action == 1)
         {
@@ -311,7 +313,7 @@ struct RadiantEditor
         const auto source = juce::Desktop::getInstance().getMainMouseSource();
         const juce::MouseEvent event(source, local, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                      target, target, now, local, now, 1, false);
-        juce::MouseWheelDetails details;
+        juce::MouseWheelDetails details {};
         details.deltaX = dx;
         details.deltaY = dy;
         target->mouseWheelMove(event, details);

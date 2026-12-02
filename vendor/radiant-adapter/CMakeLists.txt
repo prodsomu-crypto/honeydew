@@ -32,6 +32,19 @@ target_include_directories(honeydew_radiant_bridge PRIVATE
 )
 target_link_libraries(honeydew_radiant_bridge PUBLIC lynx_core)
 if(ANDROID)
+    target_compile_definitions(honeydew_radiant_bridge PRIVATE
+        JUCE_APPLICATION_NAME_STRING="Honeydew"
+        JUCE_APPLICATION_VERSION_STRING="0.5.6"
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_USE_MP3AUDIOFORMAT=0
+        JUCE_PLUGINHOST_VST3=0
+        JUCE_PLUGINHOST_LV2=0
+        JUCE_PLUGINHOST_AU=0
+        JUCE_PLUGINHOST_ARA=0
+        JUCE_USE_ANDROID_OPENSLES=0
+        JUCE_USE_ANDROID_OBOE=1
+    )
     target_link_libraries(honeydew_radiant_bridge PUBLIC radiant_app)
 endif()
 set_target_properties(honeydew_radiant_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)

@@ -25,12 +25,7 @@ pub trait RadiantProcessor: Send {
     fn set_parameter(&mut self, index: usize, value: f32);
 
     /// Process one stereo block in place.
-    fn process(
-        &mut self,
-        left: &mut [f32],
-        right: &mut [f32],
-        context: ProcessContext,
-    );
+    fn process(&mut self, left: &mut [f32], right: &mut [f32], context: ProcessContext);
 
     /// Process a block with an optional stereo sidechain key.
     fn process_keyed(
@@ -145,12 +140,7 @@ mod tests {
             self.gain = value;
         }
 
-        fn process(
-            &mut self,
-            left: &mut [f32],
-            right: &mut [f32],
-            _context: ProcessContext,
-        ) {
+        fn process(&mut self, left: &mut [f32], right: &mut [f32], _context: ProcessContext) {
             for sample in left.iter_mut().chain(right.iter_mut()) {
                 *sample *= self.gain;
             }
@@ -177,18 +167,15 @@ mod tests {
             gain: 1.0,
             prepares: Arc::clone(&prepares),
         };
-        let mut effect = crate::AudioEffect::from_radiant(
-            10_001,
-            48_000.0,
-            Box::new(processor),
-            &[0.5],
-            64,
-        )
-        .unwrap();
+        let mut effect =
+            crate::AudioEffect::from_radiant(10_001, 48_000.0, Box::new(processor), &[0.5], 64)
+                .unwrap();
 
         let mut left = [1.0; 4];
         let mut right = [1.0; 4];
-        effect.process(&mut left, &mut right, context(48_000.0)).unwrap();
+        effect
+            .process(&mut left, &mut right, context(48_000.0))
+            .unwrap();
 
         assert_eq!(left, [0.5; 4]);
         assert_eq!(right, [0.5; 4]);
@@ -203,14 +190,9 @@ mod tests {
             gain: 1.0,
             prepares: Arc::clone(&prepares),
         };
-        let mut effect = crate::AudioEffect::from_radiant(
-            10_002,
-            48_000.0,
-            Box::new(processor),
-            &[1.0],
-            64,
-        )
-        .unwrap();
+        let mut effect =
+            crate::AudioEffect::from_radiant(10_002, 48_000.0, Box::new(processor), &[1.0], 64)
+                .unwrap();
 
         effect.configure_sample_rate(44_100.0).unwrap();
         assert_eq!(prepares.load(Ordering::SeqCst), 2);

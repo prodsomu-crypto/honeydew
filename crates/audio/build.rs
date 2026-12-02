@@ -125,18 +125,10 @@ fn main() {
     run(&mut compile, "Radiant DSP native build");
 
     // The CMake bridge links the upstream core. These are its PUBLIC static dependencies.
-    let mut libraries = vec![
-        "honeydew_radiant_bridge",
-        "lynx_core",
-        "pocketpy",
-        "monocypher",
-        "lame_encoder",
-        "wavpack_decoder",
-        "vorbis_decoder",
-    ];
+    // Static archive order matters: the editor app and JUCE modules reference the
+    // DSP core, so those archives must precede the core in the final link.
+    let mut libraries = vec!["honeydew_radiant_bridge"];
     if target.contains("android") {
-        // Radiant's JUCE app target contains the actual editor components and their
-        // JUCE module dependencies. It is built without Radiant's own Activity/JNI.
         libraries.extend([
             "radiant_app",
             "juce_audio_utils",
@@ -157,23 +149,37 @@ fn main() {
             "juce_video",
         ]);
     }
+    libraries.extend([
+        "lynx_core",
+        "pocketpy",
+        "monocypher",
+        "lame_encoder",
+        "wavpack_decoder",
+        "vorbis_decoder",
+    ]);
     let mut linked = std::collections::HashSet::new();
     for library in libraries {
         if !linked.insert(library) {
             continue;
         }
-        let path = find_library(&build, library).unwrap_or_else(|| {
-            panic!("CMake built Radiant but did not produce the static library {library}");
+        let path = find_library(&build, library).or_else(|| {
+            // JUCE's CMake module targets may be INTERFACE libraries whose source
+            // files are compiled into radiant_app rather than separate archives.
+            if library.starts_with("juce_") { None } else { None }
         });
-        let directory = path
-            .parent()
-            .expect("static library has no parent directory");
-        println!("cargo:rustc-link-search=native={}", directory.display());
-        println!("cargo:rustc-link-lib=static={library}");
+        if let Some(path) = path {
+            let directory = path
+                .parent()
+                .expect("static library has no parent directory");
+            println!("cargo:rustc-link-search=native={}", directory.display());
+            println!("cargo:rustc-link-lib=static={library}");
+        } else if !library.starts_with("juce_") {
+            panic!("CMake built Radiant but did not produce the static library {library}");
+        }
     }
 
     if target.contains("android") {
-        println!("cargo:rustc-link-cfg=has_radiant_ui");
+        println!("cargo:rustc-cfg=has_radiant_ui");
         println!("cargo:rustc-link-lib=dylib=c++_shared");
         println!("cargo:rustc-link-lib=dylib=log");
         println!("cargo:rustc-link-lib=dylib=android");

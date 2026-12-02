@@ -304,10 +304,7 @@ impl ModuleSpec {
 
 /// Every registered effect and note effect in id order (the two data tables are consecutive id ranges).
 pub fn modules() -> impl Iterator<Item = &'static ModuleSpec> {
-    effects::MODULES
-        .iter()
-        .chain(effects_24_51::MODULES)
-        .chain(RADIANT_MODULES.iter())
+    effects::MODULES.iter().chain(effects_24_51::MODULES)
 }
 
 /// Looks up a pre-Radiant module without recursing through the compatibility-module registry.
@@ -331,6 +328,7 @@ pub fn instruments() -> impl Iterator<Item = &'static ModuleSpec> {
 pub fn module_spec(id: u16) -> Option<&'static ModuleSpec> {
     modules()
         .chain(instruments())
+        .chain(RADIANT_MODULES.iter())
         .chain(&PLUGINS)
         .chain(&LEMON_MODULES)
         .chain([&DYNAMIC_EQ, &MODULATOR, &DE_ESSER, &DENOISE, &HALF_TIME])

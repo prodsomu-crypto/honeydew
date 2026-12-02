@@ -142,7 +142,9 @@ fn main() {
                 );
             });
         }
-        println!("cargo:warning=JUCE JNI bootstrap is forwarded through Honeydew's exported JNI_OnLoad");
+        println!(
+            "cargo:warning=JUCE JNI bootstrap is forwarded through Honeydew's exported JNI_OnLoad"
+        );
     }
 
     let jobs = env::var("CARGO_BUILD_JOBS").unwrap_or_else(|_| "4".to_owned());

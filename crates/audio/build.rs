@@ -114,7 +114,8 @@ fn main() {
         // JUCE's JNI_OnLoad lives in a static JUCE module. Rust's cdylib export map
         // hides/discards that unreferenced entry point, so give it an internal name
         // and forward the one ART expects from the Rust cdylib (src/android.rs).
-        let juce_threads = build.join("_deps/juce-src/modules/juce_core/native/juce_Threads_android.cpp");
+        let juce_threads =
+            build.join("_deps/juce-src/modules/juce_core/native/juce_Threads_android.cpp");
         let source = fs::read_to_string(&juce_threads).unwrap_or_else(|error| {
             panic!(
                 "could not read JUCE Android JNI bootstrap at {}: {error}",

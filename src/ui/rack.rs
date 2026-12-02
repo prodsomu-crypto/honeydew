@@ -2520,6 +2520,38 @@ impl RackPanel {
     ) {
         let id = module.instance_id;
         let base = ui.id().with(("rack card", id));
+        if honeydew_audio::radiant::definition(module.type_id).is_some() {
+            let mut changed = Vec::new();
+            let mut last_changed = None;
+            eframe::egui::ScrollArea::vertical()
+                .id_salt((id, "radiant compact parameters"))
+                .auto_shrink([false, false])
+                .show(ui, |editor_ui| {
+                    for index in 1..module.params.len() {
+                        let name = module.param_spec(index).map_or("Parameter", |parameter| parameter.name);
+                        let response = editor_ui.add(
+                            eframe::egui::Slider::new(&mut module.params[index], 0.0..=1.0)
+                                .text(name)
+                                .show_value(true),
+                        );
+                        if response.changed() {
+                            changed.push(index as i32);
+                            last_changed = Some(index as i32);
+                        }
+                    }
+                });
+            edits.changed.extend(changed);
+            if let Some(param) = last_changed {
+                edits.touch = Some(Touch {
+                    target: AutomationTarget {
+                        instance_id: id,
+                        param,
+                    },
+                    pick: None,
+                });
+            }
+            return;
+        }
         let Some(panel) = panels::panel_for(module.type_id) else {
             widgets::display_area(ui, cx, content);
             return;

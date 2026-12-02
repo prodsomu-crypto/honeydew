@@ -1,0 +1,134 @@
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+fn run(command: &mut Command, description: &str) {
+    let status = command.status().unwrap_or_else(|error| {
+        panic!("could not start {description}: {error}");
+    });
+    if !status.success() {
+        panic!("{description} failed with {status}");
+    }
+}
+
+fn find_library(root: &Path, name: &str) -> Option<PathBuf> {
+    let entries = fs::read_dir(root).ok()?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(found) = find_library(&path, name) {
+                return Some(found);
+            }
+        } else if path.file_name().is_some_and(|file| {
+            file == format!("lib{name}.a") || file == format!("{name}.lib")
+        }) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn native_target(target: &str) -> bool {
+    target.contains("linux-gnu") || target.contains("android")
+}
+
+fn main() {
+    println!("cargo:rustc-check-cfg=cfg(has_radiant_native)");
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=../../vendor/radiant-adapter/CMakeLists.txt");
+    println!("cargo:rerun-if-changed=../../vendor/radiant-adapter/bridge.cpp");
+    println!("cargo:rerun-if-changed=../../vendor/radiant-engine/CMakeLists.txt");
+
+    let target = env::var("TARGET").expect("Cargo did not provide TARGET");
+    if !native_target(&target) {
+        return;
+    }
+
+    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("missing CARGO_MANIFEST_DIR"));
+    let root = manifest.join("../..");
+    let adapter = root.join("vendor/radiant-adapter");
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("missing OUT_DIR"));
+    let build = out.join("radiant-cmake-build");
+    fs::create_dir_all(&build).expect("could not create Radiant CMake build directory");
+
+    let mut configure = Command::new("cmake");
+    configure
+        .arg("-S").arg(&adapter)
+        .arg("-B").arg(&build)
+        .arg("-DLYNX_BUILD_APP=OFF")
+        .arg("-DCMAKE_BUILD_TYPE=Release")
+        .arg("-DCMAKE_POSITION_INDEPENDENT_CODE=ON")
+        .arg("-DCMAKE_CXX_STANDARD=20");
+
+    if target.contains("android") {
+        let ndk = env::var_os("ANDROID_NDK_HOME")
+            .or_else(|| env::var_os("ANDROID_NDK_ROOT"))
+            .or_else(|| env::var_os("NDK_HOME"))
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("ANDROID_HOME").map(|home| PathBuf::from(home).join("ndk/28.0.13004108")))
+            .expect("Android Radiant DSP build requires ANDROID_NDK_HOME (or ANDROID_HOME/ndk/28.0.13004108)");
+        let toolchain = ndk.join("build/cmake/android.toolchain.cmake");
+        if !toolchain.is_file() {
+            panic!("Android NDK CMake toolchain not found at {}", toolchain.display());
+        }
+        let abi = if target.starts_with("aarch64-") {
+            "arm64-v8a"
+        } else if target.starts_with("armv7-") {
+            "armeabi-v7a"
+        } else if target.starts_with("x86_64-") {
+            "x86_64"
+        } else if target.starts_with("i686-") {
+            "x86"
+        } else {
+            panic!("unsupported Android ABI for Radiant DSP: {target}");
+        };
+        configure
+            .arg(format!("-DCMAKE_TOOLCHAIN_FILE={}", toolchain.display()))
+            .arg(format!("-DANDROID_ABI={abi}"))
+            .arg("-DANDROID_PLATFORM=android-26")
+            .arg("-DANDROID_STL=c++_shared");
+    }
+
+    run(&mut configure, "Radiant DSP CMake configure");
+
+    let jobs = env::var("CARGO_BUILD_JOBS").unwrap_or_else(|_| "4".to_owned());
+    let mut compile = Command::new("cmake");
+    compile
+        .arg("--build").arg(&build)
+        .arg("--config").arg("Release")
+        .arg("--target").arg("honeydew_radiant_bridge")
+        .arg("--parallel").arg(jobs);
+    run(&mut compile, "Radiant DSP native build");
+
+    // The CMake bridge links the upstream core. These are its PUBLIC static dependencies.
+    let libraries = [
+        "honeydew_radiant_bridge",
+        "lynx_core",
+        "pocketpy",
+        "monocypher",
+        "lame_encoder",
+        "wavpack_decoder",
+        "vorbis_decoder",
+    ];
+    for library in libraries {
+        let path = find_library(&build, library).unwrap_or_else(|| {
+            panic!("CMake built Radiant but did not produce the static library {library}");
+        });
+        let directory = path.parent().expect("static library has no parent directory");
+        println!("cargo:rustc-link-search=native={}", directory.display());
+        println!("cargo:rustc-link-lib=static={library}");
+    }
+
+    if target.contains("android") {
+        println!("cargo:rustc-link-lib=dylib=c++_shared");
+    } else {
+        println!("cargo:rustc-link-lib=dylib=stdc++");
+        println!("cargo:rustc-link-lib=dylib=pthread");
+        println!("cargo:rustc-link-lib=dylib=dl");
+        println!("cargo:rustc-link-lib=dylib=m");
+    }
+
+    println!("cargo:rustc-cfg=has_radiant_native");
+}

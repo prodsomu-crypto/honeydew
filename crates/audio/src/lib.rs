@@ -72,11 +72,9 @@ pub struct EffectInfo {
 pub fn effect_info(id: u16) -> Option<EffectInfo> {
     if let Some(effect) = radiant::definition(id) {
         let base = effect_info(effect.base_type_id)?;
-        return Some(EffectInfo {
-            id,
-            name: effect.name,
-            parameter_count: base.parameter_count,
-        });
+        let parameter_count = radiant::parameter_definitions(id)
+            .map_or(base.parameter_count, |parameters| parameters.len());
+        return Some(EffectInfo { id, name: effect.name, parameter_count });
     }
     let (name, parameter_count) = match id {
         3 => ("Equalizer", 21),
@@ -346,16 +344,28 @@ impl AudioEffect {
         if !sample_rate.is_finite() || sample_rate <= 0.0 {
             return Err(EffectError::InvalidSampleRate);
         }
-        if let Some(definition) = radiant::definition(id) {
-            let inner = Self::new(definition.base_type_id, sample_rate)?;
-            let defaults = inner.params[1..].to_vec();
-            return Self::from_radiant(
-                id,
-                sample_rate,
-                Box::new(radiant::CompatibleEffect::new(inner)),
-                &defaults,
-                2048,
-            );
+        if radiant::definition(id).is_some() {
+            #[cfg(has_radiant_native)]
+            {
+                let definitions = radiant::parameter_definitions(id)
+                    .ok_or(EffectError::UnsupportedEffect(id))?;
+                let defaults = definitions.iter().map(|parameter| parameter.default).collect::<Vec<_>>();
+                let processor = radiant::NativeRadiantProcessor::new(id)?;
+                return Self::from_radiant(id, sample_rate, Box::new(processor), &defaults, 8192);
+            }
+            #[cfg(not(has_radiant_native))]
+            {
+                let definition = radiant::definition(id).expect("Radiant definition checked above");
+                let inner = Self::new(definition.base_type_id, sample_rate)?;
+                let defaults = inner.params[1..].to_vec();
+                return Self::from_radiant(
+                    id,
+                    sample_rate,
+                    Box::new(radiant::CompatibleEffect::new(inner)),
+                    &defaults,
+                    2048,
+                );
+            }
         }
         let info = effect_info(id).ok_or(EffectError::UnknownEffect(id))?;
         let (params, processor) = match id {

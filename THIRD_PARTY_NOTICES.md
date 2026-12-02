@@ -510,3 +510,12 @@ Redistribution and use in source and binary forms, with or without modification,
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+
+## Radiant native DSP engine
+
+- Source: [Radiant](https://github.com/prodsomu-crypto/Radiant-without-annoying-bar-), pinned as the `vendor/radiant-engine` Git submodule at commit `1438d118b7864c50dd4f8c12bcf3f57838fbde5d`.
+- Purpose: the original mixer DSP processors and their native parameter metadata, hosted by Honeydew's audio engine through `vendor/radiant-adapter`.
+- Copyright and license: Radiant is distributed under the GNU Affero General Public License, version 3.0 (AGPL-3.0). Its complete license, third-party notices and source copyright headers remain in the submodule.
+- The upstream Radiant tree identifies its audited LYNX-SHARE base revision as `ab256f09fdb4fd4130235b20b4841331f0a56602`. The submodule is pinned so builds use a reproducible source revision.
+- Review AGPL-3.0 and all upstream third-party notices before distributing a combined build. Keep the corresponding source and license materials available as required by the applicable license terms.

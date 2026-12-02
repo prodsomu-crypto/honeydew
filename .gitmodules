@@ -1,0 +1,3 @@
+[submodule "vendor/radiant-engine"]
+	path = vendor/radiant-engine
+	url = https://github.com/prodsomu-crypto/Radiant-without-annoying-bar-.git

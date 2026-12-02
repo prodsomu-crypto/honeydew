@@ -1,12 +1,10 @@
-//! Host adapter for native Radiant mixer effects.
+//! Host adapter for Radiant's native C++ mixer DSP.
 //!
-//! Radiant's native effects are block processors with sample-rate preparation, normalised parameters,
-//! optional sidechain input, transport context, latency and controller output. This module gives future
-//! Rust ports of those processors the same contract while reusing Honeydew's existing AudioEffect wrapper
-//! for enable, mix, wet pan, metering, sleeping and dry/wet handling.
+//! The native implementation is compiled from the pinned Radiant source tree and connected through a small C ABI.
+//! This host keeps processors inside Honeydew's normal effect wrapper for Enable, mix, wet pan, metering,
+//! latency compensation and sidechain routing. Unsupported targets retain a compatibility fallback.
 //!
-//! Implementations must do all allocation in `prepare`; `process`, `process_keyed` and parameter updates
-//! are called on the audio thread and must not block or allocate.
+//! DSP instances are prepared off the audio thread; processing and parameter updates must not block or allocate.
 
 use crate::{EffectError, ExternalEffect, ProcessContext};
 
@@ -200,7 +198,131 @@ mod tests {
     }
 }
 
-/// A Radiant equivalent exposed as its own saved Honeydew module type.
+
+/// Native Radiant parameter metadata, exposed to Honeydew's parameter registry.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ParameterDefinition {
+    pub name: String,
+    pub default: f32,
+}
+
+#[cfg(has_radiant_native)]
+mod native {
+    use super::{EffectError, ParameterDefinition, ProcessContext, RadiantProcessor};
+    use std::{
+        ffi::{CStr, c_char, c_void},
+        ptr::NonNull,
+    };
+
+    unsafe extern "C" {
+        fn honeydew_radiant_create(id: u16) -> *mut c_void;
+        fn honeydew_radiant_destroy(instance: *mut c_void);
+        fn honeydew_radiant_parameter_count(id: u16) -> i32;
+        fn honeydew_radiant_parameter_name(id: u16, index: u32) -> *const c_char;
+        fn honeydew_radiant_parameter_default(id: u16, index: u32) -> f32;
+        fn honeydew_radiant_prepare(instance: *mut c_void, sample_rate: f64);
+        fn honeydew_radiant_reset(instance: *mut c_void);
+        fn honeydew_radiant_set_parameter(instance: *mut c_void, index: u32, value: f32);
+        fn honeydew_radiant_process(
+            instance: *mut c_void, left: *mut f32, right: *mut f32, frames: i32,
+            bpm: f64, start_beat: f64, playing: i32, key_left: *const f32, key_right: *const f32,
+        );
+        fn honeydew_radiant_latency_samples(instance: *const c_void) -> i32;
+    }
+
+    pub(super) fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {
+        let count = unsafe { honeydew_radiant_parameter_count(id) };
+        if count < 0 || count > 191 { return None; }
+
+        let mut parameters = Vec::with_capacity(count as usize);
+        for index in 0..count as u32 {
+            let name = unsafe { honeydew_radiant_parameter_name(id, index) };
+            if name.is_null() { return None; }
+            let name = unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned();
+            let default = unsafe { honeydew_radiant_parameter_default(id, index) };
+            if !default.is_finite() || !(0.0..=1.0).contains(&default) { return None; }
+            parameters.push(ParameterDefinition { name, default });
+        }
+        Some(parameters)
+    }
+
+    pub(crate) struct NativeRadiantProcessor { instance: NonNull<c_void> }
+
+    // Each processor belongs to one AudioEffect and is called only by that effect's audio thread.
+    unsafe impl Send for NativeRadiantProcessor {}
+
+    impl NativeRadiantProcessor {
+        pub(crate) fn new(id: u16) -> Result<Self, EffectError> {
+            let instance = NonNull::new(unsafe { honeydew_radiant_create(id) })
+                .ok_or(EffectError::UnsupportedEffect(id))?;
+            Ok(Self { instance })
+        }
+    }
+
+    impl Drop for NativeRadiantProcessor {
+        fn drop(&mut self) { unsafe { honeydew_radiant_destroy(self.instance.as_ptr()) }; }
+    }
+
+    impl RadiantProcessor for NativeRadiantProcessor {
+        fn prepare(&mut self, sample_rate: f32) -> Result<(), EffectError> {
+            if !sample_rate.is_finite() || sample_rate <= 0.0 {
+                return Err(EffectError::InvalidSampleRate);
+            }
+            unsafe { honeydew_radiant_prepare(self.instance.as_ptr(), sample_rate as f64) };
+            Ok(())
+        }
+
+        fn reset(&mut self) { unsafe { honeydew_radiant_reset(self.instance.as_ptr()) }; }
+
+        fn set_parameter(&mut self, index: usize, value: f32) {
+            if let Ok(index) = u32::try_from(index) {
+                unsafe { honeydew_radiant_set_parameter(self.instance.as_ptr(), index, value) };
+            }
+        }
+
+        fn process(&mut self, left: &mut [f32], right: &mut [f32], context: ProcessContext) {
+            self.process_keyed(left, right, None, context);
+        }
+
+        fn process_keyed(
+            &mut self, left: &mut [f32], right: &mut [f32],
+            key: Option<(&[f32], &[f32])>, context: ProcessContext,
+        ) {
+            if left.len() != right.len() || left.len() > i32::MAX as usize { return; }
+            let (key_left, key_right) = match key {
+                Some((key_left, key_right))
+                    if key_left.len() == left.len() && key_right.len() == right.len() =>
+                { (key_left.as_ptr(), key_right.as_ptr()) }
+                _ => (std::ptr::null(), std::ptr::null()),
+            };
+            unsafe {
+                honeydew_radiant_process(
+                    self.instance.as_ptr(), left.as_mut_ptr(), right.as_mut_ptr(), left.len() as i32,
+                    context.tempo_bpm as f64, context.start_beat, i32::from(context.playing),
+                    key_left, key_right,
+                );
+            }
+        }
+
+        fn latency_samples(&self) -> usize {
+            unsafe { honeydew_radiant_latency_samples(self.instance.as_ptr()) }.max(0) as usize
+        }
+    }
+}
+
+#[cfg(has_radiant_native)]
+pub(crate) use native::NativeRadiantProcessor;
+
+/// Original Radiant parameter names and defaults on native targets; unsupported targets return None.
+pub fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {
+    #[cfg(has_radiant_native)]
+    { native::parameter_definitions(id) }
+    #[cfg(not(has_radiant_native))]
+    { let _ = id; None }
+}
+
+/// A Radiant effect exposed as its own saved Honeydew module type.
+/// `base_type_id` is retained for unsupported-platform compatibility and sidechain metadata.
 /// Phase 2 initially routes each entry through the closest existing Honeydew DSP engine;
 /// the corresponding Radiant DSP implementation can replace that adapter without changing projects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -377,19 +499,20 @@ pub fn definition(id: u16) -> Option<&'static EffectDefinition> {
     EFFECTS.iter().find(|effect| effect.id == id)
 }
 
-/// Adapts a Honeydew-native effect behind the Radiant processor contract.
-/// This keeps the mixer module, automation and embedded panel path live while
-/// individual Radiant algorithms are ported into Rust.
+/// Compatibility fallback for targets where the native Radiant engine is not built.
+#[cfg(not(has_radiant_native))]
 pub(crate) struct CompatibleEffect {
     inner: crate::AudioEffect,
 }
 
+#[cfg(not(has_radiant_native))]
 impl CompatibleEffect {
     pub(crate) fn new(inner: crate::AudioEffect) -> Self {
         Self { inner }
     }
 }
 
+#[cfg(not(has_radiant_native))]
 impl RadiantProcessor for CompatibleEffect {
     fn prepare(&mut self, sample_rate: f32) -> Result<(), EffectError> {
         self.inner.configure_sample_rate(sample_rate)
@@ -442,6 +565,45 @@ mod equivalent_tests {
                 panic!("{} failed to construct: {error:?}", definition.name)
             });
             assert_eq!(effect.type_id(), definition.id);
+        }
+    }
+}
+
+
+#[cfg(all(test, has_radiant_native))]
+mod native_tests {
+    use super::*;
+
+    #[test]
+    fn every_registered_effect_uses_native_radiant_metadata_and_processor() {
+        let context = ProcessContext {
+            sample_rate: 48_000.0,
+            tempo_bpm: 120.0,
+            start_beat: 1.25,
+            playing: true,
+        };
+
+        for definition in EFFECTS {
+            let parameters = parameter_definitions(definition.id)
+                .unwrap_or_else(|| panic!("{} has no native parameter metadata", definition.name));
+            assert!(!parameters.is_empty(), "{} has no parameters", definition.name);
+
+            let mut processor = NativeRadiantProcessor::new(definition.id)
+                .unwrap_or_else(|error| panic!("{} did not construct: {error:?}", definition.name));
+            processor.prepare(context.sample_rate)
+                .unwrap_or_else(|error| panic!("{} did not prepare: {error:?}", definition.name));
+
+            let mut left = (0..256)
+                .map(|sample| (sample as f32 * 0.031).sin() * 0.1)
+                .collect::<Vec<_>>();
+            let mut right = left.clone();
+            processor.process(&mut left, &mut right, context);
+
+            assert!(
+                left.iter().chain(right.iter()).all(|sample| sample.is_finite()),
+                "{} produced a non-finite sample",
+                definition.name
+            );
         }
     }
 }

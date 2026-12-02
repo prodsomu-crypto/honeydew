@@ -97,17 +97,17 @@ pub(crate) fn show(
     let ctx = ui.ctx().clone();
     let (position, pressed, down, released, secondary_pressed, secondary_released, scroll, now) =
         ctx.input(|input| {
-        (
-            input.pointer.interact_pos(),
-            input.pointer.button_pressed(egui::PointerButton::Primary),
-            input.pointer.button_down(egui::PointerButton::Primary),
-            input.pointer.button_released(egui::PointerButton::Primary),
-            input.pointer.button_pressed(egui::PointerButton::Secondary),
-            input.pointer.button_released(egui::PointerButton::Secondary),
-            input.raw_scroll_delta,
-            input.time,
-        )
-    });
+            (
+                input.pointer.interact_pos(),
+                input.pointer.button_pressed(egui::PointerButton::Primary),
+                input.pointer.button_down(egui::PointerButton::Primary),
+                input.pointer.button_released(egui::PointerButton::Primary),
+                input.pointer.button_pressed(egui::PointerButton::Secondary),
+                input.pointer.button_released(egui::PointerButton::Secondary),
+                input.raw_scroll_delta,
+                input.time,
+            )
+        });
 
     let inside = response.hovered();
     let pointer = position.or(card.last_pointer);

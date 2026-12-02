@@ -303,9 +303,11 @@ mod native {
 
     #[cfg(target_os = "android")]
     impl NativeRadiantEditor {
-        pub(crate) fn new(id: u16) -> Option<Self> {
+        pub fn new(id: u16) -> Option<Self> {
+            static NEXT_EDITOR_KEY: AtomicU64 = AtomicU64::new(1);
+            let editor_key = NEXT_EDITOR_KEY.fetch_add(1, Ordering::Relaxed);
             let definitions = parameter_definitions(id)?;
-            let instance = NonNull::new(unsafe { honeydew_radiant_ui_create(id) })?;
+            let instance = NonNull::new(unsafe { honeydew_radiant_ui_create(id, editor_key) })?;
             let (mut width, mut height) = (0, 0);
             unsafe { honeydew_radiant_ui_size(instance.as_ptr(), &mut width, &mut height) };
             if width == 0 || height == 0 {

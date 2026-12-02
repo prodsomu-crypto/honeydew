@@ -85,8 +85,6 @@ jobs:
           echo "ANDROID_KEYSTORE_FILE=$key" >> "$GITHUB_ENV"
 
       - name: Build signed release APKs
-        env:
-          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.0.13004108"
           tools/android-dist.sh --release

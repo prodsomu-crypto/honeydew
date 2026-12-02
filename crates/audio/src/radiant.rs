@@ -200,7 +200,6 @@ mod tests {
     }
 }
 
-
 /// A Radiant equivalent exposed as its own saved Honeydew module type.
 /// Phase 2 initially routes each entry through the closest existing Honeydew DSP engine;
 /// the corresponding Radiant DSP implementation can replace that adapter without changing projects.

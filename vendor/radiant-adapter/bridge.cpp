@@ -57,7 +57,20 @@ struct Instance
 {
     std::unique_ptr<lynx::Effect> processor;
     std::array<std::atomic<float>, lynx::EffectParams{}.size()> params {};
+    std::array<float, 8192> analyzerInput {};
+    std::atomic<double> sampleRate { 48000.0 };
+    std::uint16_t id = 0;
 };
+
+#if defined(__ANDROID__)
+extern "C" void honeydew_radiant_ui_feed_audio(std::uint16_t id,
+                                                const float* inputMid,
+                                                const float* outputLeft,
+                                                const float* outputRight,
+                                                int frames,
+                                                double sampleRate,
+                                                const float* controlOutputs) noexcept;
+#endif
 
 const lynx::EffectInfo* effectInfo(std::uint16_t id) noexcept
 {
@@ -77,6 +90,7 @@ void* honeydew_radiant_create(std::uint16_t id) noexcept
             return nullptr;
 
         auto instance = std::make_unique<Instance>();
+        instance->id = id;
         const auto slot = lynx::makeEffectSlot(*kind);
         instance->processor = lynx::makeEffect(slot);
         if (!instance->processor)
@@ -123,7 +137,11 @@ void honeydew_radiant_prepare(void* opaque, double sampleRate) noexcept
 {
     auto* instance = static_cast<Instance*>(opaque);
     if (instance != nullptr && instance->processor != nullptr)
+    {
+        if (std::isfinite(sampleRate) && sampleRate > 0.0)
+            instance->sampleRate.store(sampleRate, std::memory_order_relaxed);
         instance->processor->prepare(sampleRate);
+    }
 }
 
 void honeydew_radiant_reset(void* opaque) noexcept
@@ -161,7 +179,27 @@ void honeydew_radiant_process(void* opaque,
     lynx::EffectParams params {};
     for (std::size_t index = 0; index < params.size(); ++index)
         params[index] = instance->params[index].load(std::memory_order_relaxed);
+#if defined(__ANDROID__)
+    const bool canFeedAnalyzer = frames <= static_cast<int>(instance->analyzerInput.size());
+    if (canFeedAnalyzer)
+        for (int frame = 0; frame < frames; ++frame)
+            instance->analyzerInput[static_cast<std::size_t>(frame)] =
+                0.5f * (left[frame] + right[frame]);
+#endif
+
     instance->processor->process(left, right, frames, params, bpm);
+
+#if defined(__ANDROID__)
+    if (canFeedAnalyzer)
+    {
+        std::array<float, 8> controlOutputs {};
+        for (std::size_t output = 0; output < controlOutputs.size(); ++output)
+            controlOutputs[output] = instance->processor->controlOutput(static_cast<int>(output));
+        honeydew_radiant_ui_feed_audio(
+            instance->id, instance->analyzerInput.data(), left, right, frames,
+            instance->sampleRate.load(std::memory_order_relaxed), controlOutputs.data());
+    }
+#endif
 }
 
 int honeydew_radiant_latency_samples(const void* opaque) noexcept

@@ -133,6 +133,11 @@ void releaseTrack(std::uint64_t key)
     trackMap.erase(key);
 }
 
+struct RadiantEditor;
+
+std::mutex editorRegistryMutex;
+std::vector<RadiantEditor*> editorRegistry;
+
 struct RadiantEditor
 {
     mutable std::mutex mutex;
@@ -349,13 +354,79 @@ struct RadiantEditor
 
 extern "C"
 {
+void honeydew_radiant_ui_feed_audio(std::uint16_t id,
+                                    const float* inputMid,
+                                    const float* outputLeft,
+                                    const float* outputRight,
+                                    int frames,
+                                    double sampleRate,
+                                    const float* controlOutputs) noexcept
+{
+    if (inputMid == nullptr || outputLeft == nullptr || outputRight == nullptr || frames <= 0)
+        return;
+
+    // Never stall the audio callback behind editor creation/destruction. A missed UI
+    // block is harmless; the next block refreshes the rolling spectrum.
+    std::unique_lock<std::mutex> lock(editorRegistryMutex, std::try_to_lock);
+    if (!lock.owns_lock())
+        return;
+
+    for (auto* instance : editorRegistry)
+    {
+        if (instance == nullptr || instance->id != id || instance->track <= 0)
+            continue;
+
+        auto* times = instance->engine.getProcessTimes();
+        if (times == nullptr)
+            continue;
+
+        const auto effectKey = static_cast<std::size_t>(instance->track) * lynx::maxEffectSlots;
+        if (effectKey >= static_cast<std::size_t>(lynx::maxMixerTracks * lynx::maxEffectSlots))
+            continue;
+
+        auto& analyzer = times->analyzer;
+        if (analyzer.key.load(std::memory_order_relaxed) == static_cast<int>(effectKey))
+        {
+            const auto written = analyzer.written.load(std::memory_order_relaxed);
+            constexpr auto ringSize = lynx::ProcessTimes::AnalyzerTap::size;
+            const auto count = std::min(frames, ringSize);
+            const auto first = frames - count;
+            for (int frame = 0; frame < count; ++frame)
+            {
+                const auto at = static_cast<std::size_t>(
+                    (written + static_cast<std::uint32_t>(frame)) & (ringSize - 1));
+                analyzer.pre[at].store(inputMid[first + frame], std::memory_order_relaxed);
+                analyzer.post[at].store(
+                    0.5f * (outputLeft[first + frame] + outputRight[first + frame]),
+                    std::memory_order_relaxed);
+            }
+            analyzer.sampleRate.store(sampleRate, std::memory_order_relaxed);
+            analyzer.written.store(written + static_cast<std::uint32_t>(count),
+                                   std::memory_order_release);
+        }
+
+        // Publish the native DSP's controller outputs for Radiant's live dynamics
+        // displays. The same per-slot cells are read by the original JUCE editors.
+        if (controlOutputs != nullptr)
+            for (std::size_t output = 0; output < lynx::ProcessTimes::meterOutputs; ++output)
+                times->effectMeters[effectKey * lynx::ProcessTimes::meterOutputs + output]
+                    .store(controlOutputs[output], std::memory_order_relaxed);
+    }
+}
+
 void* honeydew_radiant_ui_create(std::uint16_t id, std::uint64_t editorKey) noexcept
 {
     try
     {
         initialiseJuce();
         auto instance = std::make_unique<RadiantEditor>(id, editorKey);
-        return instance->editor != nullptr ? instance.release() : nullptr;
+        if (instance->editor == nullptr)
+            return nullptr;
+        {
+            const std::lock_guard lock(editorRegistryMutex);
+            editorRegistry.push_back(instance.get());
+        }
+        return instance.release();
     }
     catch (...)
     {
@@ -365,7 +436,16 @@ void* honeydew_radiant_ui_create(std::uint16_t id, std::uint64_t editorKey) noex
 
 void honeydew_radiant_ui_destroy(void* opaque) noexcept
 {
-    delete static_cast<RadiantEditor*>(opaque);
+    auto* instance = static_cast<RadiantEditor*>(opaque);
+    if (instance == nullptr)
+        return;
+    {
+        const std::lock_guard lock(editorRegistryMutex);
+        const auto found = std::find(editorRegistry.begin(), editorRegistry.end(), instance);
+        if (found != editorRegistry.end())
+            editorRegistry.erase(found);
+    }
+    delete instance;
 }
 
 void honeydew_radiant_ui_size(void* opaque, std::uint32_t* width, std::uint32_t* height) noexcept

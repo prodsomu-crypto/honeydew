@@ -12,9 +12,26 @@ add_subdirectory(
     EXCLUDE_FROM_ALL
 )
 
-add_library(honeydew_radiant_bridge STATIC bridge.cpp)
+set(HONEYDEW_RADIANT_SOURCES bridge.cpp)
+if(ANDROID)
+    # Build Radiant's own JUCE editor components from the same source tree. The
+    # standalone Radiant JNI/activity is disabled; Honeydew owns the Android UI.
+    set(RADIANT_BUILD_ANDROID_JNI OFF CACHE BOOL "Do not build Radiant's standalone Android JNI" FORCE)
+    add_subdirectory(
+        "${CMAKE_CURRENT_LIST_DIR}/../radiant-engine/app/src/main/cpp"
+        "${CMAKE_CURRENT_BINARY_DIR}/radiant-android-app"
+        EXCLUDE_FROM_ALL
+    )
+    list(APPEND HONEYDEW_RADIANT_SOURCES juce_editor_bridge.cpp)
+endif()
+
+add_library(honeydew_radiant_bridge STATIC ${HONEYDEW_RADIANT_SOURCES})
 target_include_directories(honeydew_radiant_bridge PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../radiant-engine/src"
+    "${CMAKE_CURRENT_LIST_DIR}/../radiant-engine/third_party/clap/include"
 )
 target_link_libraries(honeydew_radiant_bridge PUBLIC lynx_core)
+if(ANDROID)
+    target_link_libraries(honeydew_radiant_bridge PUBLIC radiant_app)
+endif()
 set_target_properties(honeydew_radiant_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)

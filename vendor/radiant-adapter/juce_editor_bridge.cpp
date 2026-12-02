@@ -12,6 +12,7 @@
 
 #include "core/Effects.h"
 #include "core/Song.h"
+#include "core/RackRenderer.h"
 #include "engine/AudioEngine.h"
 #include "ui/FacetEqEditor.h"
 #include "ui/FlExtraEditors.h"

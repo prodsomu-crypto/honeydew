@@ -8,6 +8,7 @@
 #include <optional>
 #include <mutex>
 #include <vector>
+#include <unordered_map>
 
 #include "core/Effects.h"
 #include "core/Song.h"
@@ -84,6 +85,36 @@ lynx::AudioEngine& sharedRadiantEngine()
     return *engine;
 }
 
+std::mutex trackMapMutex;
+std::unordered_map<std::uint64_t, int> trackMap;
+
+int reserveTrack(std::uint64_t key)
+{
+    const std::lock_guard lock(trackMapMutex);
+    if (const auto found = trackMap.find(key); found != trackMap.end())
+        return found->second;
+
+    const auto& mixer = sharedRadiantEngine().getSong().mixer;
+    for (int candidate = 1; candidate < (int)mixer.size(); ++candidate)
+    {
+        const auto occupied = std::any_of(trackMap.begin(), trackMap.end(), [candidate](const auto& item) {
+            return item.second == candidate;
+        });
+        if (!occupied)
+        {
+            trackMap.emplace(key, candidate);
+            return candidate;
+        }
+    }
+    return -1;
+}
+
+void releaseTrack(std::uint64_t key)
+{
+    const std::lock_guard lock(trackMapMutex);
+    trackMap.erase(key);
+}
+
 struct RadiantEditor
 {
     mutable std::mutex mutex;
@@ -95,16 +126,18 @@ struct RadiantEditor
     juce::Point<float> downPosition;
     juce::Time downTime;
     int track = -1;
+    std::uint64_t key = 0;
     std::uint16_t id = 0;
 
-    explicit RadiantEditor(std::uint16_t effectId) : engine(sharedRadiantEngine()), id(effectId)
+    explicit RadiantEditor(std::uint16_t effectId, std::uint64_t editorKey)
+        : engine(sharedRadiantEngine()), key(editorKey), id(effectId)
     {
         const auto kind = effectKind(effectId);
         if (!kind)
             return;
 
         auto song = engine.getSong();
-        track = (int) effectId - 1999; // one persistent insert per Radiant module type
+        track = reserveTrack(key);
         if (track <= 0 || track >= (int) song.mixer.size())
             return;
         auto slot = lynx::makeEffectSlot(*kind);
@@ -139,6 +172,21 @@ struct RadiantEditor
         editor->setVisible(true);
         editor->setOpaque(true);
         frame = juce::Image(juce::Image::ARGB, w, h, true);
+    }
+
+    ~RadiantEditor()
+    {
+        editor.reset();
+        if (track > 0)
+        {
+            auto song = engine.getSong();
+            if (track < (int)song.mixer.size())
+            {
+                song.mixer[(std::size_t)track].effects.clear();
+                engine.setSong(std::move(song));
+            }
+            releaseTrack(key);
+        }
     }
 
     int width() const noexcept { return editor != nullptr ? editor->getWidth() : 0; }
@@ -273,12 +321,12 @@ struct RadiantEditor
 
 extern "C"
 {
-void* honeydew_radiant_ui_create(std::uint16_t id) noexcept
+void* honeydew_radiant_ui_create(std::uint16_t id, std::uint64_t editorKey) noexcept
 {
     try
     {
         initialiseJuce();
-        auto instance = std::make_unique<RadiantEditor>(id);
+        auto instance = std::make_unique<RadiantEditor>(id, editorKey);
         return instance->editor != nullptr ? instance.release() : nullptr;
     }
     catch (...)

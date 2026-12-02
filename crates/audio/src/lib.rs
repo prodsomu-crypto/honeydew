@@ -70,6 +70,10 @@ pub struct EffectInfo {
 }
 
 pub fn effect_info(id: u16) -> Option<EffectInfo> {
+    if let Some(effect) = radiant::definition(id) {
+        let base = effect_info(effect.base_type_id)?;
+        return Some(EffectInfo { id, name: effect.name, parameter_count: base.parameter_count });
+    }
     let (name, parameter_count) = match id {
         3 => ("Equalizer", 21),
         4 => ("MultiFX", 7),
@@ -124,6 +128,7 @@ pub fn effect_info(id: u16) -> Option<EffectInfo> {
 /// Whether module type `id`'s detector can read a sidechain key instead of its own input ([`AudioEffect::process_keyed`]):
 /// the Compressor, Gate, Limiter, Multiband Compressor, Lemon Limiter, Dynamic EQ and Modulator (its Envelope).
 pub fn takes_key(id: u16) -> bool {
+    let id = radiant::definition(id).map_or(id, |effect| effect.base_type_id);
     matches!(
         id,
         8 | 27 | 28 | 36 | lemon::LIMITER | dynamic_eq::DYNAMIC_EQ | modulator::MODULATOR
@@ -336,6 +341,17 @@ impl AudioEffect {
     pub fn new(id: u16, sample_rate: f32) -> Result<Self, EffectError> {
         if !sample_rate.is_finite() || sample_rate <= 0.0 {
             return Err(EffectError::InvalidSampleRate);
+        }
+        if let Some(definition) = radiant::definition(id) {
+            let inner = Self::new(definition.base_type_id, sample_rate)?;
+            let defaults = inner.params[1..].to_vec();
+            return Self::from_radiant(
+                id,
+                sample_rate,
+                Box::new(radiant::CompatibleEffect::new(inner)),
+                &defaults,
+                2048,
+            );
         }
         let info = effect_info(id).ok_or(EffectError::UnknownEffect(id))?;
         let (params, processor) = match id {

@@ -212,38 +212,166 @@ pub struct EffectDefinition {
 }
 
 pub const EFFECTS: [EffectDefinition; 32] = [
-    EffectDefinition { id: 2000, name: "Epoch Verb", base_type_id: 35 },
-    EffectDefinition { id: 2001, name: "Atrium", base_type_id: 32 },
-    EffectDefinition { id: 2002, name: "Foil Plate", base_type_id: 35 },
-    EffectDefinition { id: 2003, name: "Nebula", base_type_id: 16 },
-    EffectDefinition { id: 2004, name: "Halo", base_type_id: 32 },
-    EffectDefinition { id: 2005, name: "Horizon", base_type_id: 16 },
-    EffectDefinition { id: 2006, name: "LuxeVerb", base_type_id: 35 },
-    EffectDefinition { id: 2007, name: "Reeverb 2", base_type_id: 35 },
-    EffectDefinition { id: 2008, name: "Echoform", base_type_id: 18 },
-    EffectDefinition { id: 2009, name: "Fruity Delay 3", base_type_id: 16 },
-    EffectDefinition { id: 2010, name: "Spiral Echo", base_type_id: 18 },
-    EffectDefinition { id: 2011, name: "Orbit", base_type_id: 11 },
-    EffectDefinition { id: 2012, name: "Lattice Mod", base_type_id: 13 },
-    EffectDefinition { id: 2013, name: "Limiter", base_type_id: 28 },
-    EffectDefinition { id: 2014, name: "Apex Limiter", base_type_id: 28 },
-    EffectDefinition { id: 2015, name: "Compressor", base_type_id: 8 },
-    EffectDefinition { id: 2016, name: "Glow Leveler", base_type_id: 20 },
-    EffectDefinition { id: 2017, name: "Crest Compressor", base_type_id: 8 },
-    EffectDefinition { id: 2018, name: "Prism Multiband", base_type_id: 36 },
-    EffectDefinition { id: 2019, name: "Sentry Gate", base_type_id: 27 },
-    EffectDefinition { id: 2020, name: "Ridge Strip", base_type_id: 8 },
-    EffectDefinition { id: 2021, name: "Kiln Channel", base_type_id: 4 },
-    EffectDefinition { id: 2022, name: "Facet EQ", base_type_id: 3 },
-    EffectDefinition { id: 2023, name: "Hush De-esser", base_type_id: de_esser::DE_ESSER },
-    EffectDefinition { id: 2024, name: "Ember Saturator", base_type_id: 6 },
-    EffectDefinition { id: 2025, name: "LYNX Tune", base_type_id: 25 },
-    EffectDefinition { id: 2026, name: "Stereo Shaper", base_type_id: 15 },
-    EffectDefinition { id: 2027, name: "Parametric EQ", base_type_id: 3 },
-    EffectDefinition { id: 2028, name: "Aether", base_type_id: 32 },
-    EffectDefinition { id: 2029, name: "Auto-pan", base_type_id: 46 },
-    EffectDefinition { id: 2030, name: "Quell Denoiser", base_type_id: denoise::DENOISE },
-    EffectDefinition { id: 2031, name: "Gemini Doubler", base_type_id: 15 },
+    EffectDefinition {
+        id: 2000,
+        name: "Epoch Verb",
+        base_type_id: 35,
+    },
+    EffectDefinition {
+        id: 2001,
+        name: "Atrium",
+        base_type_id: 32,
+    },
+    EffectDefinition {
+        id: 2002,
+        name: "Foil Plate",
+        base_type_id: 35,
+    },
+    EffectDefinition {
+        id: 2003,
+        name: "Nebula",
+        base_type_id: 16,
+    },
+    EffectDefinition {
+        id: 2004,
+        name: "Halo",
+        base_type_id: 32,
+    },
+    EffectDefinition {
+        id: 2005,
+        name: "Horizon",
+        base_type_id: 16,
+    },
+    EffectDefinition {
+        id: 2006,
+        name: "LuxeVerb",
+        base_type_id: 35,
+    },
+    EffectDefinition {
+        id: 2007,
+        name: "Reeverb 2",
+        base_type_id: 35,
+    },
+    EffectDefinition {
+        id: 2008,
+        name: "Echoform",
+        base_type_id: 18,
+    },
+    EffectDefinition {
+        id: 2009,
+        name: "Fruity Delay 3",
+        base_type_id: 16,
+    },
+    EffectDefinition {
+        id: 2010,
+        name: "Spiral Echo",
+        base_type_id: 18,
+    },
+    EffectDefinition {
+        id: 2011,
+        name: "Orbit",
+        base_type_id: 11,
+    },
+    EffectDefinition {
+        id: 2012,
+        name: "Lattice Mod",
+        base_type_id: 13,
+    },
+    EffectDefinition {
+        id: 2013,
+        name: "Limiter",
+        base_type_id: 28,
+    },
+    EffectDefinition {
+        id: 2014,
+        name: "Apex Limiter",
+        base_type_id: 28,
+    },
+    EffectDefinition {
+        id: 2015,
+        name: "Compressor",
+        base_type_id: 8,
+    },
+    EffectDefinition {
+        id: 2016,
+        name: "Glow Leveler",
+        base_type_id: 20,
+    },
+    EffectDefinition {
+        id: 2017,
+        name: "Crest Compressor",
+        base_type_id: 8,
+    },
+    EffectDefinition {
+        id: 2018,
+        name: "Prism Multiband",
+        base_type_id: 36,
+    },
+    EffectDefinition {
+        id: 2019,
+        name: "Sentry Gate",
+        base_type_id: 27,
+    },
+    EffectDefinition {
+        id: 2020,
+        name: "Ridge Strip",
+        base_type_id: 8,
+    },
+    EffectDefinition {
+        id: 2021,
+        name: "Kiln Channel",
+        base_type_id: 4,
+    },
+    EffectDefinition {
+        id: 2022,
+        name: "Facet EQ",
+        base_type_id: 3,
+    },
+    EffectDefinition {
+        id: 2023,
+        name: "Hush De-esser",
+        base_type_id: crate::de_esser::DE_ESSER,
+    },
+    EffectDefinition {
+        id: 2024,
+        name: "Ember Saturator",
+        base_type_id: 6,
+    },
+    EffectDefinition {
+        id: 2025,
+        name: "LYNX Tune",
+        base_type_id: 25,
+    },
+    EffectDefinition {
+        id: 2026,
+        name: "Stereo Shaper",
+        base_type_id: 15,
+    },
+    EffectDefinition {
+        id: 2027,
+        name: "Parametric EQ",
+        base_type_id: 3,
+    },
+    EffectDefinition {
+        id: 2028,
+        name: "Aether",
+        base_type_id: 32,
+    },
+    EffectDefinition {
+        id: 2029,
+        name: "Auto-pan",
+        base_type_id: 46,
+    },
+    EffectDefinition {
+        id: 2030,
+        name: "Quell Denoiser",
+        base_type_id: crate::denoise::DENOISE,
+    },
+    EffectDefinition {
+        id: 2031,
+        name: "Gemini Doubler",
+        base_type_id: 15,
+    },
 ];
 
 pub fn definition(id: u16) -> Option<&'static EffectDefinition> {

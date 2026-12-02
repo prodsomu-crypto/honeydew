@@ -260,9 +260,9 @@ struct RadiantEditor
         if (w <= 0 || h <= 0 || needed > (std::size_t) capacity)
             return false;
 
-        // Pump JUCE timers and asynchronous editor work before painting the real component tree.
-        if (auto* manager = juce::MessageManager::getInstanceWithoutCreating())
-            manager->runDispatchLoopUntil(1);
+        // Android drives JUCE's message dispatch from the platform looper. A nested
+        // dispatch loop is unavailable on mobile builds; Honeydew requests this
+        // render on its UI frame cadence, so paint the live component tree directly.
 
         juce::Graphics graphics(frame);
         graphics.fillAll(juce::Colours::transparentBlack);

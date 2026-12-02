@@ -95,7 +95,8 @@ pub(crate) fn show(
     }
 
     let ctx = ui.ctx().clone();
-    let (position, pressed, down, released, secondary_pressed, secondary_released, scroll, now) = ctx.input(|input| {
+    let (position, pressed, down, released, secondary_pressed, secondary_released, scroll, now) =
+        ctx.input(|input| {
         (
             input.pointer.interact_pos(),
             input.pointer.button_pressed(egui::PointerButton::Primary),

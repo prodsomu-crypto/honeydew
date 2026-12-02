@@ -69,6 +69,8 @@ use crate::ui::widgets::{self, Button, Control, ParamMenu};
 use crate::ui::{UiCtx, focus_lost};
 
 pub(crate) mod lemon_card;
+#[cfg(has_radiant_ui)]
+pub(crate) mod radiant_card;
 mod plugin_card;
 #[cfg(test)]
 mod tests;
@@ -1372,6 +1374,9 @@ pub struct RackPanel {
     plugin_cards: HashMap<(usize, i32), plugin_card::PluginCard>,
     /// Each built-in Lemon plugin's card: its editor's texture and the pointer's state.
     lemon_cards: HashMap<(usize, i32), lemon_card::LemonCard>,
+    /// Radiant's original JUCE editor surface and touch state, by channel and module id.
+    #[cfg(has_radiant_ui)]
+    radiant_cards: HashMap<(usize, i32), radiant_card::RadiantCard>,
     /// The card column's width and the U, in device pixels, as last laid out: a Lemon card's height follows its width.
     column: (f32, f32),
     /// In a phone-size window, as last laid out: the SoundFont Player's card height, and whether its controls take two
@@ -1461,6 +1466,12 @@ impl RackPanel {
             (self.soundfont_phone, module.type_id, module.minimized)
         {
             return h;
+        }
+        #[cfg(has_radiant_ui)]
+        if honeydew_audio::radiant::definition(module.type_id).is_some() && !module.minimized && u > 0.0 {
+            let card = self.radiant_cards.get(&(self.channel, module.instance_id));
+            let size = radiant_card::size(card, module);
+            return 2.0 + (radiant_card::body_height(size, column - 4.0) + 1.0) / u;
         }
         match lemon_plugin(module) {
             Some(b) if !module.minimized && u > 0.0 => {
@@ -2480,6 +2491,78 @@ impl RackPanel {
                 edits.sample = lemon_card::wants_file(state);
                 return edits;
             }
+        }
+        #[cfg(has_radiant_ui)]
+        if shown && radiant {
+            let key = (self.channel, id);
+            let card_state = self.radiant_cards.entry(key).or_default();
+            let content = content_rect(card * ppp, self.card_height(module), u) / ppp;
+            let mut changed = Vec::new();
+            if self.radiant_full == Some((self.channel, id)) {
+                let ctx = ui.ctx().clone();
+                let screen = ctx.content_rect();
+                let full_id = base.with("radiant original JUCE fullscreen");
+                let close_back = crate::ui::close_pressed(&ctx);
+                let mut closed = close_back;
+                if !close_back {
+                    Area::new(full_id)
+                        .order(Order::Foreground)
+                        .fixed_pos(screen.min)
+                        .constrain(false)
+                        .fade_in(false)
+                        .show(&ctx, |full_ui| {
+                            full_ui.allocate_exact_size(screen.size(), Sense::hover());
+                            full_ui.painter().rect_filled(
+                                screen,
+                                0.0,
+                                Color32::from_black_alpha(232),
+                            );
+                            let available = screen.shrink2(vec2(m.u(2.0), m.u(0.4)));
+                            let editor_rect = radiant_card::fit(
+                                available,
+                                radiant_card::size(Some(card_state), module),
+                            );
+                            changed = radiant_card::show(full_ui, editor_rect, module, card_state);
+                            let close_size = m.u(1.5);
+                            let close_rect = Rect::from_min_size(
+                                pos2(screen.right() - m.u(2.3), screen.top() + m.u(0.25)),
+                                Vec2::splat(close_size),
+                            );
+                            full_ui.painter().circle_filled(
+                                close_rect.center(),
+                                close_size * 0.5,
+                                Color32::from_rgb(44, 45, 52),
+                            );
+                            draw_icon(
+                                full_ui.painter(),
+                                close_rect,
+                                IconId::Close,
+                                colors.text.to_color32(),
+                                0.7,
+                                m,
+                            );
+                            closed = full_ui
+                                .interact(close_rect, full_id.with("close"), Sense::click())
+                                .clicked();
+                        });
+                }
+                if closed {
+                    self.radiant_full = None;
+                }
+            } else {
+                changed = radiant_card::show(ui, content, module, card_state);
+            }
+            edits.changed.extend(changed.iter().copied());
+            if let Some(&param) = changed.last() {
+                edits.touch = Some(Touch {
+                    target: AutomationTarget {
+                        instance_id: id,
+                        param,
+                    },
+                    pick: None,
+                });
+            }
+            return edits;
         }
         if shown && ui_height(module.type_id).is_some() {
             let content = content_rect(card * ppp, self.card_height(module), u) / ppp;

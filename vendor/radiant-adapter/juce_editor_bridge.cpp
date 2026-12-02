@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <vector>
 
@@ -79,7 +80,7 @@ std::optional<EffectKind> effectKind(std::uint16_t id) noexcept
 
 struct RadiantEditor
 {
-    std::mutex mutex;
+    mutable std::mutex mutex;
     lynx::AudioEngine engine { false };
     std::unique_ptr<juce::Component> editor;
     juce::Image frame;
@@ -207,9 +208,9 @@ struct RadiantEditor
         const auto local = target->getLocalPoint(editor.get(), position.roundToInt()).toFloat();
         const auto now = juce::Time::getCurrentTime();
         const auto source = juce::Desktop::getInstance().getMainMouseSource();
-        const auto modifier = button == 2 ? juce::ModifierKeys::rightButtonModifier
-            : button == 1 ? juce::ModifierKeys::rightButtonModifier
-                          : juce::ModifierKeys::leftButtonModifier;
+        const auto modifier = button != 0 ? juce::ModifierKeys::rightButtonModifier
+            : (action == 1 || action == 3) ? juce::ModifierKeys::leftButtonModifier
+                                          : juce::ModifierKeys();
         const juce::MouseEvent event(
             source, local, modifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
             target, target, now,

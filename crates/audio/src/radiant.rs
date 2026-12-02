@@ -271,7 +271,7 @@ mod native {
 
     pub(super) fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {
         let count = unsafe { honeydew_radiant_parameter_count(id) };
-        if count < 0 || count > 191 {
+        if !(0..=191).contains(&count) {
             return None;
         }
 

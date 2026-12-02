@@ -78,5 +78,6 @@ jobs:
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$ndk/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
           echo "CC_aarch64_linux_android=$ndk/aarch64-linux-android26-clang" >> "$GITHUB_ENV"
           echo "CXX_aarch64_linux_android=$ndk/aarch64-linux-android26-clang++" >> "$GITHUB_ENV"
+          echo "AR_aarch64_linux_android=$ndk/llvm-ar" >> "$GITHUB_ENV"
       - name: Build Android native library with Radiant JUCE editors (no APK)
         run: cargo build --locked --release --lib --target aarch64-linux-android

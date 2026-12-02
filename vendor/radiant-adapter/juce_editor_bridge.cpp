@@ -268,7 +268,7 @@ struct RadiantEditor
         const auto now = juce::Time::getCurrentTime();
         const auto source = juce::Desktop::getInstance().getMainMouseSource();
         const auto modifier = button != 0 ? juce::ModifierKeys::rightButtonModifier
-            : (action == 1 || action == 3) ? juce::ModifierKeys::leftButtonModifier
+            : action != 0 ? (button != 0 ? juce::ModifierKeys::rightButtonModifier : juce::ModifierKeys::leftButtonModifier)
                                           : juce::ModifierKeys();
         const juce::MouseEvent event(
             source, local, modifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,

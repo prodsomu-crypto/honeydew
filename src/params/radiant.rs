@@ -9,8 +9,12 @@ pub(crate) static MODULES: LazyLock<Vec<ModuleSpec>> = LazyLock::new(|| {
     honeydew_audio::radiant::EFFECTS
         .iter()
         .map(|effect| {
-            let mut module = *base_module_spec(effect.base_type_id)
-                .unwrap_or_else(|| panic!("Radiant base module {} is not registered", effect.base_type_id));
+            let mut module = *base_module_spec(effect.base_type_id).unwrap_or_else(|| {
+                panic!(
+                    "Radiant base module {} is not registered",
+                    effect.base_type_id
+                )
+            });
             module.id = effect.id;
             module.display_name = effect.name;
             module.unique_name = effect.name;

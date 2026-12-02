@@ -154,7 +154,7 @@ fn sections() -> Vec<(Option<&'static str>, Vec<Entry>)> {
 
 /// The Modules sections, in order. The first group has no header. Ids by display name; where a name is shared
 /// (Reverb, Limiter, Autoduck) the current, non-legacy id.
-const SECTIONS: [(Option<&str>, &[Entry]); 7] = [
+const SECTIONS: [(Option<&str>, &[Entry]); 8] = [
     (None, &[Entry::Paste, Entry::RackPreset, Entry::Instrument]),
     (
         Some("SYNTH"),
@@ -219,6 +219,15 @@ const SECTIONS: [(Option<&str>, &[Entry]); 7] = [
             M(46),
             M(24),
             M(43),
+        ],
+    ),
+    (
+        Some("RADIANT"),
+        &[
+            M(2000), M(2001), M(2002), M(2003), M(2004), M(2005), M(2006), M(2007),
+            M(2008), M(2009), M(2010), M(2011), M(2012), M(2013), M(2014), M(2015),
+            M(2016), M(2017), M(2018), M(2019), M(2020), M(2021), M(2022), M(2023),
+            M(2024), M(2025), M(2026), M(2027), M(2028), M(2029), M(2030), M(2031),
         ],
     ),
     (Some("NOTE EFFECT"), &[M(51), M(47), M(49), M(50), M(48)]),

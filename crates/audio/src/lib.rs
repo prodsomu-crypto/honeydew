@@ -72,7 +72,11 @@ pub struct EffectInfo {
 pub fn effect_info(id: u16) -> Option<EffectInfo> {
     if let Some(effect) = radiant::definition(id) {
         let base = effect_info(effect.base_type_id)?;
-        return Some(EffectInfo { id, name: effect.name, parameter_count: base.parameter_count });
+        return Some(EffectInfo {
+            id,
+            name: effect.name,
+            parameter_count: base.parameter_count,
+        });
     }
     let (name, parameter_count) = match id {
         3 => ("Equalizer", 21),

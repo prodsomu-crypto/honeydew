@@ -62,9 +62,11 @@ pub(crate) fn show(
     rect: Rect,
     module: &mut ModuleInstance,
     card: &mut RadiantCard,
+    channel: usize,
 ) -> Vec<i32> {
     if card.editor.is_none() {
-        card.editor = NativeRadiantEditor::new(module.type_id);
+        let editor_key = ((channel as u64) << 32) | (module.instance_id as u32 as u64);
+        card.editor = NativeRadiantEditor::new(module.type_id, editor_key);
         if let Some(editor) = card.editor.as_ref() {
             card.size = editor.size();
         }

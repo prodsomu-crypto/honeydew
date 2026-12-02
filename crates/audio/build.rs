@@ -44,6 +44,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../vendor/radiant-adapter/CMakeLists.txt");
     println!("cargo:rerun-if-changed=../../vendor/radiant-adapter/bridge.cpp");
+    println!("cargo:rerun-if-changed=../../vendor/radiant-adapter/juce_editor_bridge.cpp");
     println!("cargo:rerun-if-changed=../../vendor/radiant-engine/CMakeLists.txt");
 
     let target = env::var("TARGET").expect("Cargo did not provide TARGET");

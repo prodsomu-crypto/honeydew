@@ -31,7 +31,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@1.91.0
         with:
-          targets: aarch64-linux-android, armv7-linux-androideabi
+          targets: aarch64-linux-android
 
       - uses: actions/setup-java@v4
         with:
@@ -106,7 +106,7 @@ jobs:
         with:
           name: honeydew-radiant-android-release-${{ github.sha }}
           path: |
-            target/honeydew-android-*-arm.apk
-            target/honeydew-android-*-arm-base.apk
+            target/honeydew-android-*-arm64.apk
+            target/honeydew-android-*-arm64-base.apk
           if-no-files-found: error
           retention-days: 14

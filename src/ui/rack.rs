@@ -2514,8 +2514,9 @@ impl RackPanel {
         #[cfg(target_os = "android")]
         if shown && radiant {
             let key = (self.channel, id);
+            let card_height = self.card_height(module);
+            let content = content_rect(card * ppp, card_height, u) / ppp;
             let card_state = self.radiant_cards.entry(key).or_default();
-            let content = content_rect(card * ppp, self.card_height(module), u) / ppp;
             let mut changed = Vec::new();
             if self.radiant_full == Some((self.channel, id)) {
                 let ctx = ui.ctx().clone();

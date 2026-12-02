@@ -1403,11 +1403,26 @@ impl RackPanel {
         let panels = (panels.into_iter())
             .filter_map(|((c, id, ty), state)| Some(((channel(c)?, id, ty), state)))
             .collect();
+        #[cfg(target_os = "android")]
+        let radiant_cards = std::mem::take(&mut self.radiant_cards)
+            .into_iter()
+            .filter_map(|((c, id), state)| Some(((channel(c)?, id), state)))
+            .collect();
         match channel(self.channel) {
-            Some(index) => (self.channel, self.panels) = (index, panels),
+            Some(index) => {
+                self.channel = index;
+                self.panels = panels;
+                #[cfg(target_os = "android")]
+                {
+                    self.radiant_cards = radiant_cards;
+                    self.radiant_full = self.radiant_full.and_then(|(c, id)| channel(c).map(|next| (next, id)));
+                }
+            }
             None => {
                 *self = Self {
                     panels,
+                    #[cfg(target_os = "android")]
+                    radiant_cards,
                     ..Self::default()
                 }
             }

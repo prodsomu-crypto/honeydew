@@ -40,6 +40,7 @@ fn native_target(target: &str) -> bool {
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(has_radiant_native)");
+    println!("cargo:rustc-check-cfg=cfg(has_radiant_ui)");
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../vendor/radiant-adapter/CMakeLists.txt");
     println!("cargo:rerun-if-changed=../../vendor/radiant-adapter/bridge.cpp");
@@ -67,7 +68,8 @@ fn main() {
         .arg("-DLYNX_BUILD_APP=OFF")
         .arg("-DCMAKE_BUILD_TYPE=Release")
         .arg("-DCMAKE_POSITION_INDEPENDENT_CODE=ON")
-        .arg("-DCMAKE_CXX_STANDARD=20");
+        .arg("-DCMAKE_CXX_STANDARD=20")
+        .arg("-DRADIANT_BUILD_ANDROID_JNI=OFF");
 
     if target.contains("android") {
         let ndk = env::var_os("ANDROID_NDK_HOME")
@@ -123,7 +125,7 @@ fn main() {
     run(&mut compile, "Radiant DSP native build");
 
     // The CMake bridge links the upstream core. These are its PUBLIC static dependencies.
-    let libraries = [
+    let mut libraries = vec![
         "honeydew_radiant_bridge",
         "lynx_core",
         "pocketpy",
@@ -132,7 +134,34 @@ fn main() {
         "wavpack_decoder",
         "vorbis_decoder",
     ];
+    if target.contains("android") {
+        // Radiant's JUCE app target contains the actual editor components and their
+        // JUCE module dependencies. It is built without Radiant's own Activity/JNI.
+        libraries.extend([
+            "radiant_app",
+            "juce_audio_utils",
+            "juce_audio_devices",
+            "juce_audio_processors",
+            "juce_audio_formats",
+            "juce_audio_basics",
+            "juce_dsp",
+            "juce_opengl",
+            "juce_gui_extra",
+            "juce_gui_basics",
+            "juce_graphics",
+            "juce_events",
+            "juce_data_structures",
+            "juce_core",
+            "juce_cryptography",
+            "juce_osc",
+            "juce_video",
+        ]);
+    }
+    let mut linked = std::collections::HashSet::new();
     for library in libraries {
+        if !linked.insert(library) {
+            continue;
+        }
         let path = find_library(&build, library).unwrap_or_else(|| {
             panic!("CMake built Radiant but did not produce the static library {library}");
         });
@@ -144,7 +173,12 @@ fn main() {
     }
 
     if target.contains("android") {
+        println!("cargo:rustc-link-cfg=has_radiant_ui");
         println!("cargo:rustc-link-lib=dylib=c++_shared");
+        println!("cargo:rustc-link-lib=dylib=log");
+        println!("cargo:rustc-link-lib=dylib=android");
+        println!("cargo:rustc-link-lib=dylib=EGL");
+        println!("cargo:rustc-link-lib=dylib=GLESv3");
     } else {
         println!("cargo:rustc-link-lib=dylib=stdc++");
         println!("cargo:rustc-link-lib=dylib=pthread");

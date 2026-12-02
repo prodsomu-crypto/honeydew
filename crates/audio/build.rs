@@ -102,6 +102,7 @@ fn main() {
             panic!("unsupported Android ABI for Radiant DSP: {target}");
         };
         configure
+            .arg("-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
             .arg(format!("-DCMAKE_TOOLCHAIN_FILE={}", toolchain.display()))
             .arg(format!("-DANDROID_ABI={abi}"))
             .arg("-DANDROID_PLATFORM=android-26")

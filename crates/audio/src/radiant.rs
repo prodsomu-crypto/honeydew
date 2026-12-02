@@ -426,7 +426,6 @@ impl RadiantProcessor for CompatibleEffect {
     }
 }
 
-
 #[cfg(test)]
 mod equivalent_tests {
     use super::*;
@@ -439,8 +438,9 @@ mod equivalent_tests {
                 .unwrap_or_else(|| panic!("missing audio metadata for {}", definition.name));
             assert_eq!(info.id, definition.id);
             assert_eq!(info.name, definition.name);
-            let effect = crate::AudioEffect::new(definition.id, 48_000.0)
-                .unwrap_or_else(|error| panic!("{} failed to construct: {error:?}", definition.name));
+            let effect = crate::AudioEffect::new(definition.id, 48_000.0).unwrap_or_else(|error| {
+                panic!("{} failed to construct: {error:?}", definition.name)
+            });
             assert_eq!(effect.type_id(), definition.id);
         }
     }

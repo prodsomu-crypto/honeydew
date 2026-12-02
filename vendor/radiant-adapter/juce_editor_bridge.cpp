@@ -78,45 +78,53 @@ std::optional<EffectKind> effectKind(std::uint16_t id) noexcept
     }
 }
 
+lynx::AudioEngine& sharedRadiantEngine()
+{
+    static std::unique_ptr<lynx::AudioEngine> engine = std::make_unique<lynx::AudioEngine>(false);
+    return *engine;
+}
+
 struct RadiantEditor
 {
     mutable std::mutex mutex;
-    lynx::AudioEngine engine { false };
+    lynx::AudioEngine& engine;
     std::unique_ptr<juce::Component> editor;
     juce::Image frame;
     juce::Component* pressed = nullptr;
     juce::Point<float> lastPosition;
     juce::Point<float> downPosition;
     juce::Time downTime;
+    int track = -1;
     std::uint16_t id = 0;
 
-    explicit RadiantEditor(std::uint16_t effectId) : id(effectId)
+    explicit RadiantEditor(std::uint16_t effectId) : engine(sharedRadiantEngine()), id(effectId)
     {
         const auto kind = effectKind(effectId);
         if (!kind)
             return;
 
-        auto song = lynx::Song::makeDefault();
-        if (song.mixer.empty())
+        auto song = engine.getSong();
+        track = (int) effectId - 1999; // one persistent insert per Radiant module type
+        if (track <= 0 || track >= (int) song.mixer.size())
             return;
         auto slot = lynx::makeEffectSlot(*kind);
-        song.mixer[0].effects.clear();
-        song.mixer[0].effects.push_back(std::move(slot));
+        song.mixer[(std::size_t)track].effects.clear();
+        song.mixer[(std::size_t)track].effects.push_back(std::move(slot));
         engine.setSong(std::move(song));
 
         // These are Radiant's actual editor components. The dedicated editors are
         // selected the same way as NativeEffectWindows::open(); the rest use its
         // full native JUCE editor, not Honeydew-generated parameter widgets.
         if (*kind == EffectKind::facetEq)
-            editor = lynx::makeFacetEqEditor(engine, 0, 0, false);
+            editor = lynx::makeFacetEqEditor(engine, track, 0, false);
         else if (lynx::ProEditorWindows::handles(*kind))
-            editor = lynx::makeProEditor(engine, 0, 0, false);
+            editor = lynx::makeProEditor(engine, track, 0, false);
         else if (lynx::VisualWindows::handles(*kind))
-            editor = lynx::makeVisualEditor(engine, 0, 0, false);
+            editor = lynx::makeVisualEditor(engine, track, 0, false);
         else if (lynx::FlExtraWindows::handles(*kind))
-            editor = lynx::makeFlExtraSlotEditor(engine, 0, 0, false);
+            editor = lynx::makeFlExtraSlotEditor(engine, track, 0, false);
         else
-            editor = lynx::makeNativeEffectEditor(engine, 0, 0, 1.0f, 0);
+            editor = lynx::makeNativeEffectEditor(engine, track, 0, 1.0f, 0);
 
         if (editor == nullptr)
             return;
@@ -140,17 +148,18 @@ struct RadiantEditor
     {
         if (editor == nullptr || values == nullptr || count <= 0)
             return;
-        auto& song = const_cast<lynx::Song&>(engine.getSong());
-        if (song.mixer.empty() || song.mixer[0].effects.empty())
+        const auto& song = engine.getSong();
+        if (track < 0 || track >= (int) song.mixer.size()
+            || song.mixer[(std::size_t)track].effects.empty())
             return;
-        const auto available = std::min<int>(count, (int) song.mixer[0].effects[0].params.size());
+        const auto available = std::min<int>(count, (int) song.mixer[(std::size_t)track].effects[0].params.size());
         bool changed = false;
         for (int i = 0; i < available; ++i)
-            changed |= song.mixer[0].effects[0].params[(std::size_t)i] != values[i];
+            changed |= song.mixer[(std::size_t)track].effects[0].params[(std::size_t)i] != values[i];
         if (!changed)
             return;
         engine.editSong([&](lynx::Song& edited) {
-            auto& params = edited.mixer[0].effects[0].params;
+            auto& params = edited.mixer[(std::size_t)track].effects[0].params;
             for (int i = 0; i < available; ++i)
                 params[(std::size_t)i] = juce::jlimit(0.0f, 1.0f, values[i]);
         }, false);
@@ -158,10 +167,11 @@ struct RadiantEditor
 
     int copyParameters(float* values, int capacity) const
     {
-        if (values == nullptr || capacity <= 0 || engine.getSong().mixer.empty()
-            || engine.getSong().mixer[0].effects.empty())
+        if (values == nullptr || capacity <= 0 || track < 0
+            || track >= (int)engine.getSong().mixer.size()
+            || engine.getSong().mixer[(std::size_t)track].effects.empty())
             return 0;
-        const auto& params = engine.getSong().mixer[0].effects[0].params;
+        const auto& params = engine.getSong().mixer[(std::size_t)track].effects[0].params;
         const auto count = std::min<int>(capacity, (int) params.size());
         std::copy_n(params.begin(), count, values);
         return count;

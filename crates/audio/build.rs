@@ -163,11 +163,7 @@ fn main() {
         if !linked.insert(library) {
             continue;
         }
-        let path = find_library(&build, library).or_else(|| {
-            // JUCE's CMake module targets may be INTERFACE libraries whose source
-            // files are compiled into radiant_app rather than separate archives.
-            if library.starts_with("juce_") { None } else { None }
-        });
+        let path = find_library(&build, library);
         if let Some(path) = path {
             let directory = path
                 .parent()
@@ -186,6 +182,7 @@ fn main() {
         println!("cargo:rustc-link-lib=dylib=android");
         println!("cargo:rustc-link-lib=dylib=EGL");
         println!("cargo:rustc-link-lib=dylib=GLESv3");
+        println!("cargo:rustc-link-lib=dylib=atomic");
     } else {
         println!("cargo:rustc-link-lib=dylib=stdc++");
         println!("cargo:rustc-link-lib=dylib=pthread");

@@ -33,6 +33,7 @@ pub mod ogg_writer;
 pub mod pitcher;
 pub mod pitcher2;
 pub mod playback;
+pub mod radiant;
 mod reverbs;
 pub mod sample;
 pub mod sample_edit;
@@ -286,6 +287,17 @@ pub trait ExternalEffect: Send {
     /// any other effect, or before its first output.
     fn control(&self) -> Option<f32> {
         None
+    }
+    /// Reconfigures DSP state after the host changes sample rate. Called off the audio thread.
+    fn configure_sample_rate(&mut self, sample_rate: f32) -> Result<(), EffectError> {
+        if !sample_rate.is_finite() || sample_rate <= 0.0 {
+            return Err(EffectError::InvalidSampleRate);
+        }
+        Ok(())
+    }
+    /// Processing latency in samples, used by the host's delay compensation.
+    fn latency_samples(&self) -> usize {
+        0
     }
 }
 
@@ -606,6 +618,31 @@ impl AudioEffect {
         })
     }
 
+    /// Builds a Radiant-style processor inside Honeydew's normal effect wrapper.
+    ///
+    /// `parameter_defaults` contains only DSP parameters; Honeydew's Enable control is added at rack index 0.
+    /// `prepare` runs here, off the audio thread, and the DSP state is reset by the usual host lifecycle.
+    pub fn from_radiant(
+        id: u16,
+        sample_rate: f32,
+        processor: Box<radiant::RadiantProcessor>,
+        parameter_defaults: &[f32],
+        max_block: usize,
+    ) -> Result<Self, EffectError> {
+        let host = radiant::RadiantEffectHost::new(processor, sample_rate)?;
+        let mut effect = Self::external(
+            id,
+            sample_rate,
+            Box::new(host),
+            parameter_defaults.len() + 1,
+            max_block,
+        )?;
+        for (index, &value) in parameter_defaults.iter().enumerate() {
+            effect.set_parameter(index + 1, value)?;
+        }
+        Ok(effect)
+    }
+
     /// An [`ExternalEffect`]'s module ([`Self::external`]).
     pub fn is_external(&self) -> bool {
         self.external.is_some()
@@ -617,6 +654,9 @@ impl AudioEffect {
 
     /// No Spreader latency, no per-channel sum of enabled effects: nothing reads them.
     pub fn latency_samples(&self) -> usize {
+        if let Some(external) = &self.external {
+            return external.effect.latency_samples();
+        }
         match &self.processor {
             Processor::LookaheadLimiter(state) => state.delay_left.len(),
             Processor::Gate(_) => 255,
@@ -636,6 +676,9 @@ impl AudioEffect {
             return Err(EffectError::InvalidSampleRate);
         }
         if sample_rate != self.sample_rate {
+            if let Some(external) = &mut self.external {
+                external.effect.configure_sample_rate(sample_rate)?;
+            }
             self.sample_rate = sample_rate;
             // ponytail: the Analyzer's settings go back to a new module's here; no host changes the rate of a built
             // effect yet (the engine rebuilds and re-applies them), carry them over if one does.

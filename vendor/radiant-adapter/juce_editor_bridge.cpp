@@ -101,8 +101,9 @@ int reserveTrack(std::uint64_t key)
     if (const auto found = trackMap.find(key); found != trackMap.end())
         return found->second;
 
-    const auto& mixer = sharedRadiantEngine().getSong().mixer;
-    for (int candidate = 1; candidate < (int)mixer.size(); ++candidate)
+    auto& engine = sharedRadiantEngine();
+    auto song = engine.getSong();
+    for (int candidate = 1; candidate < (int)song.mixer.size(); ++candidate)
     {
         const auto occupied = std::any_of(trackMap.begin(), trackMap.end(), [candidate](const auto& item) {
             return item.second == candidate;
@@ -113,7 +114,17 @@ int reserveTrack(std::uint64_t key)
             return candidate;
         }
     }
-    return -1;
+
+    if ((int)song.mixer.size() >= lynx::maxMixerTracks)
+        return -1;
+
+    const auto candidate = (int)song.mixer.size();
+    song.mixer.emplace_back();
+    song.mixer.back().name = "Radiant Editor " + std::to_string(candidate);
+    song.mixer.back().toMaster = true;
+    engine.setSong(std::move(song));
+    trackMap.emplace(key, candidate);
+    return candidate;
 }
 
 void releaseTrack(std::uint64_t key)
@@ -143,8 +154,8 @@ struct RadiantEditor
         if (!kind)
             return;
 
-        auto song = engine.getSong();
         track = reserveTrack(key);
+        auto song = engine.getSong();
         if (track <= 0 || track >= (int) song.mixer.size())
             return;
         auto slot = lynx::makeEffectSlot(*kind);

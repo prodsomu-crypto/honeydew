@@ -2316,7 +2316,8 @@ impl RackPanel {
         };
         // Lemon editors and Radiant modules both get an expanded editor button.
         let radiant = honeydew_audio::radiant::definition(module.type_id).is_some();
-        let full = radiant || (lemon.is_some() && crate::plugins::lemon_open(self.channel_id, id).is_some());
+        let full = radiant
+            || (lemon.is_some() && crate::plugins::lemon_open(self.channel_id, id).is_some());
         let has_popout = window.is_some() || full;
         let preset = module.file.preset_name.clone();
         let preset_w = preset_width(text_width(ui, &preset, m.font_id(FontSize::Pt10)), m.u(1.0));
@@ -2635,15 +2636,16 @@ impl RackPanel {
         if self.radiant_full == Some((self.channel, id)) {
             let mut open = true;
             let viewport = ui.ctx().content_rect();
+            let title = module.title().to_owned();
             let mut changed = Vec::new();
             let mut last_changed = None;
-            eframe::egui::Window::new(module.title())
+            eframe::egui::Window::new(title.clone())
                 .id(base.with("radiant full editor"))
                 .open(&mut open)
                 .fixed_pos(viewport.min)
                 .fixed_size(viewport.size())
                 .show(ui.ctx(), |editor_ui| {
-                    editor_ui.heading(module.title());
+                    editor_ui.heading(&title);
                     eframe::egui::ScrollArea::vertical().show(editor_ui, |editor_ui| {
                         for index in 1..module.params.len() {
                             let name = module.param_spec(index).map_or("Parameter", |p| p.name);

@@ -19,6 +19,7 @@ mod inst_tests;
 mod instruments;
 mod lemon;
 mod modulator;
+mod radiant;
 #[cfg(test)]
 mod spec_rows;
 #[cfg(test)]
@@ -303,7 +304,21 @@ impl ModuleSpec {
 
 /// Every registered effect and note effect in id order (the two data tables are consecutive id ranges).
 pub fn modules() -> impl Iterator<Item = &'static ModuleSpec> {
-    effects::MODULES.iter().chain(effects_24_51::MODULES)
+    effects::MODULES
+        .iter()
+        .chain(effects_24_51::MODULES)
+        .chain(RADIANT_MODULES.iter())
+}
+
+/// Looks up a pre-Radiant module without recursing through the compatibility-module registry.
+fn base_module_spec(id: u16) -> Option<&'static ModuleSpec> {
+    effects::MODULES
+        .iter()
+        .chain(effects_24_51::MODULES)
+        .chain(instruments::MODULES.iter())
+        .chain(LEMON_MODULES.iter())
+        .chain([&DYNAMIC_EQ, &MODULATOR, &DE_ESSER, &DENOISE, &HALF_TIME])
+        .find(|module| module.id == id)
 }
 
 /// Every registered instrument in id order.

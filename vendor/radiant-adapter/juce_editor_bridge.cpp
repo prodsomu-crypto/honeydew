@@ -1,0 +1,331 @@
+#include <juce_audio_utils/juce_audio_utils.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "core/Effects.h"
+#include "core/Song.h"
+#include "engine/AudioEngine.h"
+#include "ui/FacetEqEditor.h"
+#include "ui/FlExtraEditors.h"
+#include "ui/PluginEditors.h"
+#include "ui/ProEditors.h"
+#include "ui/Theme.h"
+#include "ui/VisualEditors.h"
+
+namespace
+{
+using lynx::EffectKind;
+
+std::unique_ptr<juce::ScopedJuceInitialiser_GUI> juceGui;
+std::unique_ptr<lynx::theme::LookAndFeel> radiantLookAndFeel;
+std::mutex initMutex;
+
+void initialiseJuce()
+{
+    const std::lock_guard lock(initMutex);
+    if (juceGui != nullptr)
+        return;
+
+    juceGui = std::make_unique<juce::ScopedJuceInitialiser_GUI>();
+    radiantLookAndFeel = std::make_unique<lynx::theme::LookAndFeel>();
+    juce::LookAndFeel::setDefaultLookAndFeel(radiantLookAndFeel.get());
+}
+
+std::optional<EffectKind> effectKind(std::uint16_t id) noexcept
+{
+    switch (id)
+    {
+        case 2000: return EffectKind::epochVerb;
+        case 2001: return EffectKind::atrium;
+        case 2002: return EffectKind::foilPlate;
+        case 2003: return EffectKind::nebula;
+        case 2004: return EffectKind::halo;
+        case 2005: return EffectKind::horizon;
+        case 2006: return EffectKind::luxeVerb;
+        case 2007: return EffectKind::reeverb2;
+        case 2008: return EffectKind::echoform;
+        case 2009: return EffectKind::fruityDelay3;
+        case 2010: return EffectKind::spiralEcho;
+        case 2011: return EffectKind::orbit;
+        case 2012: return EffectKind::latticeMod;
+        case 2013: return EffectKind::limiter;
+        case 2014: return EffectKind::apexLimiter;
+        case 2015: return EffectKind::compressor;
+        case 2016: return EffectKind::glowLeveler;
+        case 2017: return EffectKind::crestCompressor;
+        case 2018: return EffectKind::prismMultiband;
+        case 2019: return EffectKind::sentryGate;
+        case 2020: return EffectKind::ridgeStrip;
+        case 2021: return EffectKind::kilnChannel;
+        case 2022: return EffectKind::facetEq;
+        case 2023: return EffectKind::hushDeEsser;
+        case 2024: return EffectKind::ember;
+        case 2025: return EffectKind::lynxTune;
+        case 2026: return EffectKind::stereoShaper;
+        case 2027: return EffectKind::parametricEq;
+        case 2028: return EffectKind::aether;
+        case 2029: return EffectKind::autoPan;
+        case 2030: return EffectKind::quellDenoiser;
+        case 2031: return EffectKind::geminiDoubler;
+        default: return std::nullopt;
+    }
+}
+
+struct RadiantEditor
+{
+    std::mutex mutex;
+    lynx::AudioEngine engine { false };
+    std::unique_ptr<juce::Component> editor;
+    juce::Image frame;
+    juce::Component* pressed = nullptr;
+    juce::Point<float> lastPosition;
+    juce::Point<float> downPosition;
+    juce::Time downTime;
+    std::uint16_t id = 0;
+
+    explicit RadiantEditor(std::uint16_t effectId) : id(effectId)
+    {
+        const auto kind = effectKind(effectId);
+        if (!kind)
+            return;
+
+        auto song = lynx::Song::makeDefault();
+        if (song.mixer.empty())
+            return;
+        auto slot = lynx::makeEffectSlot(*kind);
+        song.mixer[0].effects.clear();
+        song.mixer[0].effects.push_back(std::move(slot));
+        engine.setSong(std::move(song));
+
+        // These are Radiant's actual editor components. The dedicated editors are
+        // selected the same way as NativeEffectWindows::open(); the rest use its
+        // full native JUCE editor, not Honeydew-generated parameter widgets.
+        if (*kind == EffectKind::facetEq)
+            editor = lynx::makeFacetEqEditor(engine, 0, 0, false);
+        else if (lynx::ProEditorWindows::handles(*kind))
+            editor = lynx::makeProEditor(engine, 0, 0, false);
+        else if (lynx::VisualWindows::handles(*kind))
+            editor = lynx::makeVisualEditor(engine, 0, 0, false);
+        else if (lynx::FlExtraWindows::handles(*kind))
+            editor = lynx::makeFlExtraSlotEditor(engine, 0, 0, false);
+        else
+            editor = lynx::makeNativeEffectEditor(engine, 0, 0, 1.0f, 0);
+
+        if (editor == nullptr)
+            return;
+        auto w = editor->getWidth();
+        auto h = editor->getHeight();
+        if (w < 1 || h < 1)
+        {
+            w = 900;
+            h = 620;
+            editor->setSize(w, h);
+        }
+        editor->setVisible(true);
+        editor->setOpaque(true);
+        frame = juce::Image(juce::Image::ARGB, w, h, true);
+    }
+
+    int width() const noexcept { return editor != nullptr ? editor->getWidth() : 0; }
+    int height() const noexcept { return editor != nullptr ? editor->getHeight() : 0; }
+
+    void syncParameters(const float* values, int count)
+    {
+        if (editor == nullptr || values == nullptr || count <= 0)
+            return;
+        auto& song = const_cast<lynx::Song&>(engine.getSong());
+        if (song.mixer.empty() || song.mixer[0].effects.empty())
+            return;
+        const auto available = std::min<int>(count, (int) song.mixer[0].effects[0].params.size());
+        bool changed = false;
+        for (int i = 0; i < available; ++i)
+            changed |= song.mixer[0].effects[0].params[(std::size_t)i] != values[i];
+        if (!changed)
+            return;
+        engine.editSong([&](lynx::Song& edited) {
+            auto& params = edited.mixer[0].effects[0].params;
+            for (int i = 0; i < available; ++i)
+                params[(std::size_t)i] = juce::jlimit(0.0f, 1.0f, values[i]);
+        }, false);
+    }
+
+    int copyParameters(float* values, int capacity) const
+    {
+        if (values == nullptr || capacity <= 0 || engine.getSong().mixer.empty()
+            || engine.getSong().mixer[0].effects.empty())
+            return 0;
+        const auto& params = engine.getSong().mixer[0].effects[0].params;
+        const auto count = std::min<int>(capacity, (int) params.size());
+        std::copy_n(params.begin(), count, values);
+        return count;
+    }
+
+    bool render(std::uint8_t* output, int capacity)
+    {
+        if (editor == nullptr || output == nullptr || frame.isNull())
+            return false;
+        const auto w = width();
+        const auto h = height();
+        const auto needed = (std::size_t) w * (std::size_t) h * 4;
+        if (w <= 0 || h <= 0 || needed > (std::size_t) capacity)
+            return false;
+
+        // Pump JUCE timers and asynchronous editor work before painting the real component tree.
+        if (auto* manager = juce::MessageManager::getInstanceWithoutCreating())
+            manager->runDispatchLoopUntil(1);
+
+        juce::Graphics graphics(frame);
+        editor->paintEntireComponent(graphics, true);
+        std::size_t at = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                const auto colour = frame.getPixelAt(x, y);
+                output[at++] = colour.getRed();
+                output[at++] = colour.getGreen();
+                output[at++] = colour.getBlue();
+                output[at++] = colour.getAlpha();
+            }
+        return true;
+    }
+
+    void pointer(float x, float y, int action, int button, int clicks)
+    {
+        if (editor == nullptr)
+            return;
+        juce::Point<float> position(x, y);
+        lastPosition = position;
+        auto* target = pressed != nullptr ? pressed : editor->getComponentAt(position.roundToInt());
+        if (target == nullptr)
+            target = editor.get();
+        const auto local = target->getLocalPoint(editor.get(), position.roundToInt()).toFloat();
+        const auto now = juce::Time::getCurrentTime();
+        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const auto modifier = button == 2 ? juce::ModifierKeys::rightButtonModifier
+            : button == 1 ? juce::ModifierKeys::rightButtonModifier
+                          : juce::ModifierKeys::leftButtonModifier;
+        const juce::MouseEvent event(
+            source, local, modifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+            target, target, now,
+            downPosition, downTime, juce::jmax(1, clicks), action == 2);
+
+        if (action == 1)
+        {
+            pressed = target;
+            downPosition = position;
+            downTime = now;
+            target->mouseDown(event);
+        }
+        else if (action == 2)
+        {
+            (pressed != nullptr ? pressed : target)->mouseUp(event);
+            pressed = nullptr;
+        }
+        else if (action == 3)
+        {
+            if (pressed != nullptr)
+                pressed->mouseDrag(event);
+            else
+                target->mouseMove(event);
+        }
+        else
+        {
+            target->mouseMove(event);
+        }
+    }
+
+    void wheel(float x, float y, float dx, float dy)
+    {
+        if (editor == nullptr)
+            return;
+        auto* target = editor->getComponentAt(juce::Point<int>((int)x, (int)y));
+        if (target == nullptr)
+            target = editor.get();
+        const auto local = target->getLocalPoint(editor.get(), juce::Point<int>((int)x, (int)y)).toFloat();
+        const auto now = juce::Time::getCurrentTime();
+        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        const juce::MouseEvent event(source, local, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                                     target, target, now, local, now, 1, false);
+        juce::MouseWheelDetails details;
+        details.deltaX = dx;
+        details.deltaY = dy;
+        target->mouseWheelMove(event, details);
+    }
+};
+} // namespace
+
+extern "C"
+{
+void* honeydew_radiant_ui_create(std::uint16_t id) noexcept
+{
+    try
+    {
+        initialiseJuce();
+        auto instance = std::make_unique<RadiantEditor>(id);
+        return instance->editor != nullptr ? instance.release() : nullptr;
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+}
+
+void honeydew_radiant_ui_destroy(void* opaque) noexcept
+{
+    delete static_cast<RadiantEditor*>(opaque);
+}
+
+void honeydew_radiant_ui_size(void* opaque, std::uint32_t* width, std::uint32_t* height) noexcept
+{
+    const auto* instance = static_cast<const RadiantEditor*>(opaque);
+    if (width != nullptr) *width = instance != nullptr ? (std::uint32_t) instance->width() : 0;
+    if (height != nullptr) *height = instance != nullptr ? (std::uint32_t) instance->height() : 0;
+}
+
+int honeydew_radiant_ui_render(void* opaque, std::uint8_t* rgba, int capacity) noexcept
+{
+    auto* instance = static_cast<RadiantEditor*>(opaque);
+    if (instance == nullptr) return 0;
+    const std::lock_guard lock(instance->mutex);
+    try { return instance->render(rgba, capacity) ? 1 : 0; }
+    catch (...) { return 0; }
+}
+
+void honeydew_radiant_ui_pointer(void* opaque, float x, float y, int action, int button, int clicks) noexcept
+{
+    auto* instance = static_cast<RadiantEditor*>(opaque);
+    if (instance == nullptr) return;
+    const std::lock_guard lock(instance->mutex);
+    try { instance->pointer(x, y, action, button, clicks); } catch (...) {}
+}
+
+void honeydew_radiant_ui_wheel(void* opaque, float x, float y, float dx, float dy) noexcept
+{
+    auto* instance = static_cast<RadiantEditor*>(opaque);
+    if (instance == nullptr) return;
+    const std::lock_guard lock(instance->mutex);
+    try { instance->wheel(x, y, dx, dy); } catch (...) {}
+}
+
+void honeydew_radiant_ui_set_parameters(void* opaque, const float* values, int count) noexcept
+{
+    auto* instance = static_cast<RadiantEditor*>(opaque);
+    if (instance == nullptr) return;
+    const std::lock_guard lock(instance->mutex);
+    try { instance->syncParameters(values, count); } catch (...) {}
+}
+
+int honeydew_radiant_ui_get_parameters(void* opaque, float* values, int capacity) noexcept
+{
+    const auto* instance = static_cast<const RadiantEditor*>(opaque);
+    if (instance == nullptr) return 0;
+    const std::lock_guard lock(instance->mutex);
+    try { return instance->copyParameters(values, capacity); } catch (...) { return 0; }
+}
+} // extern "C"

@@ -144,6 +144,9 @@ const PHONE_SIDE: f32 = 20.0;
 
 /// The card height of module type `type_id` in U. `None` for an unknown type.
 pub fn ui_height(type_id: u16) -> Option<f32> {
+    if honeydew_audio::radiant::definition(type_id).is_some() {
+        return Some(9.0);
+    }
     Some(match type_id {
         // Instruments.
         0 => 8.5,

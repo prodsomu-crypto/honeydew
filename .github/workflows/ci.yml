@@ -66,6 +66,8 @@ jobs:
         with:
           targets: aarch64-linux-android
       - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
       - name: Install pinned Android NDK
         run: sdkmanager "ndk;28.0.13004108"
       - name: Configure Android NDK linker

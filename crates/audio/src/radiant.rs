@@ -208,12 +208,12 @@ pub struct ParameterDefinition {
 #[cfg(has_radiant_native)]
 mod native {
     use super::{EffectError, ParameterDefinition, ProcessContext, RadiantProcessor};
+    #[cfg(target_os = "android")]
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::{
         ffi::{CStr, c_char, c_void},
         ptr::NonNull,
     };
-    #[cfg(target_os = "android")]
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     unsafe extern "C" {
         fn honeydew_radiant_create(id: u16) -> *mut c_void;
@@ -245,13 +245,28 @@ mod native {
         #[cfg(target_os = "android")]
         fn honeydew_radiant_ui_render(instance: *mut c_void, rgba: *mut u8, capacity: i32) -> i32;
         #[cfg(target_os = "android")]
-        fn honeydew_radiant_ui_pointer(instance: *mut c_void, x: f32, y: f32, action: i32, button: i32, clicks: i32);
+        fn honeydew_radiant_ui_pointer(
+            instance: *mut c_void,
+            x: f32,
+            y: f32,
+            action: i32,
+            button: i32,
+            clicks: i32,
+        );
         #[cfg(target_os = "android")]
         fn honeydew_radiant_ui_wheel(instance: *mut c_void, x: f32, y: f32, dx: f32, dy: f32);
         #[cfg(target_os = "android")]
-        fn honeydew_radiant_ui_set_parameters(instance: *mut c_void, values: *const f32, count: i32);
+        fn honeydew_radiant_ui_set_parameters(
+            instance: *mut c_void,
+            values: *const f32,
+            count: i32,
+        );
         #[cfg(target_os = "android")]
-        fn honeydew_radiant_ui_get_parameters(instance: *mut c_void, values: *mut f32, capacity: i32) -> i32;
+        fn honeydew_radiant_ui_get_parameters(
+            instance: *mut c_void,
+            values: *mut f32,
+            capacity: i32,
+        ) -> i32;
     }
 
     pub(super) fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {
@@ -341,15 +356,10 @@ mod native {
             (result != 0).then_some(rgba)
         }
 
-        pub fn pointer(
-            &mut self,
-            x: f32,
-            y: f32,
-            action: i32,
-            button: i32,
-            clicks: i32,
-        ) {
-            unsafe { honeydew_radiant_ui_pointer(self.instance.as_ptr(), x, y, action, button, clicks) };
+        pub fn pointer(&mut self, x: f32, y: f32, action: i32, button: i32, clicks: i32) {
+            unsafe {
+                honeydew_radiant_ui_pointer(self.instance.as_ptr(), x, y, action, button, clicks)
+            };
         }
 
         pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32) {
@@ -359,7 +369,11 @@ mod native {
         pub fn set_parameters(&mut self, values: &[f32]) {
             let count = self.parameters.min(values.len());
             unsafe {
-                honeydew_radiant_ui_set_parameters(self.instance.as_ptr(), values.as_ptr(), count as i32);
+                honeydew_radiant_ui_set_parameters(
+                    self.instance.as_ptr(),
+                    values.as_ptr(),
+                    count as i32,
+                );
             }
         }
 
@@ -452,10 +466,10 @@ mod native {
     }
 }
 
-#[cfg(has_radiant_native)]
-pub(crate) use native::NativeRadiantProcessor;
 #[cfg(has_radiant_ui)]
 pub use native::NativeRadiantEditor;
+#[cfg(has_radiant_native)]
+pub(crate) use native::NativeRadiantProcessor;
 
 /// Original Radiant parameter names and defaults on native targets; unsupported targets return None.
 pub fn parameter_definitions(id: u16) -> Option<Vec<ParameterDefinition>> {

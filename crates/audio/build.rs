@@ -24,9 +24,7 @@ fn find_library(root: &Path, name: &str) -> Option<PathBuf> {
         } else if path
             .file_name()
             .and_then(|file| file.to_str())
-            .is_some_and(|file| {
-                file == format!("lib{name}.a") || file == format!("{name}.lib")
-            })
+            .is_some_and(|file| file == format!("lib{name}.a") || file == format!("{name}.lib"))
         {
             return Some(path);
         }

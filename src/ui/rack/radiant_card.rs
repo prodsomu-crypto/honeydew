@@ -75,7 +75,8 @@ pub(crate) fn show(
         }
     }
     let Some(editor) = card.editor.as_mut() else {
-        ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(20, 20, 24));
+        ui.painter()
+            .rect_filled(rect, 0.0, Color32::from_rgb(20, 20, 24));
         return Vec::new();
     };
 
@@ -103,7 +104,9 @@ pub(crate) fn show(
                 input.pointer.button_down(egui::PointerButton::Primary),
                 input.pointer.button_released(egui::PointerButton::Primary),
                 input.pointer.button_pressed(egui::PointerButton::Secondary),
-                input.pointer.button_released(egui::PointerButton::Secondary),
+                input
+                    .pointer
+                    .button_released(egui::PointerButton::Secondary),
                 input.raw_scroll_delta,
                 input.time,
             )
@@ -114,8 +117,10 @@ pub(crate) fn show(
     let mut interacted = false;
     if let Some(point) = pointer {
         if inside || card.pressed || pressed || released {
-            let x = (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
-            let y = (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
+            let x =
+                (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
+            let y =
+                (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
             if (pressed || secondary_pressed) && inside {
                 let clicks = card.last_click.map_or(1, |(time, last)| {
                     if now - time <= DOUBLE_TAP_S && last.distance(point) <= DOUBLE_TAP_PT {
@@ -133,7 +138,13 @@ pub(crate) fn show(
                 editor.pointer(x, y, 1, i32::from(secondary_pressed), clicks);
                 interacted = true;
             } else if (released || secondary_released) && card.pressed {
-                editor.pointer(x, y, 2, i32::from(card.right_pressed || secondary_released), 1);
+                editor.pointer(
+                    x,
+                    y,
+                    2,
+                    i32::from(card.right_pressed || secondary_released),
+                    1,
+                );
                 card.pressed = false;
                 card.press_origin = None;
                 card.long_press_sent = false;
@@ -143,11 +154,15 @@ pub(crate) fn show(
                 let long_press = !card.long_press_sent
                     && !card.right_pressed
                     && now - card.press_started >= LONG_PRESS_S
-                    && card.press_origin.is_some_and(|origin| origin.distance(point) <= DOUBLE_TAP_PT);
+                    && card
+                        .press_origin
+                        .is_some_and(|origin| origin.distance(point) <= DOUBLE_TAP_PT);
                 if long_press {
                     if let Some(origin) = card.press_origin {
-                        let ox = (origin.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
-                        let oy = (origin.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
+                        let ox = (origin.x - image_rect.left()) * card.size.0 as f32
+                            / image_rect.width().max(1.0);
+                        let oy = (origin.y - image_rect.top()) * card.size.1 as f32
+                            / image_rect.height().max(1.0);
                         // A touchscreen long press is the JUCE editor's right-click gesture.
                         editor.pointer(ox, oy, 2, 0, 1);
                         editor.pointer(ox, oy, 1, 1, 1);
@@ -164,8 +179,10 @@ pub(crate) fn show(
             card.last_pointer = Some(point);
         }
         if inside && scroll != Vec2::ZERO {
-            let x = (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
-            let y = (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
+            let x =
+                (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
+            let y =
+                (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
             editor.wheel(x, y, scroll.x / 120.0, scroll.y / 120.0);
             interacted = true;
         }

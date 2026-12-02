@@ -69,9 +69,9 @@ use crate::ui::widgets::{self, Button, Control, ParamMenu};
 use crate::ui::{UiCtx, focus_lost};
 
 pub(crate) mod lemon_card;
+mod plugin_card;
 #[cfg(target_os = "android")]
 pub(crate) mod radiant_card;
-mod plugin_card;
 #[cfg(test)]
 mod tests;
 
@@ -1415,7 +1415,9 @@ impl RackPanel {
                 #[cfg(target_os = "android")]
                 {
                     self.radiant_cards = radiant_cards;
-                    self.radiant_full = self.radiant_full.and_then(|(c, id)| channel(c).map(|next| (next, id)));
+                    self.radiant_full = self
+                        .radiant_full
+                        .and_then(|(c, id)| channel(c).map(|next| (next, id)));
                 }
             }
             None => {
@@ -1483,7 +1485,10 @@ impl RackPanel {
             return h;
         }
         #[cfg(target_os = "android")]
-        if honeydew_audio::radiant::definition(module.type_id).is_some() && !module.minimized && u > 0.0 {
+        if honeydew_audio::radiant::definition(module.type_id).is_some()
+            && !module.minimized
+            && u > 0.0
+        {
             let card = self.radiant_cards.get(&(self.channel, module.instance_id));
             let size = radiant_card::size(card, module);
             return 2.0 + (radiant_card::body_height(size, column - 4.0) + 1.0) / u;
@@ -2464,7 +2469,8 @@ impl RackPanel {
                 }
                 crate::ui::tooltip::tip(ui, rect, label, None);
             }
-            edits.presets = (ui.interact(preset_rect, base.with("preset"), Sense::click())).clicked();
+            edits.presets =
+                (ui.interact(preset_rect, base.with("preset"), Sense::click())).clicked();
         }
         // The pop-out (icon 11) opens the plugin's own editor window, or brings it to the front; lit as a button is on
         // (`text`, its icon `moduleFill`) while the window is open.

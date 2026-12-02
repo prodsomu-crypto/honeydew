@@ -2664,7 +2664,10 @@ impl RackPanel {
             edits.changed.extend(changed);
             if let Some(param) = last_changed {
                 edits.touch = Some(Touch {
-                    target: AutomationTarget { instance_id: id, param },
+                    target: AutomationTarget {
+                        instance_id: id,
+                        param,
+                    },
                     pick: None,
                 });
             }

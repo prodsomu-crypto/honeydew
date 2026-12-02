@@ -2,6 +2,8 @@
 #include "core/Song.h"
 
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -54,7 +56,7 @@ std::optional<EffectKind> effectKind(std::uint16_t id) noexcept
 struct Instance
 {
     std::unique_ptr<lynx::Effect> processor;
-    lynx::EffectParams params {};
+    std::array<std::atomic<float>, lynx::EffectParams{}.size()> params {};
 };
 
 const lynx::EffectInfo* effectInfo(std::uint16_t id) noexcept
@@ -80,7 +82,8 @@ void* honeydew_radiant_create(std::uint16_t id) noexcept
         if (!instance->processor)
             return nullptr;
 
-        instance->params = slot.params;
+        for (std::size_t index = 0; index < instance->params.size(); ++index)
+            instance->params[index].store(slot.params[index], std::memory_order_relaxed);
         return instance.release();
     }
     catch (...)
@@ -135,7 +138,7 @@ void honeydew_radiant_set_parameter(void* opaque, std::uint32_t index, float val
     auto* instance = static_cast<Instance*>(opaque);
     if (instance == nullptr || index >= instance->params.size() || !std::isfinite(value))
         return;
-    instance->params[index] = std::clamp(value, 0.0f, 1.0f);
+    instance->params[index].store(std::clamp(value, 0.0f, 1.0f), std::memory_order_relaxed);
 }
 
 void honeydew_radiant_process(void* opaque,
@@ -155,7 +158,10 @@ void honeydew_radiant_process(void* opaque,
     instance->processor->setSidechain(keyLeft, keyRight);
     instance->processor->setPlaying(playing != 0);
     instance->processor->setSongPosition(startBeat * static_cast<double>(lynx::ppq));
-    instance->processor->process(left, right, frames, instance->params, bpm);
+    lynx::EffectParams params {};
+    for (std::size_t index = 0; index < params.size(); ++index)
+        params[index] = instance->params[index].load(std::memory_order_relaxed);
+    instance->processor->process(left, right, frames, params, bpm);
 }
 
 int honeydew_radiant_latency_samples(const void* opaque) noexcept

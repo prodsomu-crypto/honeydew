@@ -2356,7 +2356,7 @@ impl RackPanel {
             popout,
             previous,
             next,
-        ] = header_row(card * ppp, u, preset_w, true, has_popout).map(|r| r / ppp);
+        ] = header_row(card * ppp, u, preset_w, !radiant, has_popout).map(|r| r / ppp);
         // The module-name label (its cell in the header row) takes the card's own gestures, not the header's buttons.
         let header_id = base.with("header");
         let mut held = ui.interact(name, header_id, Sense::click());
@@ -2446,22 +2446,26 @@ impl RackPanel {
             text,
             5,
         );
-        // Honeydew change (#149, 0.5.5): a plugin module's too, over its plugin's presets.
-        preset_button(ui, cx, preset_rect, &preset, text);
-        // Issue #98 (Honeydew addition): ◀ and ▶ either side of the name step through its folder's presets.
-        for (rect, label, by) in [(previous, "Previous preset", -1), (next, "Next preset", 1)] {
-            let tip = step_triangle(rect, m.u(1.0), by > 0).to_vec();
-            ui.painter()
-                .add(Shape::convex_polygon(tip, text, Stroke::NONE));
-            if ui
-                .interact(rect, base.with(label), Sense::click())
-                .clicked()
-            {
-                edits.step = by;
+        // Radiant's JUCE editor owns its preset bar and factory preset selection. Do not layer
+        // Honeydew's preset picker or folder arrows over the original editor UI.
+        if !radiant {
+            // Honeydew change (#149, 0.5.5): a plugin module's too, over its plugin's presets.
+            preset_button(ui, cx, preset_rect, &preset, text);
+            // Issue #98 (Honeydew addition): ◀ and ▶ either side of the name step through its folder's presets.
+            for (rect, label, by) in [(previous, "Previous preset", -1), (next, "Next preset", 1)] {
+                let tip = step_triangle(rect, m.u(1.0), by > 0).to_vec();
+                ui.painter()
+                    .add(Shape::convex_polygon(tip, text, Stroke::NONE));
+                if ui
+                    .interact(rect, base.with(label), Sense::click())
+                    .clicked()
+                {
+                    edits.step = by;
+                }
+                crate::ui::tooltip::tip(ui, rect, label, None);
             }
-            crate::ui::tooltip::tip(ui, rect, label, None);
+            edits.presets = (ui.interact(preset_rect, base.with("preset"), Sense::click())).clicked();
         }
-        edits.presets = (ui.interact(preset_rect, base.with("preset"), Sense::click())).clicked();
         // The pop-out (icon 11) opens the plugin's own editor window, or brings it to the front; lit as a button is on
         // (`text`, its icon `moduleFill`) while the window is open.
         if let Some(open) = window {

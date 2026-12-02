@@ -625,7 +625,7 @@ impl AudioEffect {
     pub fn from_radiant(
         id: u16,
         sample_rate: f32,
-        processor: Box<radiant::RadiantProcessor>,
+        processor: Box<dyn radiant::RadiantProcessor>,
         parameter_defaults: &[f32],
         max_block: usize,
     ) -> Result<Self, EffectError> {

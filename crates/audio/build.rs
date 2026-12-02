@@ -127,7 +127,7 @@ fn main() {
         let patched = if source.matches(original).count() == 1 {
             source.replacen(original, renamed, 1)
         } else if source.contains(renamed) {
-            source
+            source.clone()
         } else {
             panic!(
                 "JUCE Android JNI_OnLoad definition was not found exactly once in {}",

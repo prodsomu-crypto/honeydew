@@ -20,6 +20,7 @@ mod instruments;
 mod lemon;
 mod modulator;
 mod radiant;
+pub(crate) use radiant::MODULES as RADIANT_MODULES;
 #[cfg(test)]
 mod spec_rows;
 #[cfg(test)]

@@ -46,6 +46,62 @@ if [ -z "$base" ]; then
 fi
 # signalsmith-stretch's C++ links libc++_shared.so, which the APK has to ship beside libhoneydew.so.
 cargo ndk -t arm64-v8a --platform 26 --link-libcxx-shared -o "$HONEYDEW_ANDROID_BUILD_DIR/jniLibs" rustc --release --locked --lib -- -C link-arg=-Wl,-z,max-page-size=16384
+# JUCE's Android bootstrap must be exported by the Rust cdylib for ART to invoke it.
+if ! readelf --dyn-syms --wide "$HONEYDEW_ANDROID_BUILD_DIR/jniLibs/arm64-v8a/libhoneydew.so" | grep -Eq '[[:space:]]JNI_OnLoad$PWD/android/debug.keystore
+if [ "$variant" = debug ] && [ ! -f "$debug_keystore" ]; then
+    # Keep the existing signing identity when moving it out of disposable build output.
+    if [ -f "$HONEYDEW_ANDROID_BUILD_DIR/debug.keystore" ]; then
+        cp -p "$HONEYDEW_ANDROID_BUILD_DIR/debug.keystore" "$debug_keystore"
+    else
+        keytool -genkeypair -noprompt -keystore "$debug_keystore" \
+            -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' >/dev/null 2>&1
+    fi
+fi
+# Packaged afresh: Gradle's incremental packaging would keep the space of the sounds a --base build drops.
+rm -rf "$HONEYDEW_ANDROID_BUILD_DIR/outputs/apk/$variant"
+android/gradlew -p android --no-daemon "$task"
+
+apk=$HONEYDEW_ANDROID_BUILD_DIR/outputs/apk/$variant/app-$variant.apk
+"$sdk_tools/apksigner" verify "$apk"
+"$sdk_tools/zipalign" -c -P 16 4 "$apk"
+python3 - "$apk" "$base" <<'PY'
+import base64
+import hashlib
+import json
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as apk:
+    for abi in ('arm64-v8a',):
+        for lib in ('libhoneydew.so', 'libc++_shared.so'):
+            assert apk.getinfo(f'lib/{abi}/{lib}').compress_type == zipfile.ZIP_STORED, abi + '/' + lib
+    if sys.argv[2]:
+        assert not any(name.startswith('assets/content/') for name in apk.namelist()), 'sounds in the base APK'
+        print('Verified APK signature and alignment, without sounds')
+        sys.exit()
+    assert apk.read('assets/content/CREDITS.txt'), 'missing sound credits'
+    index = json.loads(apk.read('assets/content/index.json'))
+    parts = {part['file']: part for entry in index['entries'] for part in entry['parts']}
+    for part in parts.values():
+        name = 'assets/content/' + part['file']
+        assert apk.getinfo(name).compress_type == zipfile.ZIP_STORED, name
+        data = apk.read(name)
+        assert len(data) == part['bytes'], part['file']
+        assert base64.b64encode(hashlib.sha256(data).digest()).decode() == part['sha256'], part['file']
+    assert not any(name.endswith('.gz') for name in apk.namelist()), 'redundant web assets'
+    print(f"Verified APK signature, alignment and {len(parts)} bundled sound packs")
+PY
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+suffix=
+[ "$variant" = release ] || suffix=-debug
+out=$CARGO_TARGET_DIR/honeydew-android-$version-arm64$base$suffix.apk
+cp "$apk" "$out"
+echo "wrote $out"
+; then
+    echo 'libhoneydew.so does not export JNI_OnLoad; JUCE Java.initialiseJUCE cannot be registered' >&2
+    exit 1
+fi
 debug_keystore=$PWD/android/debug.keystore
 if [ "$variant" = debug ] && [ ! -f "$debug_keystore" ]; then
     # Keep the existing signing identity when moving it out of disposable build output.

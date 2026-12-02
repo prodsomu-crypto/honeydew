@@ -110,6 +110,40 @@ fn main() {
 
     run(&mut configure, "Radiant DSP CMake configure");
 
+    if target.contains("android") {
+        // JUCE's JNI_OnLoad lives in a static JUCE module. Rust's cdylib export map
+        // hides/discards that unreferenced entry point, so give it an internal name
+        // and forward the one ART expects from the Rust cdylib (src/android.rs).
+        let juce_threads = build.join("_deps/juce-src/modules/juce_core/native/juce_Threads_android.cpp");
+        let source = fs::read_to_string(&juce_threads).unwrap_or_else(|error| {
+            panic!(
+                "could not read JUCE Android JNI bootstrap at {}: {error}",
+                juce_threads.display()
+            );
+        });
+        let original = "extern \"C\" jint JNIEXPORT JNI_OnLoad (JavaVM* vm, void*)";
+        let renamed = "extern \"C\" jint JNIEXPORT honeydew_juce_JNI_OnLoad (JavaVM* vm, void*)";
+        let patched = if source.matches(original).count() == 1 {
+            source.replacen(original, renamed, 1)
+        } else if source.contains(renamed) {
+            source
+        } else {
+            panic!(
+                "JUCE Android JNI_OnLoad definition was not found exactly once in {}",
+                juce_threads.display()
+            );
+        };
+        if patched != source {
+            fs::write(&juce_threads, patched).unwrap_or_else(|error| {
+                panic!(
+                    "could not patch JUCE Android JNI bootstrap at {}: {error}",
+                    juce_threads.display()
+                );
+            });
+        }
+        println!("cargo:warning=JUCE JNI bootstrap is forwarded through Honeydew's exported JNI_OnLoad");
+    }
+
     let jobs = env::var("CARGO_BUILD_JOBS").unwrap_or_else(|_| "4".to_owned());
     let mut compile = Command::new("cmake");
     compile

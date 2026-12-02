@@ -11,6 +11,27 @@ use android_activity::{AndroidApp, ndk::asset::Asset};
 use crate::audio_engine::RecordTap;
 use crate::recording::input::{InputRing, Mic};
 
+// JUCE's JNI_OnLoad is renamed by crates/audio/build.rs because this crate is
+// packaged as a Rust cdylib. Export the JNI entry point from that cdylib and
+// forward to JUCE's original bootstrap so it can register Java.initialiseJUCE.
+unsafe extern "C" {
+    fn honeydew_juce_JNI_OnLoad(
+        vm: *mut jni::sys::JavaVM,
+        reserved: *mut std::ffi::c_void,
+    ) -> jni::sys::jint;
+}
+
+#[allow(non_snake_case)]
+#[unsafe(no_mangle)]
+pub extern "system" fn JNI_OnLoad(
+    vm: *mut jni::sys::JavaVM,
+    reserved: *mut std::ffi::c_void,
+) -> jni::sys::jint {
+    // SAFETY: Android calls JNI_OnLoad with the live VM pointer while loading
+    // libhoneydew.so; JUCE owns the forwarded initialization routine.
+    unsafe { honeydew_juce_JNI_OnLoad(vm, reserved) }
+}
+
 static ACTIVITY: Mutex<Option<AndroidApp>> = Mutex::new(None);
 static DISPLAY_DPI: AtomicU32 = AtomicU32::new(0);
 

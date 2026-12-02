@@ -15,6 +15,7 @@ use crate::song::ModuleInstance;
 const FRAME_INTERVAL: f64 = 1.0 / 24.0;
 const DOUBLE_TAP_S: f64 = 0.4;
 const DOUBLE_TAP_PT: f32 = 12.0;
+const LONG_PRESS_S: f64 = 0.48;
 
 #[derive(Default)]
 pub(crate) struct RadiantCard {
@@ -25,6 +26,10 @@ pub(crate) struct RadiantCard {
     pressed: bool,
     last_pointer: Option<Pos2>,
     last_click: Option<(f64, Pos2)>,
+    press_started: f64,
+    press_origin: Option<Pos2>,
+    long_press_sent: bool,
+    right_pressed: bool,
 }
 
 impl std::fmt::Debug for RadiantCard {
@@ -92,12 +97,14 @@ pub(crate) fn show(
     }
 
     let ctx = ui.ctx().clone();
-    let (position, pressed, down, released, scroll, now) = ctx.input(|input| {
+    let (position, pressed, down, released, secondary_pressed, secondary_released, scroll, now) = ctx.input(|input| {
         (
             input.pointer.interact_pos(),
             input.pointer.button_pressed(egui::PointerButton::Primary),
             input.pointer.button_down(egui::PointerButton::Primary),
             input.pointer.button_released(egui::PointerButton::Primary),
+            input.pointer.button_pressed(egui::PointerButton::Secondary),
+            input.pointer.button_released(egui::PointerButton::Secondary),
             input.raw_scroll_delta,
             input.time,
         )
@@ -110,7 +117,7 @@ pub(crate) fn show(
         if inside || card.pressed || pressed || released {
             let x = (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
             let y = (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
-            if pressed && inside {
+            if (pressed || secondary_pressed) && inside {
                 let clicks = card.last_click.map_or(1, |(time, last)| {
                     if now - time <= DOUBLE_TAP_S && last.distance(point) <= DOUBLE_TAP_PT {
                         2
@@ -120,14 +127,37 @@ pub(crate) fn show(
                 });
                 card.last_click = Some((now, point));
                 card.pressed = true;
-                editor.pointer(x, y, 1, 0, clicks);
+                card.press_started = now;
+                card.press_origin = Some(point);
+                card.long_press_sent = false;
+                card.right_pressed = secondary_pressed;
+                editor.pointer(x, y, 1, i32::from(secondary_pressed), clicks);
                 interacted = true;
-            } else if released && card.pressed {
-                editor.pointer(x, y, 2, 0, 1);
+            } else if (released || secondary_released) && card.pressed {
+                editor.pointer(x, y, 2, i32::from(card.right_pressed || secondary_released), 1);
                 card.pressed = false;
+                card.press_origin = None;
+                card.long_press_sent = false;
+                card.right_pressed = false;
                 interacted = true;
             } else if down && card.pressed {
-                editor.pointer(x, y, 3, 0, 1);
+                let long_press = !card.long_press_sent
+                    && !card.right_pressed
+                    && now - card.press_started >= LONG_PRESS_S
+                    && card.press_origin.is_some_and(|origin| origin.distance(point) <= DOUBLE_TAP_PT);
+                if long_press {
+                    if let Some(origin) = card.press_origin {
+                        let ox = (origin.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
+                        let oy = (origin.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
+                        // A touchscreen long press is the JUCE editor's right-click gesture.
+                        editor.pointer(ox, oy, 2, 0, 1);
+                        editor.pointer(ox, oy, 1, 1, 1);
+                        card.long_press_sent = true;
+                        card.right_pressed = true;
+                    }
+                } else {
+                    editor.pointer(x, y, 3, i32::from(card.right_pressed), 1);
+                }
                 interacted = true;
             } else if inside {
                 editor.pointer(x, y, 0, 0, 1);

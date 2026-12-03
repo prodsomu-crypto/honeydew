@@ -63,6 +63,7 @@ struct Instance
 };
 
 #if defined(__ANDROID__)
+extern "C" bool honeydew_radiant_ui_wants_analyzer(std::uint16_t id) noexcept;
 extern "C" void honeydew_radiant_ui_feed_audio(std::uint16_t id,
                                                 const float* inputMid,
                                                 const float* outputLeft,
@@ -180,7 +181,12 @@ void honeydew_radiant_process(void* opaque,
     for (std::size_t index = 0; index < params.size(); ++index)
         params[index] = instance->params[index].load(std::memory_order_relaxed);
 #if defined(__ANDROID__)
-    const bool canFeedAnalyzer = frames <= static_cast<int>(instance->analyzerInput.size());
+    // Only copy pre-effect audio while this effect's embedded editor owns the
+    // live analyzer tap. The DSP itself is unaffected, and meter values are
+    // still published for every open editor below.
+    const bool canFeedAnalyzer =
+        frames <= static_cast<int>(instance->analyzerInput.size())
+        && honeydew_radiant_ui_wants_analyzer(instance->id);
     if (canFeedAnalyzer)
         for (int frame = 0; frame < frames; ++frame)
             instance->analyzerInput[static_cast<std::size_t>(frame)] =
@@ -190,15 +196,13 @@ void honeydew_radiant_process(void* opaque,
     instance->processor->process(left, right, frames, params, bpm);
 
 #if defined(__ANDROID__)
-    if (canFeedAnalyzer)
-    {
-        std::array<float, 8> controlOutputs {};
-        for (std::size_t output = 0; output < controlOutputs.size(); ++output)
-            controlOutputs[output] = instance->processor->controlOutput(static_cast<int>(output));
-        honeydew_radiant_ui_feed_audio(
-            instance->id, instance->analyzerInput.data(), left, right, frames,
-            instance->sampleRate.load(std::memory_order_relaxed), controlOutputs.data());
-    }
+    std::array<float, 8> controlOutputs {};
+    for (std::size_t output = 0; output < controlOutputs.size(); ++output)
+        controlOutputs[output] = instance->processor->controlOutput(static_cast<int>(output));
+    honeydew_radiant_ui_feed_audio(
+        instance->id, canFeedAnalyzer ? instance->analyzerInput.data() : nullptr,
+        left, right, frames, instance->sampleRate.load(std::memory_order_relaxed),
+        controlOutputs.data());
 #endif
 }
 

@@ -561,6 +561,11 @@ struct RadiantEditor
 
 extern "C"
 {
+bool honeydew_radiant_ui_wants_analyzer(std::uint16_t id) noexcept
+{
+    return activeAnalyzerId.load(std::memory_order_acquire) == id;
+}
+
 void honeydew_radiant_ui_feed_audio(std::uint16_t id,
                                     const float* inputMid,
                                     const float* outputLeft,
@@ -569,7 +574,7 @@ void honeydew_radiant_ui_feed_audio(std::uint16_t id,
                                     double sampleRate,
                                     const float* controlOutputs) noexcept
 {
-    if (inputMid == nullptr || outputLeft == nullptr || outputRight == nullptr || frames <= 0)
+    if (outputLeft == nullptr || outputRight == nullptr || frames <= 0)
         return;
 
     // Never stall the audio callback behind editor creation/destruction. A missed UI
@@ -592,7 +597,8 @@ void honeydew_radiant_ui_feed_audio(std::uint16_t id,
             continue;
 
         auto& analyzer = times->analyzer;
-        if (analyzer.key.load(std::memory_order_relaxed) == static_cast<int>(effectKey))
+        if (inputMid != nullptr
+            && analyzer.key.load(std::memory_order_relaxed) == static_cast<int>(effectKey))
         {
             const auto written = analyzer.written.load(std::memory_order_relaxed);
             constexpr auto ringSize = lynx::ProcessTimes::AnalyzerTap::size;

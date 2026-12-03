@@ -314,6 +314,12 @@ struct RadiantEditor
         // dispatch loop is unavailable on mobile builds; Honeydew requests this
         // render on its UI frame cadence, so paint the live component tree directly.
 
+        // Facet EQ's spectrum cache is normally advanced by a JUCE timer.
+        // This editor is rendered off-screen and isShowing() can be false, so
+        // its timer callback intentionally skips the update. Tick it explicitly
+        // on the same JUCE message thread immediately before painting.
+        lynx::tickFacetEqEditor(*editor);
+
         juce::Graphics graphics(frame);
         graphics.fillAll(juce::Colours::transparentBlack);
         editor->paintEntireComponent(graphics, true);
@@ -340,10 +346,20 @@ struct RadiantEditor
 
     static juce::Component* popupAt(juce::Point<int> screenPosition)
     {
+        // Desktop hit testing can return a child of JUCE's MenuWindow. Keep the
+        // menu root only for identifying the popup, then resolve the actual
+        // mouse-intercepting child at the finger position. Calling mouseDown on
+        // the root bypasses MenuItemComponent and makes taps dismiss the menu.
         auto* component = juce::Desktop::getInstance().findComponentAt(screenPosition);
-        while (component != nullptr && component->getName() != "menu")
-            component = component->getParentComponent();
-        return component;
+        auto* menu = component;
+        while (menu != nullptr && menu->getName() != "menu")
+            menu = menu->getParentComponent();
+        if (menu == nullptr)
+            return nullptr;
+
+        const auto local = menu->getLocalPoint(nullptr, screenPosition);
+        auto* target = menu->getComponentAt(local);
+        return target != nullptr ? target : menu;
     }
 
     void pointer(float x, float y, int action, int button, int clicks)

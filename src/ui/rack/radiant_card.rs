@@ -116,10 +116,8 @@ pub(crate) fn show(
     let pointer = position.or(card.last_pointer);
     let mut interacted = false;
     if let Some(point) = pointer {
-        let x =
-            (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
-        let y =
-            (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
+        let x = (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
+        let y = (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
 
         if (pressed || secondary_pressed) {
             if inside {

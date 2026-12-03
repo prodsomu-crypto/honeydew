@@ -45,30 +45,51 @@ fi
 
 adb -s "$serial" logcat -c
 start_status=0
-adb -s "$serial" shell am start -W -n dev.daijro.honeydew/.HoneydewActivity > "$diag/activity-start.txt" 2>&1 || start_status=$?
+adb -s "$serial" shell am start -W -n dev.daijro.honeydew/.HoneydewActivity --ez radiant_ui_smoke true > "$diag/activity-start.txt" 2>&1 || start_status=$?
 
-# Allow delayed JNI/native initialization and first-frame work to complete.
-sleep 25
+# The opt-in native smoke test creates, paints, syncs params and destroys every
+# JUCE editor (IDs 2000-2031). It reports per-effect progress to logcat.
+elapsed=0
+complete=0
+while [ "$elapsed" -lt 180 ]; do
+  adb -s "$serial" logcat -d -v threadtime > "$diag/logcat-progress.txt" 2>&1 || true
+  if grep -Eq 'HoneydewRadiantSmoke.*COMPLETE 32/32' "$diag/logcat-progress.txt"; then
+    complete=1
+    break
+  fi
+  if grep -Eiq 'HoneydewRadiantSmoke.*FAIL|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat-progress.txt"; then
+    break
+  fi
+  sleep 3
+  elapsed=$((elapsed + 3))
+done
+
 adb -s "$serial" logcat -d -v threadtime > "$diag/logcat.txt" 2>&1 || true
 adb -s "$serial" shell dumpsys activity activities > "$diag/activities.txt" 2>&1 || true
 adb -s "$serial" shell dumpsys package dev.daijro.honeydew > "$diag/package.txt" 2>&1 || true
 adb -s "$serial" exec-out screencap -p > "$diag/startup.png" 2>/dev/null || true
 
 pid="$(adb -s "$serial" shell pidof dev.daijro.honeydew 2>/dev/null | tr -d '\r' || true)"
-printf 'pid=%s\nstart_exit=%s\n' "$pid" "$start_status" > "$diag/result.txt"
+printf 'pid=%s\nstart_exit=%s\nsmoke_complete=%s\nwaited_seconds=%s\n' "$pid" "$start_status" "$complete" "$elapsed" > "$diag/result.txt"
 
 if [ "$start_status" -ne 0 ] || [ -z "$pid" ]; then
   echo "Honeydew did not remain alive after launch."
   cat "$diag/activity-start.txt" || true
-  grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' "$diag/logcat.txt" | tail -n 100 || true
+  grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start|HoneydewRadiantSmoke' "$diag/logcat.txt" | tail -n 120 || true
   exit 1
 fi
 
-if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' "$diag/logcat.txt"; then
-  echo "Crash or native-startup error detected in logcat."
-  grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' "$diag/logcat.txt" | tail -n 100
+if [ "$complete" -ne 1 ]; then
+  echo "Radiant editor smoke test did not complete all 32 effects."
+  grep -Ein 'HoneydewRadiantSmoke|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat.txt" | tail -n 160 || true
   exit 1
 fi
 
-echo "Honeydew stayed alive for 25 seconds after a cold start (pid $pid)."
+if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|HoneydewRadiantSmoke.*FAIL' "$diag/logcat.txt"; then
+  echo "Crash or Radiant editor error detected in logcat."
+  grep -Ein 'HoneydewRadiantSmoke|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat.txt" | tail -n 160
+  exit 1
+fi
+
+echo "Honeydew stayed alive and all 32 Radiant JUCE editors created, rendered and destroyed (pid $pid)."
 test -s "$diag/startup.png"

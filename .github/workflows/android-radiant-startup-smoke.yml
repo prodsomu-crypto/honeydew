@@ -130,46 +130,47 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 1800
           script: |
-            set -euo pipefail
-            mkdir -p startup-diagnostics
-            apk="target/honeydew-android-0.5.6-x86_64-base.apk"
+            # The emulator action executes this script with /bin/sh, not Bash.
+            # Avoid pipefail; use explicit error handling and absolute workspace paths.
+            set -eu
+            diag="$GITHUB_WORKSPACE/startup-diagnostics"
+            mkdir -p "$diag"
+            apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-x86_64-base.apk"
             test -s "$apk"
 
-            adb shell getprop ro.build.version.release > startup-diagnostics/android-version.txt
-            adb shell getprop ro.product.cpu.abilist > startup-diagnostics/emulator-abis.txt
-            adb shell getprop ro.dalvik.vm.native.bridge > startup-diagnostics/native-bridge.txt
-            grep -q 'x86_64' startup-diagnostics/emulator-abis.txt
+            adb shell getprop ro.build.version.release > "$diag/android-version.txt"
+            adb shell getprop ro.product.cpu.abilist > "$diag/emulator-abis.txt"
+            adb shell getprop ro.dalvik.vm.native.bridge > "$diag/native-bridge.txt"
+            grep -q 'x86_64' "$diag/emulator-abis.txt"
 
             adb install -r "$apk"
             adb logcat -c
-            set +e
-            adb shell am start -W -n dev.daijro.honeydew/.HoneydewActivity > startup-diagnostics/activity-start.txt 2>&1
-            start_status=$?
-            set -e
+            start_status=0
+            adb shell am start -W -n dev.daijro.honeydew/.HoneydewActivity > "$diag/activity-start.txt" 2>&1 || start_status=$?
 
             sleep 25
-            adb logcat -d -v threadtime > startup-diagnostics/logcat.txt
-            adb shell dumpsys activity activities > startup-diagnostics/activities.txt 2>&1 || true
-            adb shell dumpsys package dev.daijro.honeydew > startup-diagnostics/package.txt 2>&1 || true
-            adb exec-out screencap -p > startup-diagnostics/startup.png || true
+            adb logcat -d -v threadtime > "$diag/logcat.txt" || true
+            adb shell dumpsys activity activities > "$diag/activities.txt" 2>&1 || true
+            adb shell dumpsys package dev.daijro.honeydew > "$diag/package.txt" 2>&1 || true
+            adb exec-out screencap -p > "$diag/startup.png" || true
 
             pid="$(adb shell pidof dev.daijro.honeydew 2>/dev/null | tr -d '\r' || true)"
-            printf 'pid=%s\nstart_exit=%s\n' "$pid" "$start_status" > startup-diagnostics/result.txt
+            printf 'pid=%s\nstart_exit=%s\n' "$pid" "$start_status" > "$diag/result.txt"
 
             if [ "$start_status" -ne 0 ] || [ -z "$pid" ]; then
               echo "Honeydew did not remain alive after launch."
-              tail -n 500 startup-diagnostics/logcat.txt || true
+              tail -n 500 "$diag/logcat.txt" || true
               exit 1
             fi
 
-            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' startup-diagnostics/logcat.txt; then
+            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' "$diag/logcat.txt"; then
               echo "Crash or native-startup error detected in logcat."
-              grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' startup-diagnostics/logcat.txt | tail -n 100
+              grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' "$diag/logcat.txt" | tail -n 100
               exit 1
             fi
 
             echo "Honeydew stayed alive for 25 seconds after a cold start."
-            test -s startup-diagnostics/startup.png
+            test -s "$diag/startup.png"
 
       - name: Upload startup diagnostics and tested APK
         if: always()
@@ -177,9 +178,9 @@ jobs:
         with:
           name: radiant-android-startup-diagnostics
           path: |
-            startup-diagnostics/
-            target/honeydew-android-0.5.6-arm64-base.apk
-            target/honeydew-android-0.5.6-x86_64-base.apk
+            ${{ github.workspace }}/startup-diagnostics/
+            ${{ github.workspace }}/target/honeydew-android-0.5.6-arm64-base.apk
+            ${{ github.workspace }}/target/honeydew-android-0.5.6-x86_64-base.apk
           if-no-files-found: warn
           retention-days: 14
 

@@ -359,7 +359,7 @@ struct RadiantEditor
         const juce::Point<float> position(x, y);
         lastPosition = position;
         const auto screenPosition = editor->localPointToGlobal(position.roundToInt());
-        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        auto source = juce::Desktop::getInstance().getMainMouseSource();
         source.setScreenPosition(screenPosition.toFloat());
         source.triggerFakeMove();
 
@@ -410,13 +410,6 @@ struct RadiantEditor
         if (action == 1 && !targetIsPopup)
             juce::PopupMenu::dismissAllActiveMenus();
 
-        const auto local = targetIsPopup
-            ? target->getLocalPoint(nullptr, screenPosition).toFloat()
-            : target->getLocalPoint(editor.get(), position.roundToInt()).toFloat();
-        const auto downLocal = targetIsPopup
-            ? target->getLocalPoint(nullptr, downScreenPosition).toFloat()
-            : target->getLocalPoint(editor.get(), downPosition.roundToInt()).toFloat();
-
         const auto now = juce::Time::getCurrentTime();
         if (action == 1)
         {
@@ -425,6 +418,13 @@ struct RadiantEditor
             downTime = now;
             dragged = false;
         }
+
+        const auto local = targetIsPopup
+            ? target->getLocalPoint(nullptr, screenPosition).toFloat()
+            : target->getLocalPoint(editor.get(), position.roundToInt()).toFloat();
+        const auto downLocal = targetIsPopup
+            ? target->getLocalPoint(nullptr, downScreenPosition).toFloat()
+            : target->getLocalPoint(editor.get(), downPosition.roundToInt()).toFloat();
 
         const auto modifier = action == 0 ? juce::ModifierKeys()
             : (button != 0 ? juce::ModifierKeys::rightButtonModifier : juce::ModifierKeys::leftButtonModifier);
@@ -465,7 +465,7 @@ struct RadiantEditor
 
         const auto position = juce::Point<int>((int)x, (int)y);
         const auto screenPosition = editor->localPointToGlobal(position);
-        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        auto source = juce::Desktop::getInstance().getMainMouseSource();
         source.setScreenPosition(screenPosition.toFloat());
         source.triggerFakeMove();
 

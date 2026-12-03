@@ -9,6 +9,13 @@
 #include <mutex>
 #include <vector>
 #include <unordered_map>
+#include <future>
+#include <type_traits>
+#include <utility>
+#include <stdexcept>
+#include <thread>
+#include <limits>
+#include <android/log.h>
 
 #include "core/Effects.h"
 #include "core/Song.h"
@@ -29,6 +36,41 @@ using lynx::EffectKind;
 std::unique_ptr<juce::ScopedJuceInitialiser_GUI> juceGui;
 std::unique_ptr<lynx::theme::LookAndFeel> radiantLookAndFeel;
 std::mutex initMutex;
+
+// Radiant's editors are JUCE Components. Honeydew's eframe loop runs on
+// NativeActivity's app thread, while JUCE owns its message thread on Android's
+// UI looper. Never construct, paint, or destroy a JUCE editor on the app thread.
+template <typename Task>
+void* runJuceTask(void* opaque)
+{
+    (*static_cast<Task*>(opaque))();
+    return nullptr;
+}
+
+template <typename Function>
+auto onJuceMessageThread(Function&& function) -> std::invoke_result_t<Function>
+{
+    using Result = std::invoke_result_t<Function>;
+    auto* manager = juce::MessageManager::getInstanceWithoutCreating();
+    if (manager == nullptr)
+        throw std::runtime_error("JUCE message manager has not been initialised");
+
+    if (manager->isThisTheMessageThread())
+        return std::forward<Function>(function)();
+
+    std::packaged_task<Result()> task(std::forward<Function>(function));
+    auto result = task.get_future();
+    manager->callFunctionOnMessageThread(&runJuceTask<decltype(task)>, &task);
+    if constexpr (std::is_void_v<Result>)
+    {
+        result.get();
+        return;
+    }
+    else
+    {
+        return result.get();
+    }
+}
 
 void initialiseJuce()
 {
@@ -415,22 +457,44 @@ void honeydew_radiant_ui_feed_audio(std::uint16_t id,
     }
 }
 
+void honeydew_radiant_ui_initialise() noexcept
+{
+    try
+    {
+        // Called by HoneydewActivity on Android's UI thread, after JUCE's
+        // Java.initialiseJUCE() has supplied the application context.
+        initialiseJuce();
+        auto* manager = juce::MessageManager::getInstanceWithoutCreating();
+        if (manager == nullptr || !manager->isThisTheMessageThread())
+            __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiant", "JUCE GUI init did not run on its message thread");
+        else
+            __android_log_print(ANDROID_LOG_INFO, "HoneydewRadiant", "JUCE GUI initialised on Android UI thread");
+    }
+    catch (...)
+    {
+        __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiant", "JUCE GUI initialisation failed");
+    }
+}
+
 void* honeydew_radiant_ui_create(std::uint16_t id, std::uint64_t editorKey) noexcept
 {
     try
     {
-        initialiseJuce();
-        auto instance = std::make_unique<RadiantEditor>(id, editorKey);
-        if (instance->editor == nullptr)
-            return nullptr;
+        return onJuceMessageThread([=]() -> void*
         {
-            const std::lock_guard lock(editorRegistryMutex);
-            editorRegistry.push_back(instance.get());
-        }
-        return instance.release();
+            auto instance = std::make_unique<RadiantEditor>(id, editorKey);
+            if (instance->editor == nullptr)
+                return nullptr;
+            {
+                const std::lock_guard lock(editorRegistryMutex);
+                editorRegistry.push_back(instance.get());
+            }
+            return instance.release();
+        });
     }
     catch (...)
     {
+        __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiant", "Editor creation dispatch failed for effect %u", id);
         return nullptr;
     }
 }
@@ -446,54 +510,173 @@ void honeydew_radiant_ui_destroy(void* opaque) noexcept
         if (found != editorRegistry.end())
             editorRegistry.erase(found);
     }
-    delete instance;
+    try
+    {
+        onJuceMessageThread([instance] { delete instance; });
+    }
+    catch (...)
+    {
+        __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiant", "Editor destruction dispatch failed");
+    }
 }
 
 void honeydew_radiant_ui_size(void* opaque, std::uint32_t* width, std::uint32_t* height) noexcept
 {
-    const auto* instance = static_cast<const RadiantEditor*>(opaque);
-    if (width != nullptr) *width = instance != nullptr ? (std::uint32_t) instance->width() : 0;
-    if (height != nullptr) *height = instance != nullptr ? (std::uint32_t) instance->height() : 0;
+    auto* instance = static_cast<RadiantEditor*>(opaque);
+    if (width != nullptr) *width = 0;
+    if (height != nullptr) *height = 0;
+    if (instance == nullptr || width == nullptr || height == nullptr) return;
+    try
+    {
+        onJuceMessageThread([&]
+        {
+            *width = (std::uint32_t) instance->width();
+            *height = (std::uint32_t) instance->height();
+        });
+    }
+    catch (...)
+    {
+        __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiant", "Editor size dispatch failed");
+    }
 }
 
 int honeydew_radiant_ui_render(void* opaque, std::uint8_t* rgba, int capacity) noexcept
 {
     auto* instance = static_cast<RadiantEditor*>(opaque);
     if (instance == nullptr) return 0;
-    const std::lock_guard lock(instance->mutex);
-    try { return instance->render(rgba, capacity) ? 1 : 0; }
-    catch (...) { return 0; }
+    try
+    {
+        return onJuceMessageThread([&]
+        {
+            const std::lock_guard lock(instance->mutex);
+            return instance->render(rgba, capacity) ? 1 : 0;
+        });
+    }
+    catch (...)
+    {
+        __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiant", "Editor render dispatch failed");
+        return 0;
+    }
 }
 
 void honeydew_radiant_ui_pointer(void* opaque, float x, float y, int action, int button, int clicks) noexcept
 {
     auto* instance = static_cast<RadiantEditor*>(opaque);
     if (instance == nullptr) return;
-    const std::lock_guard lock(instance->mutex);
-    try { instance->pointer(x, y, action, button, clicks); } catch (...) {}
+    try
+    {
+        onJuceMessageThread([&]
+        {
+            const std::lock_guard lock(instance->mutex);
+            instance->pointer(x, y, action, button, clicks);
+        });
+    }
+    catch (...) {}
 }
 
 void honeydew_radiant_ui_wheel(void* opaque, float x, float y, float dx, float dy) noexcept
 {
     auto* instance = static_cast<RadiantEditor*>(opaque);
     if (instance == nullptr) return;
-    const std::lock_guard lock(instance->mutex);
-    try { instance->wheel(x, y, dx, dy); } catch (...) {}
+    try
+    {
+        onJuceMessageThread([&]
+        {
+            const std::lock_guard lock(instance->mutex);
+            instance->wheel(x, y, dx, dy);
+        });
+    }
+    catch (...) {}
 }
 
 void honeydew_radiant_ui_set_parameters(void* opaque, const float* values, int count) noexcept
 {
     auto* instance = static_cast<RadiantEditor*>(opaque);
     if (instance == nullptr) return;
-    const std::lock_guard lock(instance->mutex);
-    try { instance->syncParameters(values, count); } catch (...) {}
+    try
+    {
+        onJuceMessageThread([&]
+        {
+            const std::lock_guard lock(instance->mutex);
+            instance->syncParameters(values, count);
+        });
+    }
+    catch (...) {}
 }
 
 int honeydew_radiant_ui_get_parameters(void* opaque, float* values, int capacity) noexcept
 {
-    const auto* instance = static_cast<const RadiantEditor*>(opaque);
+    auto* instance = static_cast<RadiantEditor*>(opaque);
     if (instance == nullptr) return 0;
-    const std::lock_guard lock(instance->mutex);
-    try { return instance->copyParameters(values, capacity); } catch (...) { return 0; }
+    try
+    {
+        return onJuceMessageThread([&]
+        {
+            const std::lock_guard lock(instance->mutex);
+            return instance->copyParameters(values, capacity);
+        });
+    }
+    catch (...) { return 0; }
+}
+
+void honeydew_radiant_ui_smoke_all() noexcept
+{
+    try
+    {
+        std::thread([]
+        {
+            bool passed = true;
+            for (std::uint16_t id = 2000; id <= 2031; ++id)
+            {
+                __android_log_print(ANDROID_LOG_INFO, "HoneydewRadiantSmoke", "START id=%u", id);
+                void* editor = honeydew_radiant_ui_create(id, 0x485700000000ULL + id);
+                if (editor == nullptr)
+                {
+                    __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiantSmoke", "FAIL create id=%u", id);
+                    passed = false;
+                    break;
+                }
+
+                std::uint32_t width = 0, height = 0;
+                honeydew_radiant_ui_size(editor, &width, &height);
+                const auto bytes = (std::uint64_t) width * (std::uint64_t) height * 4;
+                if (width == 0 || height == 0 || bytes == 0 || bytes > (std::uint64_t) std::numeric_limits<int>::max())
+                {
+                    __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiantSmoke", "FAIL invalid size id=%u %ux%u", id, width, height);
+                    honeydew_radiant_ui_destroy(editor);
+                    passed = false;
+                    break;
+                }
+
+                std::vector<std::uint8_t> pixels((std::size_t) bytes);
+                if (honeydew_radiant_ui_render(editor, pixels.data(), (int) bytes) == 0)
+                {
+                    __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiantSmoke", "FAIL render id=%u", id);
+                    honeydew_radiant_ui_destroy(editor);
+                    passed = false;
+                    break;
+                }
+
+                std::array<float, 256> parameters {};
+                const int count = honeydew_radiant_ui_get_parameters(editor, parameters.data(), (int) parameters.size());
+                if (count <= 0)
+                {
+                    __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiantSmoke", "FAIL parameters id=%u", id);
+                    honeydew_radiant_ui_destroy(editor);
+                    passed = false;
+                    break;
+                }
+                honeydew_radiant_ui_set_parameters(editor, parameters.data(), count);
+                honeydew_radiant_ui_destroy(editor);
+                __android_log_print(ANDROID_LOG_INFO, "HoneydewRadiantSmoke", "PASS id=%u size=%ux%u params=%d", id, width, height, count);
+            }
+            __android_log_print(passed ? ANDROID_LOG_INFO : ANDROID_LOG_ERROR,
+                                "HoneydewRadiantSmoke", passed ? "COMPLETE 32/32" : "STOPPED");
+        }).detach();
+    }
+    catch (...)
+    {
+        __android_log_print(ANDROID_LOG_ERROR, "HoneydewRadiantSmoke", "Could not start smoke-test thread");
+    }
 }
 } // extern "C"

@@ -19,6 +19,8 @@ unsafe extern "C" {
         vm: *mut jni::sys::JavaVM,
         reserved: *mut std::ffi::c_void,
     ) -> jni::sys::jint;
+    fn honeydew_radiant_ui_initialise();
+    fn honeydew_radiant_ui_smoke_all();
 }
 
 #[allow(non_snake_case)]
@@ -30,6 +32,30 @@ pub extern "system" fn JNI_OnLoad(
     // SAFETY: Android calls JNI_OnLoad with the live VM pointer while loading
     // libhoneydew.so; JUCE owns the forwarded initialization routine.
     unsafe { honeydew_juce_JNI_OnLoad(vm, reserved) }
+}
+
+/// Initialises Radiant's original JUCE editors on Android's Java UI/message thread.
+/// HoneydewActivity calls this immediately after JUCE's Java.initialiseJUCE().
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_daijro_honeydew_HoneydewActivity_initialiseRadiantUi(
+    _env: jni::JNIEnv<'_>,
+    _class: jni::objects::JClass<'_>,
+) {
+    // SAFETY: the bridge is linked into libhoneydew.so and the Android Activity
+    // invokes this only after JUCE has received its application context.
+    unsafe { honeydew_radiant_ui_initialise() };
+}
+
+/// Runs the opt-in all-editor Android smoke test. It is deliberately not part of
+/// normal app startup and is enabled only by the CI emulator's launch extra.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_daijro_honeydew_HoneydewActivity_startRadiantUiSmoke(
+    _env: jni::JNIEnv<'_>,
+    _class: jni::objects::JClass<'_>,
+) {
+    // SAFETY: the linked bridge starts a worker which dispatches all JUCE UI
+    // operations to the message thread.
+    unsafe { honeydew_radiant_ui_smoke_all() };
 }
 
 static ACTIVITY: Mutex<Option<AndroidApp>> = Mutex::new(None);

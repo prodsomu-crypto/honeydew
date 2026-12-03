@@ -45,9 +45,7 @@ fi
 
 adb -s "$serial" logcat -c
 start_status=0
-if ! adb -s "$serial" shell am start -W -n dev.daijro.honeydew/.HoneydewActivity > "$diag/activity-start.txt" 2>&1; then
-  start_status=$?
-fi
+adb -s "$serial" shell am start -W -n dev.daijro.honeydew/.HoneydewActivity > "$diag/activity-start.txt" 2>&1 || start_status=$?
 
 # Allow delayed JNI/native initialization and first-frame work to complete.
 sleep 25

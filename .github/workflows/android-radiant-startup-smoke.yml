@@ -66,7 +66,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@1.91.0
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android,x86_64-linux-android
 
       - uses: actions/setup-java@v4
         with:
@@ -110,9 +110,16 @@ jobs:
       - name: Build ARM64 base release APK
         env:
           CARGO_BUILD_JOBS: 4
-        run: tools/android-dist.sh --release --base
+        run: tools/android-dist.sh --release --base --abi arm64-v8a
+
+      - name: Build x86_64 emulator APK (keep ARM64 library in same APK)
+        env:
+          CARGO_BUILD_JOBS: 4
+        run: tools/android-dist.sh --release --base --abi x86_64
 
       - name: Install and cold-start Honeydew on Android 15 emulator
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -121,16 +128,17 @@ jobs:
           profile: pixel_5
           emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 1800
           script: |
             set -euo pipefail
             mkdir -p startup-diagnostics
-            apk="target/honeydew-android-0.5.6-arm64-base.apk"
+            apk="target/honeydew-android-0.5.6-x86_64-base.apk"
             test -s "$apk"
 
             adb shell getprop ro.build.version.release > startup-diagnostics/android-version.txt
             adb shell getprop ro.product.cpu.abilist > startup-diagnostics/emulator-abis.txt
             adb shell getprop ro.dalvik.vm.native.bridge > startup-diagnostics/native-bridge.txt
+            grep -q 'x86_64' startup-diagnostics/emulator-abis.txt
 
             adb install -r "$apk"
             adb logcat -c
@@ -171,6 +179,7 @@ jobs:
           path: |
             startup-diagnostics/
             target/honeydew-android-0.5.6-arm64-base.apk
+            target/honeydew-android-0.5.6-x86_64-base.apk
           if-no-files-found: warn
           retention-days: 14
 

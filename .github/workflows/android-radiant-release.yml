@@ -10,6 +10,7 @@ on:
       - 'vendor/radiant-engine'
       - 'src/ui/rack/**'
       - 'src/ui/rack.rs'
+      - 'src/android.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'android/**'

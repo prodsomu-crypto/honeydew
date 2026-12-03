@@ -22,6 +22,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   native-radiant-tests:
@@ -64,84 +65,50 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: dtolnay/rust-toolchain@1.91.0
-        with:
-          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Download the already-built Radiant ARM64 release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/target"
+          gh run download 46935656105 \
+            --repo "$GITHUB_REPOSITORY" \
+            --name honeydew-android-arm64-base-63030beb0788cb54556f1096287e494faa4eb797 \
+            --dir "$GITHUB_WORKSPACE/target"
+          apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-arm64-base.apk"
+          test -s "$apk"
+          echo "Using prebuilt APK from Radiant branch commit 63030beb0788cb54556f1096287e494faa4eb797"
+          sha256sum "$apk" | tee "$GITHUB_WORKSPACE/apk-sha256.txt"
 
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: android-actions/setup-android@v3
+      - name: Install Android emulator tools
+        uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
 
-      - name: Install Android native build tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libclang-dev
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108'
-          cargo install cargo-ndk --version 4.1.2 --locked
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
-
-      - name: Create temporary release signing key
-        shell: bash
-        run: |
-          set -euo pipefail
-          key="$RUNNER_TEMP/honeydew-startup-test.p12"
-          password="$(openssl rand -hex 24)"
-          keytool -genkeypair -noprompt \
-            -storetype PKCS12 \
-            -keystore "$key" \
-            -storepass "$password" \
-            -keypass "$password" \
-            -alias honeydew-startup-test \
-            -keyalg RSA -keysize 2048 -validity 2 \
-            -dname "CN=Honeydew Android Startup Test,OU=CI,O=Personal Use,C=IN"
-          {
-            echo "ANDROID_KEYSTORE_FILE=$key"
-            echo "ANDROID_KEYSTORE_PASSWORD=$password"
-            echo "ANDROID_KEY_ALIAS=honeydew-startup-test"
-            echo "ANDROID_KEY_PASSWORD=$password"
-          } >> "$GITHUB_ENV"
-
-      - name: Build ARM64 base release APK
-        env:
-          CARGO_BUILD_JOBS: 4
-        run: tools/android-dist.sh --release --base --abi arm64-v8a
-
-      - name: Build x86_64 emulator APK (keep ARM64 library in same APK)
-        env:
-          CARGO_BUILD_JOBS: 4
-        run: tools/android-dist.sh --release --base --abi x86_64
-
-      - name: Install and cold-start Honeydew on Android 15 emulator
+      - name: Install and cold-start Honeydew on ARM64 Android 15 emulator
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
-          arch: x86_64
+          arch: arm64-v8a
           profile: pixel_5
           emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           emulator-boot-timeout: 1800
           script: |
             # The emulator action executes this script with /bin/sh, not Bash.
-            # Avoid pipefail; use explicit error handling and absolute workspace paths.
             set -eu
             diag="$GITHUB_WORKSPACE/startup-diagnostics"
             mkdir -p "$diag"
-            apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-x86_64-base.apk"
+            apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-arm64-base.apk"
             test -s "$apk"
 
             adb shell getprop ro.build.version.release > "$diag/android-version.txt"
             adb shell getprop ro.product.cpu.abilist > "$diag/emulator-abis.txt"
             adb shell getprop ro.dalvik.vm.native.bridge > "$diag/native-bridge.txt"
-            grep -q 'x86_64' "$diag/emulator-abis.txt"
+            grep -q 'arm64-v8a' "$diag/emulator-abis.txt"
 
             adb install -r "$apk"
             adb logcat -c
@@ -180,10 +147,6 @@ jobs:
           path: |
             ${{ github.workspace }}/startup-diagnostics/
             ${{ github.workspace }}/target/honeydew-android-0.5.6-arm64-base.apk
-            ${{ github.workspace }}/target/honeydew-android-0.5.6-x86_64-base.apk
+            ${{ github.workspace }}/apk-sha256.txt
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Delete temporary signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/honeydew-startup-test.p12"

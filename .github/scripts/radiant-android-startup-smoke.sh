@@ -50,14 +50,20 @@ adb -s "$serial" shell am start -W -n dev.daijro.honeydew/.HoneydewActivity --ez
 # The opt-in native smoke test creates, paints, syncs params and destroys every
 # JUCE editor (IDs 2000-2031). It reports per-effect progress to logcat.
 elapsed=0
-complete=0
-while [ "$elapsed" -lt 180 ]; do
+audio_complete=0
+editor_complete=0
+while [ "$elapsed" -lt 360 ]; do
   adb -s "$serial" logcat -d -v threadtime > "$diag/logcat-progress.txt" 2>&1 || true
+  if grep -Eq 'HoneydewRadiantAudioSmoke COMPLETE 32/32' "$diag/logcat-progress.txt"; then
+    audio_complete=1
+  fi
   if grep -Eq 'HoneydewRadiantSmoke.*COMPLETE 32/32' "$diag/logcat-progress.txt"; then
-    complete=1
+    editor_complete=1
+  fi
+  if [ "$audio_complete" -eq 1 ] && [ "$editor_complete" -eq 1 ]; then
     break
   fi
-  if grep -Eiq 'HoneydewRadiantSmoke.*FAIL|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat-progress.txt"; then
+  if grep -Eiq 'HoneydewRadiantAudioSmoke.*FAIL|HoneydewRadiantSmoke.*FAIL|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat-progress.txt"; then
     break
   fi
   sleep 3
@@ -70,26 +76,32 @@ adb -s "$serial" shell dumpsys package dev.daijro.honeydew > "$diag/package.txt"
 adb -s "$serial" exec-out screencap -p > "$diag/startup.png" 2>/dev/null || true
 
 pid="$(adb -s "$serial" shell pidof dev.daijro.honeydew 2>/dev/null | tr -d '\r' || true)"
-printf 'pid=%s\nstart_exit=%s\nsmoke_complete=%s\nwaited_seconds=%s\n' "$pid" "$start_status" "$complete" "$elapsed" > "$diag/result.txt"
+printf 'pid=%s\nstart_exit=%s\naudio_complete=%s\neditor_complete=%s\nwaited_seconds=%s\n' "$pid" "$start_status" "$audio_complete" "$editor_complete" "$elapsed" > "$diag/result.txt"
 
 if [ "$start_status" -ne 0 ] || [ -z "$pid" ]; then
   echo "Honeydew did not remain alive after launch."
   cat "$diag/activity-start.txt" || true
-  grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start|HoneydewRadiantSmoke' "$diag/logcat.txt" | tail -n 120 || true
+  grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start|HoneydewRadiantAudioSmoke|HoneydewRadiantSmoke' "$diag/logcat.txt" | tail -n 160 || true
   exit 1
 fi
 
-if [ "$complete" -ne 1 ]; then
-  echo "Radiant editor smoke test did not complete all 32 effects."
-  grep -Ein 'HoneydewRadiantSmoke|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat.txt" | tail -n 160 || true
+if [ "$audio_complete" -ne 1 ]; then
+  echo "Radiant audio-host smoke test did not complete all 32 effects."
+  grep -Ein 'HoneydewRadiantAudioSmoke|HoneydewRadiantSmoke|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat.txt" | tail -n 200 || true
   exit 1
 fi
 
-if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|HoneydewRadiantSmoke.*FAIL' "$diag/logcat.txt"; then
-  echo "Crash or Radiant editor error detected in logcat."
-  grep -Ein 'HoneydewRadiantSmoke|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat.txt" | tail -n 160
+if [ "$editor_complete" -ne 1 ]; then
+  echo "Radiant JUCE editor smoke test did not complete all 32 effects."
+  grep -Ein 'HoneydewRadiantAudioSmoke|HoneydewRadiantSmoke|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat.txt" | tail -n 200 || true
   exit 1
 fi
 
-echo "Honeydew stayed alive and all 32 Radiant JUCE editors created, rendered and destroyed (pid $pid)."
+if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|HoneydewRadiantAudioSmoke.*FAIL|HoneydewRadiantSmoke.*FAIL' "$diag/logcat.txt"; then
+  echo "Crash or Radiant audio/editor error detected in logcat."
+  grep -Ein 'HoneydewRadiantAudioSmoke|HoneydewRadiantSmoke|FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR' "$diag/logcat.txt" | tail -n 200
+  exit 1
+fi
+
+echo "Honeydew stayed alive; all 32 Radiant audio processors and all 32 original JUCE editors passed (pid $pid)."
 test -s "$diag/startup.png"

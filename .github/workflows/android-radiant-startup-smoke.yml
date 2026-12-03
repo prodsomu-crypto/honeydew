@@ -59,7 +59,7 @@ jobs:
           -- --exact --nocapture
 
   android-startup:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -69,11 +69,11 @@ jobs:
       - name: Download the already-built Radiant ARM64 release APK
         uses: actions/download-artifact@v4
         with:
-          name: honeydew-android-arm64-base-601663e1c216e74a85ca42f2289695b1772b1c68
+          name: honeydew-android-arm64-base-09afb0de35ce68db9a89c064e722dfad55350d1e
           path: ${{ github.workspace }}/target
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: 47062422562
+          run-id: 47080048030
 
       - name: Verify the prebuilt APK
         run: |
@@ -104,15 +104,12 @@ jobs:
             echo "KVM is unavailable; allowing emulator TCG fallback."
           fi
 
-      - name: Install and cold-start the ARM64 APK on API 35 emulator (ARM translation)
-        env:
-          ANDROID_I_WANT_MY_TCG: "yes"
+      - name: Install and cold-start the ARM64 APK on a native ARM64 API 30 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 30
           target: google_apis
-          # API 35 x86_64 images provide ARM ABI translation for ARM-only APKs on x86_64 CI.
-          arch: x86_64
+          arch: arm64-v8a
           profile: pixel_5
           emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true

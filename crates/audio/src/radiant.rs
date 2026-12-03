@@ -378,20 +378,19 @@ mod native {
         ) {
             unsafe {
                 honeydew_radiant_ui_pointer(
-                    self.instance.as_ptr(), x, y, screen_x, screen_y, action, button, clicks,
+                    self.instance.as_ptr(),
+                    x,
+                    y,
+                    screen_x,
+                    screen_y,
+                    action,
+                    button,
+                    clicks,
                 )
             };
         }
 
-        pub fn wheel(
-            &mut self,
-            x: f32,
-            y: f32,
-            screen_x: f32,
-            screen_y: f32,
-            dx: f32,
-            dy: f32,
-        ) {
+        pub fn wheel(&mut self, x: f32, y: f32, screen_x: f32, screen_y: f32, dx: f32, dy: f32) {
             unsafe {
                 honeydew_radiant_ui_wheel(self.instance.as_ptr(), x, y, screen_x, screen_y, dx, dy)
             };

@@ -119,7 +119,7 @@ pub(crate) fn show(
         let x = (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
         let y = (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
 
-        if (pressed || secondary_pressed) {
+        if pressed || secondary_pressed {
             if inside {
                 let clicks = card.last_click.map_or(1, |(time, last)| {
                     if now - time <= DOUBLE_TAP_S && last.distance(point) <= DOUBLE_TAP_PT {
@@ -135,16 +135,26 @@ pub(crate) fn show(
                 card.long_press_sent = false;
                 card.right_pressed = secondary_pressed;
                 editor.pointer(
-                    x, y, point.x, point.y,
-                    1, i32::from(secondary_pressed), clicks,
+                    x,
+                    y,
+                    point.x,
+                    point.y,
+                    1,
+                    i32::from(secondary_pressed),
+                    clicks,
                 );
             } else {
                 // JUCE popup windows can extend beyond the painted editor surface.
                 // Forward those presses to the active popup router; it ignores them
                 // unless the pointer is over one of this editor's menu components.
                 editor.pointer(
-                    x, y, point.x, point.y,
-                    4, i32::from(secondary_pressed), 1,
+                    x,
+                    y,
+                    point.x,
+                    point.y,
+                    4,
+                    i32::from(secondary_pressed),
+                    1,
                 );
                 card.pressed = true;
                 card.press_started = now;
@@ -157,8 +167,8 @@ pub(crate) fn show(
             editor.pointer(
                 x,
                 y,
-                point.x * pixels_per_point,
-                point.y * pixels_per_point,
+                point.x,
+                point.y,
                 2,
                 i32::from(card.right_pressed || secondary_released),
                 1,
@@ -182,39 +192,24 @@ pub(crate) fn show(
                     let oy = (origin.y - image_rect.top()) * card.size.1 as f32
                         / image_rect.height().max(1.0);
                     // A touchscreen long press is the JUCE editor's right-click gesture.
-                    editor.pointer(
-                        ox, oy, origin.x, origin.y,
-                        2, 0, 1,
-                    );
-                    editor.pointer(
-                        ox, oy, origin.x, origin.y,
-                        1, 1, 1,
-                    );
+                    editor.pointer(ox, oy, origin.x, origin.y, 2, 0, 1);
+                    editor.pointer(ox, oy, origin.x, origin.y, 1, 1, 1);
                     card.long_press_sent = true;
                     card.right_pressed = true;
                 }
             } else {
-                editor.pointer(
-                    x, y, point.x, point.y,
-                    3, i32::from(card.right_pressed), 1,
-                );
+                editor.pointer(x, y, point.x, point.y, 3, i32::from(card.right_pressed), 1);
             }
             interacted = true;
         } else if inside {
-            editor.pointer(
-                x, y, point.x, point.y,
-                0, 0, 1,
-            );
+            editor.pointer(x, y, point.x, point.y, 0, 0, 1);
         }
         card.last_pointer = Some(point);
 
         // Send wheel input even when it lands in a JUCE popup outside the image.
         // The native bridge routes it only to the currently active popup/editor.
         if scroll != Vec2::ZERO {
-            editor.wheel(
-                x, y, point.x, point.y,
-                scroll.x / 120.0, scroll.y / 120.0,
-            );
+            editor.wheel(x, y, point.x, point.y, scroll.x / 120.0, scroll.y / 120.0);
             if inside {
                 interacted = true;
             }

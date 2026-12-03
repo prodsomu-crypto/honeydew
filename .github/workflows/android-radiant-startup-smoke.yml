@@ -1,0 +1,179 @@
+name: Android Radiant startup diagnostics
+
+on:
+  push:
+    branches:
+      - debug/radiant-android-startup-smoke
+    paths:
+      - '.github/workflows/android-radiant-startup-smoke.yml'
+      - 'android/**'
+      - 'crates/audio/**'
+      - 'src/android.rs'
+      - 'src/params/**'
+      - 'src/plugins/**'
+      - 'src/ui/rack/**'
+      - 'src/ui/rack.rs'
+      - 'vendor/radiant-adapter/**'
+      - 'vendor/radiant-engine'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'tools/android-dist.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-radiant-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@1.91.0
+
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev cmake ninja-build
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Test all 32 native Radiant processors
+        env:
+          CARGO_BUILD_JOBS: 4
+          RUST_BACKTRACE: 1
+        run: >-
+          cargo test --locked -p honeydew-audio
+          radiant::native_tests::every_registered_effect_uses_native_radiant_metadata_and_processor
+          -- --exact --nocapture
+
+      - name: Test all 32 Radiant effect registrations
+        env:
+          CARGO_BUILD_JOBS: 4
+          RUST_BACKTRACE: 1
+        run: >-
+          cargo test --locked -p honeydew-audio
+          radiant::equivalent_tests::all_radiant_equivalents_construct_as_audio_effects
+          -- --exact --nocapture
+
+  android-startup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          targets: aarch64-linux-android
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108'
+          cargo install cargo-ndk --version 4.1.2 --locked
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/28.0.13004108" >> "$GITHUB_ENV"
+
+      - name: Create temporary release signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/honeydew-startup-test.p12"
+          password="$(openssl rand -hex 24)"
+          keytool -genkeypair -noprompt \
+            -storetype PKCS12 \
+            -keystore "$key" \
+            -storepass "$password" \
+            -keypass "$password" \
+            -alias honeydew-startup-test \
+            -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=Honeydew Android Startup Test,OU=CI,O=Personal Use,C=IN"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$key"
+            echo "ANDROID_KEYSTORE_PASSWORD=$password"
+            echo "ANDROID_KEY_ALIAS=honeydew-startup-test"
+            echo "ANDROID_KEY_PASSWORD=$password"
+          } >> "$GITHUB_ENV"
+
+      - name: Build ARM64 base release APK
+        env:
+          CARGO_BUILD_JOBS: 4
+        run: tools/android-dist.sh --release --base
+
+      - name: Install and cold-start Honeydew on Android 15 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: |
+            set -euo pipefail
+            mkdir -p startup-diagnostics
+            apk="target/honeydew-android-0.5.6-arm64-base.apk"
+            test -s "$apk"
+
+            adb shell getprop ro.build.version.release > startup-diagnostics/android-version.txt
+            adb shell getprop ro.product.cpu.abilist > startup-diagnostics/emulator-abis.txt
+            adb shell getprop ro.dalvik.vm.native.bridge > startup-diagnostics/native-bridge.txt
+
+            adb install -r "$apk"
+            adb logcat -c
+            set +e
+            adb shell am start -W -n dev.daijro.honeydew/.HoneydewActivity > startup-diagnostics/activity-start.txt 2>&1
+            start_status=$?
+            set -e
+
+            sleep 25
+            adb logcat -d -v threadtime > startup-diagnostics/logcat.txt
+            adb shell dumpsys activity activities > startup-diagnostics/activities.txt 2>&1 || true
+            adb shell dumpsys package dev.daijro.honeydew > startup-diagnostics/package.txt 2>&1 || true
+            adb exec-out screencap -p > startup-diagnostics/startup.png || true
+
+            pid="$(adb shell pidof dev.daijro.honeydew 2>/dev/null | tr -d '\r' || true)"
+            printf 'pid=%s\nstart_exit=%s\n' "$pid" "$start_status" > startup-diagnostics/result.txt
+
+            if [ "$start_status" -ne 0 ] || [ -z "$pid" ]; then
+              echo "Honeydew did not remain alive after launch."
+              tail -n 500 startup-diagnostics/logcat.txt || true
+              exit 1
+            fi
+
+            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' startup-diagnostics/logcat.txt; then
+              echo "Crash or native-startup error detected in logcat."
+              grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' startup-diagnostics/logcat.txt | tail -n 100
+              exit 1
+            fi
+
+            echo "Honeydew stayed alive for 25 seconds after a cold start."
+            test -s startup-diagnostics/startup.png
+
+      - name: Upload startup diagnostics and tested APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radiant-android-startup-diagnostics
+          path: |
+            startup-diagnostics/
+            target/honeydew-android-0.5.6-arm64-base.apk
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Delete temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/honeydew-startup-test.p12"

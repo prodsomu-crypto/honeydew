@@ -30,7 +30,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # Keep the large integration-heavy unit suite deterministic; some tests own process-wide audio state.
+      - run: cargo test --workspace -- --test-threads=1
       - run: cargo check --workspace --target wasm32-unknown-unknown
       - name: Content tool
         run: cargo test --manifest-path tools/content-build/Cargo.toml

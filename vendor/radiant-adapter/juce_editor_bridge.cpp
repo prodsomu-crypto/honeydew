@@ -319,6 +319,9 @@ struct RadiantEditor
         // its timer callback intentionally skips the update. Tick it explicitly
         // on the same JUCE message thread immediately before painting.
         lynx::tickFacetEqEditor(*editor);
+        // Parametric EQ 2 has a separate slot-tap analyzer with its own off-screen
+        // update hook. Keep both EQ spectrum views live in the embedded renderer.
+        lynx::tickNativeEffectEditor(*editor);
 
         juce::Graphics graphics(frame);
         graphics.fillAll(juce::Colours::transparentBlack);

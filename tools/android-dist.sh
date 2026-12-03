@@ -1,4 +1,5 @@
 #!/bin/sh
+# The Android Activity's opt-in smoke hook validates all Radiant host processors and JUCE editors.
 # Build one ARM64 APK with the bundled sounds. Release signing uses environment variables, never checked-in keys.
 # --base leaves the sounds out (-base.apk): the app downloads them from the sound library's release (#66).
 set -eu

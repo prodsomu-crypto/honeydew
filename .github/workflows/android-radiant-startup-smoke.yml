@@ -6,6 +6,7 @@ on:
       - debug/radiant-android-startup-smoke
     paths:
       - '.github/workflows/android-radiant-startup-smoke.yml'
+      - '.github/scripts/radiant-android-startup-smoke.sh'
       - 'android/**'
       - 'crates/audio/**'
       - 'src/android.rs'
@@ -116,68 +117,7 @@ jobs:
           emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
           emulator-boot-timeout: 900
-          script: |
-            # The action executes this script with /bin/sh, not Bash.
-            set -eu
-            diag="$GITHUB_WORKSPACE/startup-diagnostics"
-            mkdir -p "$diag"
-            apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-arm64-base.apk"
-            test -s "$apk"
-
-            # Recover ADB once and require a stable connected emulator before install.
-            adb start-server
-            connected=0
-            attempt=1
-            while [ "$attempt" -le 10 ]; do
-              if adb get-state >/dev/null 2>&1; then
-                connected=1
-                break
-              fi
-              adb reconnect offline >/dev/null 2>&1 || true
-              adb start-server >/dev/null 2>&1 || true
-              sleep 2
-              attempt=$((attempt + 1))
-            done
-            adb devices -l > "$diag/adb-devices.txt" 2>&1 || true
-            if [ "$connected" -ne 1 ]; then
-              echo "ADB could not reconnect to the emulator after 10 attempts."
-              cat "$diag/adb-devices.txt"
-              exit 1
-            fi
-
-            adb shell getprop ro.build.version.release > "$diag/android-version.txt"
-            adb shell getprop ro.product.cpu.abilist > "$diag/emulator-abis.txt"
-            adb shell getprop ro.dalvik.vm.native.bridge > "$diag/native-bridge.txt"
-            adb shell getprop sys.boot_completed > "$diag/boot-completed.txt"
-
-            adb install -r "$apk" 2>&1 | tee "$diag/install.txt"
-            adb logcat -c
-            start_status=0
-            adb shell am start -W -n dev.daijro.honeydew/.HoneydewActivity > "$diag/activity-start.txt" 2>&1 || start_status=$?
-
-            sleep 25
-            adb logcat -d -v threadtime > "$diag/logcat.txt" || true
-            adb shell dumpsys activity activities > "$diag/activities.txt" 2>&1 || true
-            adb shell dumpsys package dev.daijro.honeydew > "$diag/package.txt" 2>&1 || true
-            adb exec-out screencap -p > "$diag/startup.png" || true
-
-            pid="$(adb shell pidof dev.daijro.honeydew 2>/dev/null | tr -d '\r' || true)"
-            printf 'pid=%s\nstart_exit=%s\n' "$pid" "$start_status" > "$diag/result.txt"
-
-            if [ "$start_status" -ne 0 ] || [ -z "$pid" ]; then
-              echo "Honeydew did not remain alive after launch."
-              tail -n 500 "$diag/logcat.txt" || true
-              exit 1
-            fi
-
-            if grep -Eiq 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' "$diag/logcat.txt"; then
-              echo "Crash or native-startup error detected in logcat."
-              grep -Ein 'FATAL EXCEPTION|Fatal signal|SIGSEGV|UnsatisfiedLinkError|JNI DETECTED ERROR|Honeydew could not start' "$diag/logcat.txt" | tail -n 100
-              exit 1
-            fi
-
-            echo "Honeydew stayed alive for 25 seconds after a cold start."
-            test -s "$diag/startup.png"
+          script: sh '${{ github.workspace }}/.github/scripts/radiant-android-startup-smoke.sh' '${{ github.workspace }}'
 
       - name: Capture emulator and ADB diagnostics
         if: always()
@@ -194,8 +134,8 @@ jobs:
         with:
           name: radiant-android-startup-diagnostics
           path: |
-            \${{ github.workspace }}/startup-diagnostics/
-            \${{ github.workspace }}/target/honeydew-android-0.5.6-arm64-base.apk
-            \${{ github.workspace }}/apk-sha256.txt
+            startup-diagnostics/
+            target/honeydew-android-0.5.6-arm64-base.apk
+            apk-sha256.txt
           if-no-files-found: warn
           retention-days: 14

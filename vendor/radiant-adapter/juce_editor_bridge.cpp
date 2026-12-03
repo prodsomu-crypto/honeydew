@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -177,6 +178,7 @@ void releaseTrack(std::uint64_t key)
 }
 
 struct RadiantEditor;
+std::atomic<RadiantEditor*> activePointerEditor { nullptr };
 
 std::mutex editorRegistryMutex;
 std::vector<RadiantEditor*> editorRegistry;
@@ -188,8 +190,10 @@ struct RadiantEditor
     std::unique_ptr<juce::Component> editor;
     juce::Image frame;
     juce::Component* pressed = nullptr;
+    bool pressedIsPopup = false;
     juce::Point<float> lastPosition;
     juce::Point<float> downPosition;
+    juce::Point<int> downScreenPosition;
     juce::Time downTime;
     bool dragged = false;
     int track = -1;
@@ -238,11 +242,15 @@ struct RadiantEditor
         }
         editor->setVisible(true);
         editor->setOpaque(true);
+        activateAnalyzerTap();
         frame = juce::Image(juce::Image::ARGB, w, h, true);
     }
 
     ~RadiantEditor()
     {
+        auto* expected = this;
+        if (activePointerEditor.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel))
+            juce::PopupMenu::dismissAllActiveMenus();
         editor.reset();
         if (track > 0)
         {
@@ -322,52 +330,127 @@ struct RadiantEditor
         return true;
     }
 
+    void activateAnalyzerTap() noexcept
+    {
+        if (track <= 0)
+            return;
+        if (auto* times = engine.getProcessTimes())
+            times->analyzer.key.store(track * lynx::maxEffectSlots, std::memory_order_release);
+    }
+
+    static juce::Component* popupAt(juce::Point<int> screenPosition)
+    {
+        auto* component = juce::Desktop::getInstance().findComponentAt(screenPosition);
+        while (component != nullptr && component->getName() != "menu")
+            component = component->getParentComponent();
+        return component;
+    }
+
     void pointer(float x, float y, int action, int button, int clicks)
     {
         if (editor == nullptr)
             return;
-        juce::Point<float> position(x, y);
+
+        // An outside-card press is sent to each visible card. Only the most recently
+        // touched editor owns the active JUCE popup and may consume that global event.
+        if (action == 4 && activePointerEditor.load(std::memory_order_acquire) != this)
+            return;
+
+        const juce::Point<float> position(x, y);
         lastPosition = position;
-        auto* target = pressed != nullptr ? pressed : editor->getComponentAt(position.roundToInt());
+        const auto screenPosition = editor->localPointToGlobal(position.roundToInt());
+        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        source.setScreenPosition(screenPosition.toFloat());
+        source.triggerFakeMove();
+
+        auto* popup = popupAt(screenPosition);
+        if (action == 4)
+        {
+            if (popup == nullptr)
+            {
+                juce::PopupMenu::dismissAllActiveMenus();
+                return;
+            }
+            // The popup is outside the image surface, but still belongs to this editor.
+            action = 1;
+        }
+
+        // Releases/drags sent to non-active cards must never become clicks on their editor roots.
+        if ((action == 2 || action == 3) && pressed == nullptr)
+            return;
+
+        if (action == 0 || action == 1)
+        {
+            activePointerEditor.store(this, std::memory_order_release);
+            activateAnalyzerTap();
+        }
+
+        juce::Component* target = nullptr;
+        bool targetIsPopup = false;
+        if (action == 2 || action == 3)
+        {
+            target = pressed;
+            targetIsPopup = pressedIsPopup;
+        }
+        else if (popup != nullptr)
+        {
+            target = popup;
+            targetIsPopup = true;
+        }
+        else
+        {
+            target = editor->getComponentAt(position.roundToInt());
+        }
+
         if (target == nullptr)
             target = editor.get();
-        const auto local = target->getLocalPoint(editor.get(), position.roundToInt()).toFloat();
+
+        // JUCE popups are desktop components with global mouse listeners. Route to
+        // the popup root so its own item hit-testing and dismissal logic can run.
+        if (action == 1 && !targetIsPopup)
+            juce::PopupMenu::dismissAllActiveMenus();
+
+        const auto local = targetIsPopup
+            ? target->getLocalPoint(nullptr, screenPosition).toFloat()
+            : target->getLocalPoint(editor.get(), position.roundToInt()).toFloat();
+        const auto downLocal = targetIsPopup
+            ? target->getLocalPoint(nullptr, downScreenPosition).toFloat()
+            : target->getLocalPoint(editor.get(), downPosition.roundToInt()).toFloat();
+
         const auto now = juce::Time::getCurrentTime();
         if (action == 1)
         {
             downPosition = position;
+            downScreenPosition = screenPosition;
             downTime = now;
             dragged = false;
         }
-        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+
         const auto modifier = action == 0 ? juce::ModifierKeys()
             : (button != 0 ? juce::ModifierKeys::rightButtonModifier : juce::ModifierKeys::leftButtonModifier);
         const juce::MouseEvent event(
             source, local, modifier, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-            target, target, now,
-            target->getLocalPoint(editor.get(), downPosition.roundToInt()).toFloat(),
-            downTime, juce::jmax(1, clicks), dragged);
+            target, target, now, downLocal, downTime, juce::jmax(1, clicks), dragged);
 
         if (action == 1)
         {
             pressed = target;
+            pressedIsPopup = targetIsPopup;
             target->mouseDown(event);
             if (clicks > 1)
                 target->mouseDoubleClick(event);
         }
         else if (action == 2)
         {
-            (pressed != nullptr ? pressed : target)->mouseUp(event);
+            target->mouseUp(event);
             pressed = nullptr;
+            pressedIsPopup = false;
             dragged = false;
         }
         else if (action == 3)
         {
             dragged = true;
-            if (pressed != nullptr)
-                pressed->mouseDrag(event);
-            else
-                target->mouseMove(event);
+            target->mouseDrag(event);
         }
         else
         {
@@ -377,14 +460,26 @@ struct RadiantEditor
 
     void wheel(float x, float y, float dx, float dy)
     {
-        if (editor == nullptr)
+        if (editor == nullptr || activePointerEditor.load(std::memory_order_acquire) != this)
             return;
-        auto* target = editor->getComponentAt(juce::Point<int>((int)x, (int)y));
+
+        const auto position = juce::Point<int>((int)x, (int)y);
+        const auto screenPosition = editor->localPointToGlobal(position);
+        const auto source = juce::Desktop::getInstance().getMainMouseSource();
+        source.setScreenPosition(screenPosition.toFloat());
+        source.triggerFakeMove();
+
+        auto* target = popupAt(screenPosition);
+        const bool targetIsPopup = target != nullptr;
+        if (target == nullptr)
+            target = editor->getComponentAt(position);
         if (target == nullptr)
             target = editor.get();
-        const auto local = target->getLocalPoint(editor.get(), juce::Point<int>((int)x, (int)y)).toFloat();
+
+        const auto local = targetIsPopup
+            ? target->getLocalPoint(nullptr, screenPosition).toFloat()
+            : target->getLocalPoint(editor.get(), position).toFloat();
         const auto now = juce::Time::getCurrentTime();
-        const auto source = juce::Desktop::getInstance().getMainMouseSource();
         const juce::MouseEvent event(source, local, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                                      target, target, now, local, now, 1, false);
         juce::MouseWheelDetails details {};

@@ -59,12 +59,10 @@ jobs:
           -- --exact --nocapture
 
   android-startup:
-    runs-on: ubuntu-24.04-arm
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       - name: Download the already-built Radiant ARM64 release APK
         uses: actions/download-artifact@v4
@@ -80,7 +78,7 @@ jobs:
           set -euo pipefail
           apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-arm64-base.apk"
           test -s "$apk"
-          echo "Using latest successful prebuilt ARM64 APK from commit 601663e1c216e74a85ca42f2289695b1772b1c68"
+          echo "Using prebuilt ARM64 APK from release commit 09afb0de35ce68db9a89c064e722dfad55350d1e"
           sha256sum "$apk" | tee "$GITHUB_WORKSPACE/apk-sha256.txt"
 
       - name: Install Android emulator tools
@@ -88,21 +86,10 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Enable KVM acceleration when available
+      - name: Verify Apple Silicon host for native ARM64 emulator
         run: |
-          if [ -e /dev/kvm ]; then
-            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
-            sudo udevadm control --reload-rules
-            sudo udevadm trigger --name-match=kvm
-            sudo chmod 666 /dev/kvm || true
-            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-              echo "KVM is available; the emulator can use hardware acceleration."
-            else
-              echo "KVM exists but is not accessible; allowing emulator TCG fallback."
-            fi
-          else
-            echo "KVM is unavailable; allowing emulator TCG fallback."
-          fi
+          test "$(uname -m)" = "arm64"
+          sw_vers
 
       - name: Install and cold-start the ARM64 APK on a native ARM64 API 30 emulator
         uses: reactivecircus/android-emulator-runner@v2

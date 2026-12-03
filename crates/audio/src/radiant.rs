@@ -249,12 +249,22 @@ mod native {
             instance: *mut c_void,
             x: f32,
             y: f32,
+            screen_x: f32,
+            screen_y: f32,
             action: i32,
             button: i32,
             clicks: i32,
         );
         #[cfg(target_os = "android")]
-        fn honeydew_radiant_ui_wheel(instance: *mut c_void, x: f32, y: f32, dx: f32, dy: f32);
+        fn honeydew_radiant_ui_wheel(
+            instance: *mut c_void,
+            x: f32,
+            y: f32,
+            screen_x: f32,
+            screen_y: f32,
+            dx: f32,
+            dy: f32,
+        );
         #[cfg(target_os = "android")]
         fn honeydew_radiant_ui_set_parameters(
             instance: *mut c_void,
@@ -356,14 +366,35 @@ mod native {
             (result != 0).then_some(rgba)
         }
 
-        pub fn pointer(&mut self, x: f32, y: f32, action: i32, button: i32, clicks: i32) {
+        pub fn pointer(
+            &mut self,
+            x: f32,
+            y: f32,
+            screen_x: f32,
+            screen_y: f32,
+            action: i32,
+            button: i32,
+            clicks: i32,
+        ) {
             unsafe {
-                honeydew_radiant_ui_pointer(self.instance.as_ptr(), x, y, action, button, clicks)
+                honeydew_radiant_ui_pointer(
+                    self.instance.as_ptr(), x, y, screen_x, screen_y, action, button, clicks,
+                )
             };
         }
 
-        pub fn wheel(&mut self, x: f32, y: f32, dx: f32, dy: f32) {
-            unsafe { honeydew_radiant_ui_wheel(self.instance.as_ptr(), x, y, dx, dy) };
+        pub fn wheel(
+            &mut self,
+            x: f32,
+            y: f32,
+            screen_x: f32,
+            screen_y: f32,
+            dx: f32,
+            dy: f32,
+        ) {
+            unsafe {
+                honeydew_radiant_ui_wheel(self.instance.as_ptr(), x, y, screen_x, screen_y, dx, dy)
+            };
         }
 
         pub fn set_parameters(&mut self, values: &[f32]) {

@@ -365,7 +365,8 @@ struct RadiantEditor
         return component;
     }
 
-    void pointer(float x, float y, int action, int button, int clicks)
+    void pointer(float x, float y, float screenX, float screenY,
+                 int action, int button, int clicks)
     {
         if (editor == nullptr)
             return;
@@ -377,7 +378,10 @@ struct RadiantEditor
 
         const juce::Point<float> position(x, y);
         lastPosition = position;
-        const auto screenPosition = editor->localPointToGlobal(position.roundToInt());
+        // The JUCE editor is rendered off-screen into an egui texture. Its local
+        // coordinates are therefore not desktop coordinates. Use the actual Android
+        // window position (provided by egui in device pixels) for popup hit-testing.
+        const juce::Point<int> screenPosition(juce::roundToInt(screenX), juce::roundToInt(screenY));
         auto source = juce::Desktop::getInstance().getMainMouseSource();
         source.setScreenPosition(screenPosition.toFloat());
 
@@ -528,13 +532,13 @@ struct RadiantEditor
         }
     }
 
-    void wheel(float x, float y, float dx, float dy)
+    void wheel(float x, float y, float screenX, float screenY, float dx, float dy)
     {
         if (editor == nullptr || activePointerEditor.load(std::memory_order_acquire) != this)
             return;
 
         const auto position = juce::Point<int>((int)x, (int)y);
-        const auto screenPosition = editor->localPointToGlobal(position);
+        const juce::Point<int> screenPosition(juce::roundToInt(screenX), juce::roundToInt(screenY));
         auto source = juce::Desktop::getInstance().getMainMouseSource();
         source.setScreenPosition(screenPosition.toFloat());
         source.triggerFakeMove();
@@ -730,7 +734,8 @@ int honeydew_radiant_ui_render(void* opaque, std::uint8_t* rgba, int capacity) n
     }
 }
 
-void honeydew_radiant_ui_pointer(void* opaque, float x, float y, int action, int button, int clicks) noexcept
+void honeydew_radiant_ui_pointer(void* opaque, float x, float y, float screenX, float screenY,
+                                  int action, int button, int clicks) noexcept
 {
     auto* instance = static_cast<RadiantEditor*>(opaque);
     if (instance == nullptr) return;
@@ -739,13 +744,14 @@ void honeydew_radiant_ui_pointer(void* opaque, float x, float y, int action, int
         onJuceMessageThread([&]
         {
             const std::lock_guard lock(instance->mutex);
-            instance->pointer(x, y, action, button, clicks);
+            instance->pointer(x, y, screenX, screenY, action, button, clicks);
         });
     }
     catch (...) {}
 }
 
-void honeydew_radiant_ui_wheel(void* opaque, float x, float y, float dx, float dy) noexcept
+void honeydew_radiant_ui_wheel(void* opaque, float x, float y, float screenX, float screenY,
+                               float dx, float dy) noexcept
 {
     auto* instance = static_cast<RadiantEditor*>(opaque);
     if (instance == nullptr) return;
@@ -754,7 +760,7 @@ void honeydew_radiant_ui_wheel(void* opaque, float x, float y, float dx, float d
         onJuceMessageThread([&]
         {
             const std::lock_guard lock(instance->mutex);
-            instance->wheel(x, y, dx, dy);
+            instance->wheel(x, y, screenX, screenY, dx, dy);
         });
     }
     catch (...) {}

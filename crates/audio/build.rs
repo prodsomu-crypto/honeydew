@@ -170,6 +170,10 @@ fn main() {
             "radiant_app",
             "juce_audio_utils",
             "juce_audio_devices",
+            // JUCE's Android audio-device module references Oboe, which its
+            // CMake target links transitively. This build script performs the
+            // final Rust cdylib link manually, so include Oboe explicitly.
+            "oboe",
             "juce_audio_processors",
             "juce_audio_formats",
             "juce_audio_basics",
@@ -215,6 +219,8 @@ fn main() {
         println!("cargo:rustc-cfg=has_radiant_ui");
         println!("cargo:rustc-link-lib=dylib=c++_shared");
         println!("cargo:rustc-link-lib=dylib=log");
+        // Oboe's Android CMake target declares OpenSLES as a private dependency.
+        println!("cargo:rustc-link-lib=dylib=OpenSLES");
         println!("cargo:rustc-link-lib=dylib=android");
         println!("cargo:rustc-link-lib=dylib=EGL");
         println!("cargo:rustc-link-lib=dylib=GLESv3");

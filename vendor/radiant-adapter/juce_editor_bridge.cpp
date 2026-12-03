@@ -411,7 +411,8 @@ struct RadiantEditor
                 ? juce::ModifierKeys::rightButtonModifier
                 : juce::ModifierKeys::leftButtonModifier;
             juce::ModifierKeys::currentModifiers =
-                juce::ModifierKeys::currentModifiers.withoutMouseButtons() | buttonModifier;
+                juce::ModifierKeys::currentModifiers.withoutMouseButtons().withFlags(
+                    static_cast<int>(buttonModifier));
         }
         else if (action == 0)
         {

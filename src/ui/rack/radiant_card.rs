@@ -116,12 +116,13 @@ pub(crate) fn show(
     let pointer = position.or(card.last_pointer);
     let mut interacted = false;
     if let Some(point) = pointer {
-        if inside || card.pressed || pressed || released {
-            let x =
-                (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
-            let y =
-                (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
-            if (pressed || secondary_pressed) && inside {
+        let x =
+            (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
+        let y =
+            (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
+
+        if (pressed || secondary_pressed) {
+            if inside {
                 let clicks = card.last_click.map_or(1, |(time, last)| {
                     if now - time <= DOUBLE_TAP_S && last.distance(point) <= DOUBLE_TAP_PT {
                         2
@@ -136,55 +137,66 @@ pub(crate) fn show(
                 card.long_press_sent = false;
                 card.right_pressed = secondary_pressed;
                 editor.pointer(x, y, 1, i32::from(secondary_pressed), clicks);
-                interacted = true;
-            } else if (released || secondary_released) && card.pressed {
-                editor.pointer(
-                    x,
-                    y,
-                    2,
-                    i32::from(card.right_pressed || secondary_released),
-                    1,
-                );
-                card.pressed = false;
-                card.press_origin = None;
+            } else {
+                // JUCE popup windows can extend beyond the painted editor surface.
+                // Forward those presses to the active popup router; it ignores them
+                // unless the pointer is over one of this editor's menu components.
+                editor.pointer(x, y, 4, i32::from(secondary_pressed), 1);
+                card.pressed = true;
+                card.press_started = now;
+                card.press_origin = Some(point);
                 card.long_press_sent = false;
-                card.right_pressed = false;
-                interacted = true;
-            } else if down && card.pressed {
-                let long_press = !card.long_press_sent
-                    && !card.right_pressed
-                    && now - card.press_started >= LONG_PRESS_S
-                    && card
-                        .press_origin
-                        .is_some_and(|origin| origin.distance(point) <= DOUBLE_TAP_PT);
-                if long_press {
-                    if let Some(origin) = card.press_origin {
-                        let ox = (origin.x - image_rect.left()) * card.size.0 as f32
-                            / image_rect.width().max(1.0);
-                        let oy = (origin.y - image_rect.top()) * card.size.1 as f32
-                            / image_rect.height().max(1.0);
-                        // A touchscreen long press is the JUCE editor's right-click gesture.
-                        editor.pointer(ox, oy, 2, 0, 1);
-                        editor.pointer(ox, oy, 1, 1, 1);
-                        card.long_press_sent = true;
-                        card.right_pressed = true;
-                    }
-                } else {
-                    editor.pointer(x, y, 3, i32::from(card.right_pressed), 1);
-                }
-                interacted = true;
-            } else if inside {
-                editor.pointer(x, y, 0, 0, 1);
+                card.right_pressed = secondary_pressed;
             }
-            card.last_pointer = Some(point);
-        }
-        if inside && scroll != Vec2::ZERO {
-            let x =
-                (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
-            let y =
-                (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
-            editor.wheel(x, y, scroll.x / 120.0, scroll.y / 120.0);
             interacted = true;
+        } else if (released || secondary_released) && card.pressed {
+            editor.pointer(
+                x,
+                y,
+                2,
+                i32::from(card.right_pressed || secondary_released),
+                1,
+            );
+            card.pressed = false;
+            card.press_origin = None;
+            card.long_press_sent = false;
+            card.right_pressed = false;
+            interacted = true;
+        } else if down && card.pressed {
+            let long_press = !card.long_press_sent
+                && !card.right_pressed
+                && now - card.press_started >= LONG_PRESS_S
+                && card
+                    .press_origin
+                    .is_some_and(|origin| origin.distance(point) <= DOUBLE_TAP_PT);
+            if long_press {
+                if let Some(origin) = card.press_origin {
+                    let ox = (origin.x - image_rect.left()) * card.size.0 as f32
+                        / image_rect.width().max(1.0);
+                    let oy = (origin.y - image_rect.top()) * card.size.1 as f32
+                        / image_rect.height().max(1.0);
+                    // A touchscreen long press is the JUCE editor's right-click gesture.
+                    editor.pointer(ox, oy, 2, 0, 1);
+                    editor.pointer(ox, oy, 1, 1, 1);
+                    card.long_press_sent = true;
+                    card.right_pressed = true;
+                }
+            } else {
+                editor.pointer(x, y, 3, i32::from(card.right_pressed), 1);
+            }
+            interacted = true;
+        } else if inside {
+            editor.pointer(x, y, 0, 0, 1);
+        }
+        card.last_pointer = Some(point);
+
+        // Send wheel input even when it lands in a JUCE popup outside the image.
+        // The native bridge routes it only to the currently active popup/editor.
+        if scroll != Vec2::ZERO {
+            editor.wheel(x, y, scroll.x / 120.0, scroll.y / 120.0);
+            if inside {
+                interacted = true;
+            }
         }
     }
 

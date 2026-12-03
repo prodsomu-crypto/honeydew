@@ -26,6 +26,7 @@ case $abi in
     x86_64) rust_target=x86_64-linux-android; output_abi=x86_64 ;;
     *) echo "unsupported Android ABI: $abi" >&2; exit 2 ;;
 esac
+export HONEYDEW_ANDROID_ABI=$abi
 if [ "$variant" = release ]; then
     : "${ANDROID_KEYSTORE_FILE:?set the path to your release keystore}"
     : "${ANDROID_KEYSTORE_PASSWORD:?set your keystore password}"

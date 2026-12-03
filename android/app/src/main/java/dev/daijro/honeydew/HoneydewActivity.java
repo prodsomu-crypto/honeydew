@@ -61,6 +61,8 @@ public final class HoneydewActivity extends NativeActivity {
     private static native void onLeaving();
     private static native void onBack();
     private static native void onLibraryFolderPicked(String path, String error);
+    private static native void initialiseRadiantUi();
+    private static native void startRadiantUiSmoke();
 
     private static final int OPEN_DOCUMENT = 1;
     private static final int OPEN_FOLDER = 2;
@@ -91,7 +93,13 @@ public final class HoneydewActivity extends NativeActivity {
         onDisplayDpi(getResources().getDisplayMetrics().xdpi);
         // JUCE needs its Android JNI classes and application context before any JUCE GUI API is used.
         com.rmsl.juce.Java.initialiseJUCE(getApplicationContext());
+        // Radiant's original JUCE editor components and MessageManager must be
+        // initialised on Android's UI thread, not lazily from eframe's app thread.
+        initialiseRadiantUi();
         super.onCreate(state);
+        if (getIntent().getBooleanExtra("radiant_ui_smoke", false)) {
+            startRadiantUiSmoke();
+        }
         hideSystemBars();
         getSystemService(AudioManager.class).registerAudioDeviceCallback(outputs, null);
         // Back goes to the app (Android 13 and up; older ones send it as a key): it closes the topmost message, popup

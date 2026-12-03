@@ -179,6 +179,7 @@ void releaseTrack(std::uint64_t key)
 
 struct RadiantEditor;
 std::atomic<RadiantEditor*> activePointerEditor { nullptr };
+std::atomic<std::uint16_t> activeAnalyzerId { 0 };
 
 std::mutex editorRegistryMutex;
 std::vector<RadiantEditor*> editorRegistry;
@@ -250,7 +251,10 @@ struct RadiantEditor
     {
         auto* expected = this;
         if (activePointerEditor.compare_exchange_strong(expected, nullptr, std::memory_order_acq_rel))
+        {
+            activeAnalyzerId.store(0, std::memory_order_release);
             juce::PopupMenu::dismissAllActiveMenus();
+        }
         editor.reset();
         if (track > 0)
         {
@@ -343,26 +347,22 @@ struct RadiantEditor
     {
         if (track <= 0)
             return;
+        activeAnalyzerId.store(id, std::memory_order_release);
         if (auto* times = engine.getProcessTimes())
             times->analyzer.key.store(track * lynx::maxEffectSlots, std::memory_order_release);
     }
 
     static juce::Component* popupAt(juce::Point<int> screenPosition)
     {
-        // Desktop hit testing can return a child of JUCE's MenuWindow. Keep the
-        // menu root only for identifying the popup, then resolve the actual
-        // mouse-intercepting child at the finger position. Calling mouseDown on
-        // the root bypasses MenuItemComponent and makes taps dismiss the menu.
+        // JUCE's MenuWindow owns popup hit-testing and its global mouse-state
+        // listener. Sending events straight to an ItemComponent skips that
+        // handler, so its timer sees an outside click and dismisses the menu.
+        // Keep the MenuWindow as the target; it resolves the item from the
+        // screen position in handleMouseEvent().
         auto* component = juce::Desktop::getInstance().findComponentAt(screenPosition);
-        auto* menu = component;
-        while (menu != nullptr && menu->getName() != "menu")
-            menu = menu->getParentComponent();
-        if (menu == nullptr)
-            return nullptr;
-
-        const auto local = menu->getLocalPoint(nullptr, screenPosition);
-        auto* target = menu->getComponentAt(local);
-        return target != nullptr ? target : menu;
+        while (component != nullptr && component->getName() != "menu")
+            component = component->getParentComponent();
+        return component;
     }
 
     void pointer(float x, float y, int action, int button, int clicks)
@@ -380,7 +380,6 @@ struct RadiantEditor
         const auto screenPosition = editor->localPointToGlobal(position.roundToInt());
         auto source = juce::Desktop::getInstance().getMainMouseSource();
         source.setScreenPosition(screenPosition.toFloat());
-        source.triggerFakeMove();
 
         auto* popup = popupAt(screenPosition);
         if (action == 4)
@@ -389,20 +388,45 @@ struct RadiantEditor
             {
                 // Dismissing a popup destroys its JUCE MenuWindow components. Clear
                 // the retained press as well; a later release must not target that window.
+                juce::ModifierKeys::currentModifiers =
+                    juce::ModifierKeys::currentModifiers.withoutMouseButtons();
                 juce::PopupMenu::dismissAllActiveMenus();
                 pressed = nullptr;
                 pressedIsPopup = false;
                 dragged = false;
+                source.triggerFakeMove();
                 return;
             }
             // The popup is outside the image surface, but still belongs to this editor.
             action = 1;
         }
 
+        // JUCE's popup timer determines whether a mouse button is still held by
+        // consulting ModifierKeys::currentModifiers (Android's synthetic component
+        // events do not update it). Mirror the touch press/release until mouseUp
+        // has been delivered so the menu can trigger the highlighted item.
+        if (action == 1 || action == 3)
+        {
+            const auto buttonModifier = button != 0
+                ? juce::ModifierKeys::rightButtonModifier
+                : juce::ModifierKeys::leftButtonModifier;
+            juce::ModifierKeys::currentModifiers =
+                juce::ModifierKeys::currentModifiers.withoutMouseButtons() | buttonModifier;
+        }
+        else if (action == 0)
+        {
+            juce::ModifierKeys::currentModifiers =
+                juce::ModifierKeys::currentModifiers.withoutMouseButtons();
+        }
+        source.triggerFakeMove();
+
         // JUCE may destroy and recreate active submenu windows while routing hover.
         // SafePointer becomes null automatically instead of leaving a dangling target.
         if ((action == 2 || action == 3) && pressed == nullptr)
         {
+            if (action == 2)
+                juce::ModifierKeys::currentModifiers =
+                    juce::ModifierKeys::currentModifiers.withoutMouseButtons();
             pressedIsPopup = false;
             dragged = false;
             return;
@@ -422,6 +446,9 @@ struct RadiantEditor
             targetIsPopup = pressedIsPopup;
             if (target == nullptr)
             {
+                if (action == 2)
+                    juce::ModifierKeys::currentModifiers =
+                        juce::ModifierKeys::currentModifiers.withoutMouseButtons();
                 pressedIsPopup = false;
                 dragged = false;
                 return;
@@ -481,6 +508,10 @@ struct RadiantEditor
         else if (action == 2)
         {
             target->mouseUp(event);
+            // PopupMenu's MouseSourceState checks this global state on its next
+            // timer tick to detect the release and invoke the highlighted item.
+            juce::ModifierKeys::currentModifiers =
+                juce::ModifierKeys::currentModifiers.withoutMouseButtons();
             pressed = nullptr;
             pressedIsPopup = false;
             dragged = false;

@@ -379,8 +379,9 @@ struct RadiantEditor
         const juce::Point<float> position(x, y);
         lastPosition = position;
         // The JUCE editor is rendered off-screen into an egui texture. Its local
-        // coordinates are therefore not desktop coordinates. Use the actual Android
-        // window position (provided by egui in device pixels) for popup hit-testing.
+        // coordinates are therefore not desktop coordinates. egui pointer positions
+        // are already in logical points, matching JUCE's density-adjusted Android
+        // desktop coordinates, so use the forwarded position for popup hit-testing.
         const juce::Point<int> screenPosition(juce::roundToInt(screenX), juce::roundToInt(screenY));
         auto source = juce::Desktop::getInstance().getMainMouseSource();
         source.setScreenPosition(screenPosition.toFloat());

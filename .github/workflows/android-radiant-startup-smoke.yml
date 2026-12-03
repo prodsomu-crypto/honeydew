@@ -66,15 +66,17 @@ jobs:
           submodules: recursive
 
       - name: Download the already-built Radiant ARM64 release APK
-        env:
-          GH_TOKEN: \${{ github.token }}
+        uses: actions/download-artifact@v4
+        with:
+          name: honeydew-android-arm64-base-63030beb0788cb54556f1096287e494faa4eb797
+          path: ${{ github.workspace }}/target
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 46935656105
+
+      - name: Verify the prebuilt APK
         run: |
           set -euo pipefail
-          mkdir -p "$GITHUB_WORKSPACE/target"
-          gh run download 46935656105 \
-            --repo "$GITHUB_REPOSITORY" \
-            --name honeydew-android-arm64-base-63030beb0788cb54556f1096287e494faa4eb797 \
-            --dir "$GITHUB_WORKSPACE/target"
           apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-arm64-base.apk"
           test -s "$apk"
           echo "Using latest successful prebuilt ARM64 APK from commit 63030beb0788cb54556f1096287e494faa4eb797"

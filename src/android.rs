@@ -46,13 +46,53 @@ pub extern "system" fn Java_dev_daijro_honeydew_HoneydewActivity_initialiseRadia
     unsafe { honeydew_radiant_ui_initialise() };
 }
 
-/// Runs the opt-in all-editor Android smoke test. It is deliberately not part of
-/// normal app startup and is enabled only by the CI emulator's launch extra.
+/// Exercises Honeydew's real Radiant audio-host path on Android before testing
+/// the corresponding original JUCE editors. This catches failures in the same
+/// constructor/prepare/process lifecycle used when adding an effect to a track.
+fn radiant_audio_smoke_all() {
+    use honeydew_audio::{AudioEffect, ProcessContext};
+
+    let context = ProcessContext {
+        sample_rate: 48_000.0,
+        tempo_bpm: 120.0,
+        start_beat: 0.0,
+        playing: false,
+    };
+
+    for id in 2000..=2031 {
+        eprintln!("HoneydewRadiantAudioSmoke START id={id}");
+        let mut effect = match AudioEffect::new(id, context.sample_rate) {
+            Ok(effect) => effect,
+            Err(error) => {
+                eprintln!("HoneydewRadiantAudioSmoke FAIL create id={id}: {error:?}");
+                return;
+            }
+        };
+
+        let mut left = vec![0.05_f32; 256];
+        let mut right = vec![0.05_f32; 256];
+        if let Err(error) = effect.process(&mut left, &mut right, context) {
+            eprintln!("HoneydewRadiantAudioSmoke FAIL process id={id}: {error:?}");
+            return;
+        }
+        if !left.iter().chain(&right).all(|sample| sample.is_finite()) {
+            eprintln!("HoneydewRadiantAudioSmoke FAIL non-finite output id={id}");
+            return;
+        }
+        eprintln!("HoneydewRadiantAudioSmoke PASS id={id}");
+    }
+
+    eprintln!("HoneydewRadiantAudioSmoke COMPLETE 32/32");
+}
+
+/// Runs the opt-in Android smoke tests for both the audio host and all JUCE
+/// editors. It is deliberately not part of normal app startup.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_dev_daijro_honeydew_HoneydewActivity_startRadiantUiSmoke(
     _env: jni::JNIEnv<'_>,
     _class: jni::objects::JClass<'_>,
 ) {
+    radiant_audio_smoke_all();
     // SAFETY: the linked bridge starts a worker which dispatches all JUCE UI
     // operations to the message thread.
     unsafe { honeydew_radiant_ui_smoke_all() };

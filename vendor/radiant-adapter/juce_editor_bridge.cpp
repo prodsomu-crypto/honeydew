@@ -189,7 +189,7 @@ struct RadiantEditor
     lynx::AudioEngine& engine;
     std::unique_ptr<juce::Component> editor;
     juce::Image frame;
-    juce::Component* pressed = nullptr;
+    juce::Component::SafePointer<juce::Component> pressed;
     bool pressedIsPopup = false;
     juce::Point<float> lastPosition;
     juce::Point<float> downPosition;
@@ -368,16 +368,26 @@ struct RadiantEditor
         {
             if (popup == nullptr)
             {
+                // Dismissing a popup destroys its JUCE MenuWindow components. Clear
+                // the retained press as well; a later release must not target that window.
                 juce::PopupMenu::dismissAllActiveMenus();
+                pressed = nullptr;
+                pressedIsPopup = false;
+                dragged = false;
                 return;
             }
             // The popup is outside the image surface, but still belongs to this editor.
             action = 1;
         }
 
-        // Releases/drags sent to non-active cards must never become clicks on their editor roots.
+        // JUCE may destroy and recreate active submenu windows while routing hover.
+        // SafePointer becomes null automatically instead of leaving a dangling target.
         if ((action == 2 || action == 3) && pressed == nullptr)
+        {
+            pressedIsPopup = false;
+            dragged = false;
             return;
+        }
 
         if (action == 0 || action == 1)
         {
@@ -389,8 +399,14 @@ struct RadiantEditor
         bool targetIsPopup = false;
         if (action == 2 || action == 3)
         {
-            target = pressed;
+            target = pressed.getComponent();
             targetIsPopup = pressedIsPopup;
+            if (target == nullptr)
+            {
+                pressedIsPopup = false;
+                dragged = false;
+                return;
+            }
         }
         else if (popup != nullptr)
         {
@@ -436,9 +452,12 @@ struct RadiantEditor
         {
             pressed = target;
             pressedIsPopup = targetIsPopup;
+            // A click can synchronously close a popup or replace its submenu.
+            // Do not call a second handler through the raw pointer if that happened.
+            juce::Component::SafePointer<juce::Component> safeTarget(target);
             target->mouseDown(event);
-            if (clicks > 1)
-                target->mouseDoubleClick(event);
+            if (clicks > 1 && safeTarget != nullptr)
+                safeTarget->mouseDoubleClick(event);
         }
         else if (action == 2)
         {

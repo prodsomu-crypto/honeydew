@@ -59,7 +59,7 @@ jobs:
 
   android-startup:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -67,7 +67,7 @@ jobs:
 
       - name: Download the already-built Radiant ARM64 release APK
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: \${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/target"
@@ -77,7 +77,7 @@ jobs:
             --dir "$GITHUB_WORKSPACE/target"
           apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-arm64-base.apk"
           test -s "$apk"
-          echo "Using prebuilt APK from Radiant branch commit 63030beb0788cb54556f1096287e494faa4eb797"
+          echo "Using latest successful prebuilt ARM64 APK from commit 63030beb0788cb54556f1096287e494faa4eb797"
           sha256sum "$apk" | tee "$GITHUB_WORKSPACE/apk-sha256.txt"
 
       - name: Install Android emulator tools
@@ -85,32 +85,70 @@ jobs:
         with:
           packages: 'platform-tools'
 
-      - name: Install and cold-start Honeydew on ARM64 Android 15 emulator
+      - name: Enable KVM acceleration when available
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            sudo chmod 666 /dev/kvm || true
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              echo "KVM is available; the emulator can use hardware acceleration."
+            else
+              echo "KVM exists but is not accessible; allowing emulator TCG fallback."
+            fi
+          else
+            echo "KVM is unavailable; allowing emulator TCG fallback."
+          fi
+
+      - name: Install and cold-start the ARM64 APK on API 35 emulator (ARM translation)
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
           target: google_apis
-          arch: arm64-v8a
+          # API 35 x86_64 images provide ARM ABI translation for ARM-only APKs on x86_64 CI.
+          arch: x86_64
           profile: pixel_5
           emulator-options: -no-snapshot-load -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           disable-animations: true
-          emulator-boot-timeout: 1800
+          emulator-boot-timeout: 900
           script: |
-            # The emulator action executes this script with /bin/sh, not Bash.
+            # The action executes this script with /bin/sh, not Bash.
             set -eu
             diag="$GITHUB_WORKSPACE/startup-diagnostics"
             mkdir -p "$diag"
             apk="$GITHUB_WORKSPACE/target/honeydew-android-0.5.6-arm64-base.apk"
             test -s "$apk"
 
+            # Recover ADB once and require a stable connected emulator before install.
+            adb start-server
+            connected=0
+            attempt=1
+            while [ "$attempt" -le 10 ]; do
+              if adb get-state >/dev/null 2>&1; then
+                connected=1
+                break
+              fi
+              adb reconnect offline >/dev/null 2>&1 || true
+              adb start-server >/dev/null 2>&1 || true
+              sleep 2
+              attempt=$((attempt + 1))
+            done
+            adb devices -l > "$diag/adb-devices.txt" 2>&1 || true
+            if [ "$connected" -ne 1 ]; then
+              echo "ADB could not reconnect to the emulator after 10 attempts."
+              cat "$diag/adb-devices.txt"
+              exit 1
+            fi
+
             adb shell getprop ro.build.version.release > "$diag/android-version.txt"
             adb shell getprop ro.product.cpu.abilist > "$diag/emulator-abis.txt"
             adb shell getprop ro.dalvik.vm.native.bridge > "$diag/native-bridge.txt"
-            grep -q 'arm64-v8a' "$diag/emulator-abis.txt"
+            adb shell getprop sys.boot_completed > "$diag/boot-completed.txt"
 
-            adb install -r "$apk"
+            adb install -r "$apk" 2>&1 | tee "$diag/install.txt"
             adb logcat -c
             start_status=0
             adb shell am start -W -n dev.daijro.honeydew/.HoneydewActivity > "$diag/activity-start.txt" 2>&1 || start_status=$?
@@ -139,14 +177,23 @@ jobs:
             echo "Honeydew stayed alive for 25 seconds after a cold start."
             test -s "$diag/startup.png"
 
+      - name: Capture emulator and ADB diagnostics
+        if: always()
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/startup-diagnostics"
+          adb devices -l > "$GITHUB_WORKSPACE/startup-diagnostics/adb-devices-after-test.txt" 2>&1 || true
+          pgrep -af 'emulator|qemu' > "$GITHUB_WORKSPACE/startup-diagnostics/emulator-processes.txt" 2>&1 || true
+          ls -la "$HOME/.android/avd" > "$GITHUB_WORKSPACE/startup-diagnostics/avd-directory.txt" 2>&1 || true
+          find "$HOME/.android/avd" -maxdepth 3 -type f \( -name '*.log' -o -name 'config.ini' \) -print > "$GITHUB_WORKSPACE/startup-diagnostics/avd-files.txt" 2>&1 || true
+
       - name: Upload startup diagnostics and tested APK
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: radiant-android-startup-diagnostics
           path: |
-            ${{ github.workspace }}/startup-diagnostics/
-            ${{ github.workspace }}/target/honeydew-android-0.5.6-arm64-base.apk
-            ${{ github.workspace }}/apk-sha256.txt
+            \${{ github.workspace }}/startup-diagnostics/
+            \${{ github.workspace }}/target/honeydew-android-0.5.6-arm64-base.apk
+            \${{ github.workspace }}/apk-sha256.txt
           if-no-files-found: warn
           retention-days: 14

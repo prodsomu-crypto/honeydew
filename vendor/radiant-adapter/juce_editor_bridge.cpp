@@ -446,15 +446,16 @@ struct RadiantEditor
         const auto popupHit = popupAt(*editor, editorPosition, screenPosition);
         auto* popup = popupHit.menu;
 
-        // A menu parented to this off-screen editor uses editor-local coordinates
-        // as its JUCE screen space. egui's pointer position is relative to the
-        // whole Honeydew surface, so forwarding screenX/screenY makes JUCE's
-        // PopupMenu::MouseSourceState think the touch is outside every menu.
-        const bool sourceUsesEditorCoordinates =
+        // Child MenuWindows use editor-local component geometry, but JUCE's
+        // MouseInputSource always stores a desktop-global position. Convert the
+        // point through the editor so PopupMenu::getLocalPoint(nullptr, sourcePos)
+        // resolves back to the same menu item coordinates.
+        const bool sourceUsesEmbeddedEditor =
             (hasEmbeddedPopup(*editor) && !popupHit.isDesktop)
             || ((action == 2 || action == 3) && pressedIsPopup && !pressedPopupIsDesktop);
-        const auto sourcePosition = sourceUsesEditorCoordinates
-            ? editorPosition.toFloat()
+        const auto embeddedGlobalPosition = editor->localPointToGlobal(editorPosition);
+        const auto sourcePosition = sourceUsesEmbeddedEditor
+            ? embeddedGlobalPosition.toFloat()
             : screenPosition.toFloat();
         auto source = juce::Desktop::getInstance().getMainMouseSource();
         source.setScreenPosition(sourcePosition);
@@ -643,10 +644,10 @@ struct RadiantEditor
         auto* target = popupHit.menu;
         const bool targetIsPopup = target != nullptr;
 
-        // Embedded Android menus share the editor's local coordinate space; only
-        // independent desktop popups use absolute screen coordinates.
+        // Keep wheel coordinates consistent with pointer events for child menus.
+        const auto embeddedGlobalPosition = editor->localPointToGlobal(position);
         const auto sourcePosition = hasEmbeddedPopup(*editor) && !popupHit.isDesktop
-            ? position.toFloat()
+            ? embeddedGlobalPosition.toFloat()
             : screenPosition.toFloat();
         auto source = juce::Desktop::getInstance().getMainMouseSource();
         source.setScreenPosition(sourcePosition);

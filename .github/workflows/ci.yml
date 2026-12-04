@@ -8,29 +8,33 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# Keep checks in separate jobs: a failure in one check must not prevent
+# the remaining diagnostics from running. GitHub schedules these in parallel.
 jobs:
-  test:
+  format:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      # Keep lint rules aligned with the validated development toolchain.
       - uses: dtolnay/rust-toolchain@1.91.0
         with:
-          components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
-      - uses: Swatinem/rust-cache@v2
+          components: rustfmt
+      - run: cargo fmt --check
+
+  pitch-regressions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
         with:
-          workspaces: |
-            .
-            tools/content-build
-      # libclang: bindgen in signalsmith-stretch's build script (Lemon Sampler's time stretching, C++).
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@v2
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev gdb
-      - run: cargo fmt --check
-      # Exercise streamed pitch rendering and the audio-edit regression in fresh processes.
-      - name: Isolate WSOLA pitch renderer and audio-edit regression tests
+      - name: Run every focused pitch and audio-edit regression
         shell: bash
         run: |
           set +e
@@ -40,35 +44,73 @@ jobs:
           length_status=$?
           timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
           pitch_status=$?
+          {
+            echo "## Focused pitch regression results"
+            echo "| Test | Exit status |"
+            echo "|---|---:|"
+            echo "| Streamed WSOLA renderer | $native_status |"
+            echo "| Length-changing audio edit | $length_status |"
+            echo "| Pitched clip edit/save | $pitch_status |"
+          } >> "$GITHUB_STEP_SUMMARY"
           if [[ $native_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 ]]; then
-            if [[ $native_status -ne 0 ]]; then
-              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew_audio-*' | head -n 1)"
-              test_name='drums::tests::streamed_pitch_render_is_safe_across_multiple_fills'
-            elif [[ $length_status -ne 0 ]]; then
-              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew-*' | head -n 1)"
-              test_name='app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output'
-            else
-              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew-*' | head -n 1)"
-              test_name='app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source'
-            fi
-            if [[ -n "$test_bin" ]]; then
-              echo "Re-running the failing test under gdb: $test_bin $test_name"
-              timeout 45s gdb --batch --quiet \
-                -ex "set pagination off" \
-                -ex "handle SIGSEGV stop print nopass" \
-                -ex run \
-                -ex "thread apply all bt full" \
-                --args "$test_bin" "$test_name" --exact --test-threads=1 --nocapture
-            else
-              echo "::error::Could not locate the compiled test binary for gdb"
-            fi
+            echo "::error::One or more focused pitch/audio-edit tests failed. All three were attempted; inspect the logs above."
             exit 1
           fi
+
+  clippy:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Keep the large integration-heavy unit suite deterministic; some tests own process-wide audio state.
-      - run: cargo test --workspace -- --test-threads=1
+
+  workspace-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
+      - name: Run full workspace test suite
+        run: cargo test --workspace -- --test-threads=1
+
+  wasm-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
       - run: cargo check --workspace --target wasm32-unknown-unknown
-      - name: Content tool
+
+  content-tool:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            tools/content-build
+      - name: Run content tool tests
         run: cargo test --manifest-path tools/content-build/Cargo.toml
 
   native-multicore:
@@ -87,8 +129,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $llvm = 'C:\Program Files\LLVM\bin'
-          if (-not (Test-Path "$llvm\libclang.dll")) { choco install llvm -y --no-progress }
+          $llvm = 'C:\\Program Files\\LLVM\\bin'
+          if (-not (Test-Path "$llvm\\libclang.dll")) { choco install llvm -y --no-progress }
           "LIBCLANG_PATH=$llvm" >> $env:GITHUB_ENV
       - run: cargo test --locked --lib parallel_racks_match_sequential_through_sends_and_live_toggle
 
@@ -117,3 +159,45 @@ jobs:
           echo "AR_aarch64_linux_android=$ndk/llvm-ar" >> "$GITHUB_ENV"
       - name: Build Android native library with Radiant JUCE editors (no APK)
         run: cargo build --locked --release --lib --target aarch64-linux-android
+
+  diagnostic-summary:
+    if: always()
+    needs:
+      - format
+      - pitch-regressions
+      - clippy
+      - workspace-tests
+      - wasm-check
+      - content-tool
+      - native-multicore
+      - android-radiant-juce
+    runs-on: ubuntu-latest
+    steps:
+      - name: Summarize every check
+        env:
+          FORMAT: ${{ needs.format.result }}
+          PITCH: ${{ needs.pitch-regressions.result }}
+          CLIPPY: ${{ needs.clippy.result }}
+          WORKSPACE: ${{ needs.workspace-tests.result }}
+          WASM: ${{ needs.wasm-check.result }}
+          CONTENT: ${{ needs.content-tool.result }}
+          NATIVE: ${{ needs.native-multicore.result }}
+          ANDROID: ${{ needs.android-radiant-juce.result }}
+        run: |
+          {
+            echo "## CI diagnostic summary"
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| Formatting | $FORMAT |"
+            echo "| Focused pitch regressions | $PITCH |"
+            echo "| Clippy | $CLIPPY |"
+            echo "| Full workspace tests | $WORKSPACE |"
+            echo "| WASM check | $WASM |"
+            echo "| Content tool tests | $CONTENT |"
+            echo "| Windows/macOS native tests | $NATIVE |"
+            echo "| Android Radiant JUCE build | $ANDROID |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$FORMAT $PITCH $CLIPPY $WORKSPACE $WASM $CONTENT $NATIVE $ANDROID" =~ (failure|cancelled) ]]; then
+            echo "::error::One or more CI checks failed. See the per-job logs and summary table."
+            exit 1
+          fi

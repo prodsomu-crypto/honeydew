@@ -51,27 +51,40 @@ fn rig_on(files: ProjectFiles, slot: SamplerSlot) -> Rig {
 
 /// [`rig_on`], with an audio output or with none.
 fn rig_on_audio(files: ProjectFiles, slot: SamplerSlot, output: bool) -> Rig {
+    eprintln!("rig-on: before Rig::new");
     let mut rig = Rig::new();
+    eprintln!("rig-on: after Rig::new");
     rig.no_device = !output;
     rig.app.files = files;
     rig.app.add_channel(ChannelKind::AudioClip, 0);
+    eprintln!("rig-on: after add_channel");
     rig.app.song.tempo_bpm = 120.0;
     let lane = &mut rig.app.song.channels[1].lanes[0];
     let clip = lane.add_clip(0, 4.0);
     clip.file.sample = Some(Box::new(slot));
     points::set_points(clip, VOL, vol_points());
     lane.file.current_clip_id = 1;
+    eprintln!("rig-on: before first song_edited");
     rig.app.song_edited(SongEdit::Final, 0);
+    eprintln!("rig-on: after first song_edited");
     rig.edit(1);
+    eprintln!("rig-on: after edit");
     rig.click(OUTSIDE);
+    eprintln!("rig-on: after click");
     rig.frame(vec![]);
+    eprintln!("rig-on: after frame 1");
     rig.frame(vec![]);
+    eprintln!("rig-on: after frame 2");
     // Fitted to its sample, as a loaded clip is, and played so: the next edit's engine takes over this song's.
     let clip = &mut rig.app.song.channels[1].lanes[0].clips[0];
+    eprintln!("rig-on: before fit_audio_clip");
     crate::audio_engine::fit_audio_clip(clip, &rig.app.audio.samples, 120.0, 4);
+    eprintln!("rig-on: after fit_audio_clip");
     rig.app.song_edited(SongEdit::Final, 0);
+    eprintln!("rig-on: after second song_edited");
     rig.app.history = History::new(&rig.app.song);
     rig.take();
+    eprintln!("rig-on: after take");
     rig
 }
 

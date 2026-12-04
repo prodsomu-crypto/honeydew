@@ -31,20 +31,38 @@ jobs:
       - run: cargo fmt --check
       # Run the last audio-edit tests from the previous SIGSEGV in fresh processes first.
       # This tells us whether the crash is inside one test or caused by interaction with earlier tests.
-      - name: Isolate native pitch renderer and audio-edit regression tests
+      - name: Isolate Signalsmith configuration and audio-edit regression tests
         shell: bash
         run: |
           set +e
+          timeout 600s cargo test -p honeydew-audio --lib drums::signalsmith::tests::manual_power_of_two_configuration_constructs -- --exact --test-threads=1 --nocapture
+          pow2_status=$?
+          timeout 600s cargo test -p honeydew-audio --lib drums::signalsmith::tests::manual_default_8khz_configuration_constructs -- --exact --test-threads=1 --nocapture
+          manual_status=$?
+          timeout 600s cargo test -p honeydew-audio --lib drums::signalsmith::tests::preset_default_8khz_configuration_constructs -- --exact --test-threads=1 --nocapture
+          preset_status=$?
           timeout 600s cargo test -p honeydew-audio --lib drums::signalsmith::tests::mono_pitch_render_is_safe_when_streamed_in_chunks -- --exact --test-threads=1 --nocapture
           native_status=$?
           timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output -- --exact --test-threads=1 --nocapture
           length_status=$?
           timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
           pitch_status=$?
-          if [[ $native_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 ]]; then
-            if [[ $native_status -ne 0 ]]; then
+          if [[ $pow2_status -ne 0 || $manual_status -ne 0 || $preset_status -ne 0 || $native_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 ]]; then
+            if [[ $pow2_status -ne 0 ]]; then
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew_audio-*' | head -n 1)"
+              test_name='drums::signalsmith::tests::manual_power_of_two_configuration_constructs'
+            elif [[ $manual_status -ne 0 ]]; then
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew_audio-*' | head -n 1)"
+              test_name='drums::signalsmith::tests::manual_default_8khz_configuration_constructs'
+            elif [[ $preset_status -ne 0 ]]; then
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew_audio-*' | head -n 1)"
+              test_name='drums::signalsmith::tests::preset_default_8khz_configuration_constructs'
+            elif [[ $native_status -ne 0 ]]; then
               test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew_audio-*' | head -n 1)"
               test_name='drums::signalsmith::tests::mono_pitch_render_is_safe_when_streamed_in_chunks'
+            elif [[ $length_status -ne 0 ]]; then
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew-*' | head -n 1)"
+              test_name='app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output'
             else
               test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew-*' | head -n 1)"
               test_name='app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source'

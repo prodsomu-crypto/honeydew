@@ -192,6 +192,7 @@ struct RadiantEditor
     juce::Image frame;
     juce::Component::SafePointer<juce::Component> pressed;
     bool pressedIsPopup = false;
+    bool pressedPopupIsDesktop = false;
     juce::Point<float> lastPosition;
     juce::Point<float> downPosition;
     juce::Point<int> downScreenPosition;
@@ -352,17 +353,36 @@ struct RadiantEditor
             times->analyzer.key.store(track * lynx::maxEffectSlots, std::memory_order_release);
     }
 
-    static juce::Component* popupAt(juce::Point<int> screenPosition)
+    struct PopupHit
     {
-        // JUCE's MenuWindow owns popup hit-testing and its global mouse-state
-        // listener. Sending events straight to an ItemComponent skips that
-        // handler, so its timer sees an outside click and dismisses the menu.
-        // Keep the MenuWindow as the target; it resolves the item from the
-        // screen position in handleMouseEvent().
-        auto* component = juce::Desktop::getInstance().findComponentAt(screenPosition);
+        juce::Component* menu = nullptr;
+        bool isDesktop = false;
+    };
+
+    static juce::Component* findMenuRoot(juce::Component* component)
+    {
         while (component != nullptr && component->getName() != "menu")
             component = component->getParentComponent();
         return component;
+    }
+
+    static PopupHit popupAt(juce::Component& editor,
+                            juce::Point<int> editorPosition,
+                            juce::Point<int> screenPosition)
+    {
+        // Radiant's Android LookAndFeel parents PopupMenu::MenuWindow to the
+        // plugin editor's top-level component. In this embedded/off-screen host
+        // the menu is a child of the editor, not a Desktop peer, and
+        // Desktop::findComponentAt() cannot see it. Search the rendered component
+        // tree first, then retain the Desktop path for independent popup windows.
+        if (editor.getLocalBounds().contains(editorPosition))
+            if (auto* menu = findMenuRoot(editor.getComponentAt(editorPosition)))
+                return { menu, false };
+
+        if (auto* menu = findMenuRoot(juce::Desktop::getInstance().findComponentAt(screenPosition)))
+            return { menu, true };
+
+        return {};
     }
 
     void pointer(float x, float y, float screenX, float screenY,
@@ -382,11 +402,23 @@ struct RadiantEditor
         // coordinates are therefore not desktop coordinates. egui pointer positions
         // are already in logical points, matching JUCE's density-adjusted Android
         // desktop coordinates, so use the forwarded position for popup hit-testing.
+        const juce::Point<int> editorPosition = position.roundToInt();
         const juce::Point<int> screenPosition(juce::roundToInt(screenX), juce::roundToInt(screenY));
-        auto source = juce::Desktop::getInstance().getMainMouseSource();
-        source.setScreenPosition(screenPosition.toFloat());
+        const auto popupHit = popupAt(*editor, editorPosition, screenPosition);
+        auto* popup = popupHit.menu;
 
-        auto* popup = popupAt(screenPosition);
+        // A menu parented to this off-screen editor uses editor-local coordinates
+        // as its JUCE screen space. egui's pointer position is relative to the
+        // whole Honeydew surface, so forwarding screenX/screenY makes JUCE's
+        // PopupMenu::MouseSourceState think the touch is outside every menu.
+        const bool sourceUsesEditorCoordinates =
+            (popup != nullptr && !popupHit.isDesktop)
+            || ((action == 2 || action == 3) && pressedIsPopup && !pressedPopupIsDesktop);
+        const auto sourcePosition = sourceUsesEditorCoordinates
+            ? editorPosition.toFloat()
+            : screenPosition.toFloat();
+        auto source = juce::Desktop::getInstance().getMainMouseSource();
+        source.setScreenPosition(sourcePosition);
         if (action == 4)
         {
             if (popup == nullptr)
@@ -398,6 +430,7 @@ struct RadiantEditor
                 juce::PopupMenu::dismissAllActiveMenus();
                 pressed = nullptr;
                 pressedIsPopup = false;
+                pressedPopupIsDesktop = false;
                 dragged = false;
                 source.triggerFakeMove();
                 return;
@@ -434,6 +467,7 @@ struct RadiantEditor
                 juce::ModifierKeys::currentModifiers =
                     juce::ModifierKeys::currentModifiers.withoutMouseButtons();
             pressedIsPopup = false;
+            pressedPopupIsDesktop = false;
             dragged = false;
             return;
         }
@@ -446,16 +480,19 @@ struct RadiantEditor
 
         juce::Component* target = nullptr;
         bool targetIsPopup = false;
+        bool targetPopupIsDesktop = false;
         if (action == 2 || action == 3)
         {
             target = pressed.getComponent();
             targetIsPopup = pressedIsPopup;
+            targetPopupIsDesktop = pressedPopupIsDesktop;
             if (target == nullptr)
             {
                 if (action == 2)
                     juce::ModifierKeys::currentModifiers =
                         juce::ModifierKeys::currentModifiers.withoutMouseButtons();
                 pressedIsPopup = false;
+                pressedPopupIsDesktop = false;
                 dragged = false;
                 return;
             }
@@ -464,6 +501,7 @@ struct RadiantEditor
         {
             target = popup;
             targetIsPopup = true;
+            targetPopupIsDesktop = popupHit.isDesktop;
         }
         else
         {
@@ -487,10 +525,10 @@ struct RadiantEditor
             dragged = false;
         }
 
-        const auto local = targetIsPopup
+        const auto local = targetIsPopup && targetPopupIsDesktop
             ? target->getLocalPoint(nullptr, screenPosition).toFloat()
-            : target->getLocalPoint(editor.get(), position.roundToInt()).toFloat();
-        const auto downLocal = targetIsPopup
+            : target->getLocalPoint(editor.get(), editorPosition).toFloat();
+        const auto downLocal = targetIsPopup && targetPopupIsDesktop
             ? target->getLocalPoint(nullptr, downScreenPosition).toFloat()
             : target->getLocalPoint(editor.get(), downPosition.roundToInt()).toFloat();
 
@@ -504,6 +542,7 @@ struct RadiantEditor
         {
             pressed = target;
             pressedIsPopup = targetIsPopup;
+            pressedPopupIsDesktop = targetIsPopup && targetPopupIsDesktop;
             // A click can synchronously close a popup or replace its submenu.
             // Do not call a second handler through the raw pointer if that happened.
             juce::Component::SafePointer<juce::Component> safeTarget(target);
@@ -520,6 +559,7 @@ struct RadiantEditor
                 juce::ModifierKeys::currentModifiers.withoutMouseButtons();
             pressed = nullptr;
             pressedIsPopup = false;
+            pressedPopupIsDesktop = false;
             dragged = false;
         }
         else if (action == 3)

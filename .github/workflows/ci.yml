@@ -51,12 +51,9 @@ jobs:
             fi
             if [[ -n "$test_bin" ]]; then
               echo "Re-running the failing test under gdb for a native backtrace: $test_bin $test_name"
-              timeout 30s gdb --batch --quiet \
+              timeout 45s gdb --batch --quiet \
                 -ex "set pagination off" \
-                -ex "set target-async on" \
-                -ex "run &" \
-                -ex "shell sleep 8" \
-                -ex interrupt \
+                -ex run \
                 -ex "thread apply all bt full" \
                 --args "$test_bin" "$test_name" --exact --test-threads=1 --nocapture
             else

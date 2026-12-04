@@ -24,8 +24,3 @@ os-engine = { path = "../../vendor/lemon-studio/os-engine" }
 # Android's AAudio performance mode is no `realtime` feature but a run-time choice of the vendored cpal's
 # (`device::set_low_latency`, vendor/cpal): Sound mode Stable or Low latency (0.5.6).
 
-# Synced clips' and pads' stretch and pitch (`drums::Stretching`, #210 #213) off the web: Signalsmith Stretch (MIT), the
-# crate Lemon Studio's os-dsp builds already. Its C++ does not build for the browser, which keeps WSOLA. Notice in
-# THIRD_PARTY_NOTICES.md.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-signalsmith-stretch = "0.1.3"

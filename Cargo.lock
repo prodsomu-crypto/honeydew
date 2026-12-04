@@ -2020,7 +2020,6 @@ dependencies = [
  "ogg",
  "os-engine",
  "rusty_mp3",
- "signalsmith-stretch",
  "symphonia 0.5.5",
  "zvidlib-vorbis-encoder",
 ]

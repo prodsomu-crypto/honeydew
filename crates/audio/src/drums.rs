@@ -9,9 +9,6 @@ use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use crate::sample::{MAX_FRAMES, SampleData, SampleMeta, clamp_loop};
 use crate::sample_edit::speed_ratio;
 
-#[cfg(not(target_arch = "wasm32"))]
-mod signalsmith;
-
 /// Slot param indices (`PRMS`).
 pub const LEVEL: usize = 0;
 pub const PAN: usize = 1;
@@ -574,19 +571,15 @@ pub fn hit_pitch(value: u16) -> f32 {
     (2.0 * f32::from(value) / 65535.0 - 1.0).exp2()
 }
 
-/// WSOLA grain length of the web's load-time stretch, in source frames. A standard waveform-similarity
-/// overlap-add.
-#[cfg(any(target_arch = "wasm32", test))]
+/// WSOLA grain length for sample stretching, in source frames. A standard waveform-similarity overlap-add.
 const GRAIN: usize = 1024;
 /// How far, in frames, WSOLA may move a grain to line it up with the audio before it.
-#[cfg(any(target_arch = "wasm32", test))]
 const SEEK: isize = 256;
 
 /// A slot's sample with its `STR1` stretch and pitch rendered: the length
 /// times `ratio` (output/source; 1 when the mode is off) and the pitch shifted by 2^(round(st)/12) without a length
-/// change ([`Stretching`]). Never on the audio thread: it allocates, and costs a few FFTs per 30 ms of output (on the
-/// web about (2·256 + 1)·frames multiply-adds). Ratio and semitones are clamped to the `STRC` normalized ranges, ×¼…×4
-/// and ±24.
+/// change ([`Stretching`]). Never on the audio thread: it allocates and performs waveform-similarity grain searches.
+/// Ratio and semitones are clamped to the `STRC` normalized ranges, ×¼…×4 and ±24.
 pub fn stretch(sample: &SampleData, ratio: f64, semitones: f64) -> SampleData {
     let (ratio, pitch) = factors(ratio, semitones);
     if ratio == 1.0 && pitch == 1.0 || sample.frames() == 0 {
@@ -620,7 +613,6 @@ fn factors(ratio: f64, semitones: f64) -> (f64, f64) {
 
 /// One channel of a source at a new pitch, resampled only as far as a render has needed it: at pitch 1 the source
 /// itself (the same values as a resample, for finite frames).
-#[cfg(any(target_arch = "wasm32", test))]
 struct Pitched {
     source: Arc<[f32]>,
     pitch: f64,
@@ -628,7 +620,6 @@ struct Pitched {
     done: Vec<f32>,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl Pitched {
     fn new(source: &Arc<[f32]>, pitch: f64) -> Self {
         Self {
@@ -661,10 +652,9 @@ impl Pitched {
     }
 }
 
-/// A [`stretch`] rendered in order into a [`Stream`], so that a pad plays it as it fills. Off the web Signalsmith
-/// Stretch renders it (#210, #213: a phase vocoder); the web, which cannot build its C++, keeps WSOLA. Making it and
-/// rendering the first frames cost the same whatever the source's length (the stream's zeroing aside). Never on the
-/// audio thread.
+/// A [`stretch`] rendered in order into a [`Stream`], so that a pad plays it as it fills. WSOLA first resamples
+/// to the requested pitch, then waveform-aligns overlapping grains to fit the requested length. Making it and
+/// rendering the first frames costs the same whatever the source's length (the stream's zeroing aside).
 pub struct Stretching {
     stream: Arc<Stream>,
     /// What renders it; none when it changes nothing.
@@ -672,14 +662,10 @@ pub struct Stretching {
     meta: SampleMeta,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-type Engine = signalsmith::Signalsmith;
-#[cfg(target_arch = "wasm32")]
 type Engine = Wsola;
 
-/// The web's [`Stretching`]: the pitch by resampling, then the length by WSOLA at ratio·pitch, its grains placed on the
-/// left channel and shared by both. The source resamples as far as the frames rendered need.
-#[cfg(any(target_arch = "wasm32", test))]
+/// The [`Stretching`] engine: the pitch by resampling, then the length by WSOLA at ratio·pitch, its grains placed
+/// on the left channel and shared by both. The source resamples as far as the frames rendered need.
 struct Wsola {
     /// The source at the new pitch, left then right.
     source: (Pitched, Option<Pitched>),
@@ -759,7 +745,6 @@ impl Stretching {
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl Wsola {
     fn new(sample: &SampleData, ratio: f64, pitch: f64, frames: usize) -> Self {
         let right = sample
@@ -846,6 +831,30 @@ mod tests {
     fn resampled(render: &Wsola) -> usize {
         let right = render.source.1.as_ref().map_or(0, |r| r.done.len());
         render.source.0.done.len() + right
+    }
+
+    #[test]
+    fn streamed_pitch_render_is_safe_across_multiple_fills() {
+        let sample = SampleData {
+            sample_rate: 8_000,
+            left: (0..16_000)
+                .map(|i| (i as f32 * 0.05).sin() * 0.1)
+                .collect::<Vec<_>>()
+                .into(),
+            right: None,
+            ..Default::default()
+        };
+        let mut render = Stretching::new(&sample, 1.0, 12.0);
+
+        render.fill(STREAM_FRAMES);
+        assert_eq!(render.stream().filled(), STREAM_FRAMES);
+        render.fill(16_000);
+        assert_eq!(render.stream().filled(), 16_000);
+
+        let rendered = render.finish();
+        assert_eq!(rendered.frames(), 16_000);
+        assert!(rendered.left.iter().all(|frame| frame.is_finite()));
+        assert!(rendered.left.iter().any(|frame| frame.abs() > 1e-6));
     }
 
     #[test]

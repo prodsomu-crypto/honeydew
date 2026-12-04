@@ -612,11 +612,21 @@ struct RadiantEditor
         }
         else if (action == 2)
         {
+            // mouseUp marks the popup as eligible to trigger, but its MouseSourceState
+            // samples the button transition only on a subsequent mouse event/timer tick.
+            // Send an explicit no-button move after clearing the synthetic button state so
+            // touch release immediately reaches JUCE's highlighted-item selection logic.
+            juce::Component::SafePointer<juce::Component> safeTarget(target);
             target->mouseUp(event);
-            // PopupMenu's MouseSourceState checks this global state on its next
-            // timer tick to detect the release and invoke the highlighted item.
             juce::ModifierKeys::currentModifiers =
                 juce::ModifierKeys::currentModifiers.withoutMouseButtons();
+            if (auto* liveTarget = safeTarget.getComponent())
+            {
+                const juce::MouseEvent releaseMove(
+                    source, local, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                    liveTarget, liveTarget, now, local, now, 1, false);
+                liveTarget->mouseMove(releaseMove);
+            }
             pressed = nullptr;
             pressedIsPopup = false;
             pressedPopupIsDesktop = false;

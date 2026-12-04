@@ -116,3 +116,31 @@ fn interleave(source: &[Arc<[f32]>], frames: Range<usize>) -> Vec<f32> {
         .flat_map(|i| source.iter().map(move |c| c.get(i).copied().unwrap_or(0.0)))
         .collect()
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mono_pitch_render_is_safe_when_streamed_in_chunks() {
+        let sample = SampleData {
+            sample_rate: 8_000,
+            left: (0..16_000)
+                .map(|i| (i as f32 * 0.05).sin() * 0.1)
+                .collect::<Vec<_>>()
+                .into(),
+            right: None,
+            ..Default::default()
+        };
+        let mut render = Signalsmith::new(&sample, 1.0, 2.0, 16_000);
+
+        let first = render.render(0, 8_192);
+        assert_eq!(first.0.len(), 8_192);
+        assert!(first.1.is_none());
+
+        let second = render.render(8_192, 16_000);
+        assert_eq!(second.0.len(), 7_808);
+        assert!(second.1.is_none());
+    }
+}

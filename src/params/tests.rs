@@ -130,8 +130,7 @@ fn radiant_equivalents_are_registered_as_distinct_modules() {
                     effect.name
                 );
                 assert_eq!(
-                    parameter.default,
-                    definition.default,
+                    parameter.default, definition.default,
                     "parameter default for {}",
                     effect.name
                 );
@@ -144,8 +143,7 @@ fn radiant_equivalents_are_registered_as_distinct_modules() {
             }
         } else {
             assert_eq!(
-                radiant.params,
-                compatible.params,
+                radiant.params, compatible.params,
                 "fallback parameters for {}",
                 effect.name
             );

@@ -524,11 +524,17 @@ fn a_sync_clip_edits_and_saves_its_source_and_the_engine_gets_the_new_render() {
 fn a_pitched_clip_edits_and_saves_its_source() {
     let mut s = user_slot(SAMPLE);
     s.file.pitch_semitones = 12.0;
+    eprintln!("pitch-test: before rig_on");
     let mut rig = rig_on(mem(&[(SAMPLE, float32_wav(RATE, &[tone()]))]), s);
+    eprintln!("pitch-test: after rig_on");
     request(&mut rig, RegionOp::Normalize);
+    eprintln!("pitch-test: after request");
     pick(&mut rig, REPLACE);
+    eprintln!("pitch-test: after pick");
     rig.frame(vec![]);
+    eprintln!("pitch-test: after write frame");
     let written = decode(&file(&rig, SAMPLE).unwrap()).unwrap();
+    eprintln!("pitch-test: after decode");
     let source = tone();
     assert_eq!(written.left.len(), 16_000);
     // Only beats 1 … 2 (frames 4000 … 8000) change.
@@ -539,9 +545,13 @@ fn a_pitched_clip_edits_and_saves_its_source() {
         .fold(0f32, |m, x| m.max(x.abs()));
     assert_eq!(peak, 1.0);
     // The engine's +12 render is of the new file, once it has streamed in.
+    eprintln!("pitch-test: before landed");
     rig.landed(usize::MAX);
+    eprintln!("pitch-test: after landed");
     let render = rig.app.audio.samples.slot(slot(&rig)).unwrap();
+    eprintln!("pitch-test: after cache slot");
     let fresh = honeydew_audio::drums::stretch(&written, 1.0, 12.0);
+    eprintln!("pitch-test: after synchronous stretch");
     assert_eq!(render.left, fresh.left);
 }
 

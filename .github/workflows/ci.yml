@@ -32,25 +32,33 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       # Run the last audio-edit tests from the previous SIGSEGV in fresh processes first.
       # This tells us whether the crash is inside one test or caused by interaction with earlier tests.
-      - name: Isolate audio-edit regression tests
+      - name: Isolate native pitch renderer and audio-edit regression tests
         shell: bash
         run: |
           set +e
+          timeout 120s cargo test -p honeydew-audio --lib drums::signalsmith::tests::mono_pitch_render_is_safe_when_streamed_in_chunks -- --exact --test-threads=1 --nocapture
+          native_status=$?
           timeout 120s cargo test -p honeydew --lib app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output -- --exact --test-threads=1 --nocapture
-          first_status=$?
+          length_status=$?
           timeout 120s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
-          second_status=$?
-          if [[ $first_status -ne 0 || $second_status -ne 0 ]]; then
-            test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew-*' -perm /111 | head -n 1)"
+          pitch_status=$?
+          if [[ $native_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 ]]; then
+            if [[ $native_status -ne 0 ]]; then
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew_audio-*' -perm /111 | head -n 1)"
+              test_name='drums::signalsmith::tests::mono_pitch_render_is_safe_when_streamed_in_chunks'
+            else
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew-*' -perm /111 | head -n 1)"
+              test_name='app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source'
+            fi
             if [[ -n "$test_bin" ]]; then
-              echo "Re-running the isolated pitch test under gdb for a native backtrace: $test_bin"
+              echo "Re-running the failing test under gdb for a native backtrace: $test_bin $test_name"
               timeout 45s gdb --batch --quiet \
                 -ex "set pagination off" \
                 -ex run \
                 -ex "thread apply all bt full" \
-                --args "$test_bin" app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source --exact --test-threads=1 --nocapture
+                --args "$test_bin" "$test_name" --exact --test-threads=1 --nocapture
             else
-              echo "::error::Could not locate the compiled Honeydew test binary for gdb"
+              echo "::error::Could not locate the compiled test binary for gdb"
             fi
             exit 1
           fi

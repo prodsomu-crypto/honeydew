@@ -36,15 +36,15 @@ jobs:
         shell: bash
         run: |
           set +e
-          cargo test -p honeydew --lib app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output -- --exact --test-threads=1 --nocapture
+          timeout 120s cargo test -p honeydew --lib app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output -- --exact --test-threads=1 --nocapture
           first_status=$?
-          cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
+          timeout 120s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
           second_status=$?
           if [[ $first_status -ne 0 || $second_status -ne 0 ]]; then
             test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew-*' -perm /111 | head -n 1)"
             if [[ -n "$test_bin" ]]; then
               echo "Re-running the isolated pitch test under gdb for a native backtrace: $test_bin"
-              gdb --batch --quiet \
+              timeout 45s gdb --batch --quiet \
                 -ex "set pagination off" \
                 -ex run \
                 -ex "thread apply all bt full" \

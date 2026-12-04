@@ -78,6 +78,43 @@ const SPEC: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "RADIANT",
+        &[
+            "Epoch Verb",
+            "Atrium",
+            "Foil Plate",
+            "Nebula",
+            "Halo",
+            "Horizon",
+            "LuxeVerb",
+            "Reeverb 2",
+            "Echoform",
+            "Fruity Delay 3",
+            "Spiral Echo",
+            "Orbit",
+            "Lattice Mod",
+            "Limiter",
+            "Apex Limiter",
+            "Compressor",
+            "Glow Leveler",
+            "Crest Compressor",
+            "Prism Multiband",
+            "Sentry Gate",
+            "Ridge Strip",
+            "Kiln Channel",
+            "Facet EQ",
+            "Hush De-esser",
+            "Ember Saturator",
+            "LYNX Tune",
+            "Stereo Shaper",
+            "Parametric EQ",
+            "Aether",
+            "Auto-pan",
+            "Quell Denoiser",
+            "Gemini Doubler",
+        ],
+    ),
+    (
         "NOTE EFFECT",
         &[
             "Arpeggiator",
@@ -155,6 +192,7 @@ fn the_list_is_the_spec_table() {
             "LEVEL",
             "FILTER",
             "MISC",
+            "RADIANT",
             "NOTE EFFECT",
             "LEMON STUDIO"
         ]
@@ -178,6 +216,7 @@ fn every_current_effect_is_listed_once_and_legacy_ids_never() {
     let current: Vec<u16> = (params::modules().chain(&params::LEMON_MODULES))
         .chain([&params::DYNAMIC_EQ, &params::MODULATOR])
         .chain([&params::DE_ESSER, &params::DENOISE, &params::HALF_TIME])
+        .chain(params::RADIANT_MODULES.iter())
         .filter(|m| !m.legacy)
         .map(|m| m.id)
         .collect();
@@ -274,6 +313,8 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
             "ECHO",
             "Tape Delay",
             "Trance Delay",
+            "RADIANT",
+            "Fruity Delay 3",
             "LEMON STUDIO",
             "Lemon Delay"
         ]
@@ -282,7 +323,7 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
     assert_eq!(names(&rows("DeLaY")), names(&rows("delay")));
     assert_eq!(
         names(&rows("echo")),
-        ["NOTE EFFECT", "Note Echo"],
+        ["RADIANT", "Echoform", "NOTE EFFECT", "Note Echo"],
         "section labels are not searched"
     );
     assert_eq!(
@@ -291,6 +332,8 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
             "Paste",
             "FILTER",
             "Spacer",
+            "RADIANT",
+            "Parametric EQ",
             "LEMON STUDIO",
             "Lemon Parametric EQ"
         ],
@@ -304,6 +347,9 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
             "Equalizer",
             "Graphic EQ",
             "Tuned EQ",
+            "RADIANT",
+            "Facet EQ",
+            "Parametric EQ",
             "LEMON STUDIO",
             "Lemon Parametric EQ"
         ]
@@ -318,6 +364,10 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
             "Trance Delay",
             "MISC",
             "Tremolo",
+            "RADIANT",
+            "Atrium",
+            "Stereo Shaper",
+            "Parametric EQ",
             "NOTE EFFECT",
             "Transpose",
             "LEMON STUDIO",
@@ -962,6 +1012,39 @@ fn top_level_lists_the_actions_then_the_instruments_then_the_effects_each_by_typ
             "De-esser",
             "Denoise",
             "Half Time",
+            // Radiant effects: 2000 … 2031.
+            "Epoch Verb",
+            "Atrium",
+            "Foil Plate",
+            "Nebula",
+            "Halo",
+            "Horizon",
+            "LuxeVerb",
+            "Reeverb 2",
+            "Echoform",
+            "Fruity Delay 3",
+            "Spiral Echo",
+            "Orbit",
+            "Lattice Mod",
+            "Limiter",
+            "Apex Limiter",
+            "Compressor",
+            "Glow Leveler",
+            "Crest Compressor",
+            "Prism Multiband",
+            "Sentry Gate",
+            "Ridge Strip",
+            "Kiln Channel",
+            "Facet EQ",
+            "Hush De-esser",
+            "Ember Saturator",
+            "LYNX Tune",
+            "Stereo Shaper",
+            "Parametric EQ",
+            "Aether",
+            "Auto-pan",
+            "Quell Denoiser",
+            "Gemini Doubler",
             "Lemon Balance",
             "Lemon Chorus",
             "Lemon Delay",
@@ -989,7 +1072,7 @@ fn top_level_lists_the_actions_then_the_instruments_then_the_effects_each_by_typ
             ModuleOrdering::TopLevel,
             Takes::Instruments
         )),
-        ["Trance Delay", "Tape Delay", "Lemon Delay"]
+        ["Trance Delay", "Tape Delay", "Fruity Delay 3", "Lemon Delay"]
     );
 }
 
@@ -1000,7 +1083,7 @@ fn a_z_lists_every_entry_by_its_name_naturally_with_no_sections() {
     let az = names(&super::rows("", ModuleOrdering::AZ, Takes::Instruments));
     let entries = rows("").into_iter().filter(|r| matches!(r, Row::Item(_)));
     assert_eq!(az.len(), entries.count());
-    assert_eq!(&az[..4], ["3x Osc", "Analyzer", "Arpeggiator", "Autoduck"]);
+    assert_eq!(&az[..4], ["3x Osc", "Aether", "Analyzer", "Apex Limiter"]);
     let at = |name| az.iter().position(|n| *n == name).unwrap();
     assert_eq!(
         (at("Pitcher") + 1, at("Reverb") + 1),
@@ -1063,7 +1146,7 @@ fn sort_offers_a_z_and_category_whose_pick_reorders_the_list() {
 fn dragging_scrolls_to_the_end_of_the_list_and_no_further() {
     let mut rig = Rig::new();
     let list = rig.layout().list;
-    for _ in 0..12 {
+    for _ in 0..24 {
         rig.drag(pos2(200.0, 480.0), pos2(200.0, 80.0));
     }
     // The drags pick nothing, and the last row now sits at the bottom of the list.
@@ -1104,7 +1187,7 @@ fn a_narrower_query_clamps_the_scroll_to_the_shorter_list() {
         let mut rig = Rig::new();
         let search = rig.layout().button(0);
         rig.click(search);
-        for _ in 0..12 {
+        for _ in 0..24 {
             rig.drag(pos2(200.0, 480.0), pos2(200.0, 120.0));
         }
         assert!(rig.shows("Tesla"));

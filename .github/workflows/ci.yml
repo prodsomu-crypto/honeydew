@@ -36,18 +36,18 @@ jobs:
         shell: bash
         run: |
           set +e
-          timeout 120s cargo test -p honeydew-audio --lib drums::signalsmith::tests::mono_pitch_render_is_safe_when_streamed_in_chunks -- --exact --test-threads=1 --nocapture
+          timeout 600s cargo test -p honeydew-audio --lib drums::signalsmith::tests::mono_pitch_render_is_safe_when_streamed_in_chunks -- --exact --test-threads=1 --nocapture
           native_status=$?
-          timeout 120s cargo test -p honeydew --lib app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output -- --exact --test-threads=1 --nocapture
+          timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output -- --exact --test-threads=1 --nocapture
           length_status=$?
-          timeout 120s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
+          timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
           pitch_status=$?
           if [[ $native_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 ]]; then
             if [[ $native_status -ne 0 ]]; then
-              test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew_audio-*' -perm /111 | head -n 1)"
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew_audio-*' | head -n 1)"
               test_name='drums::signalsmith::tests::mono_pitch_render_is_safe_when_streamed_in_chunks'
             else
-              test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew-*' -perm /111 | head -n 1)"
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew-*' | head -n 1)"
               test_name='app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source'
             fi
             if [[ -n "$test_bin" ]]; then

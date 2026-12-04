@@ -162,6 +162,25 @@ fn interleave(source: &[Arc<[f32]>], frames: Range<usize>) -> Vec<f32> {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn manual_power_of_two_configuration_constructs() {
+        let stretch = Stretch::new(1, 1_024, 256);
+        assert!(stretch.input_latency() > 0);
+    }
+
+    #[test]
+    fn manual_default_8khz_configuration_constructs() {
+        let stretch = Stretch::new(1, 960, 240);
+        assert!(stretch.input_latency() > 0);
+    }
+
+    #[test]
+    fn preset_default_8khz_configuration_constructs() {
+        let stretch = Stretch::preset_default(1, 8_000);
+        assert!(stretch.input_latency() > 0);
+    }
+
     #[test]
     fn mono_pitch_render_is_safe_when_streamed_in_chunks() {
         let sample = SampleData {

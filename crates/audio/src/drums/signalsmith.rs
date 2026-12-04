@@ -37,8 +37,14 @@ impl Signalsmith {
             .chain(&sample.right)
             .cloned()
             .collect();
+        #[cfg(test)]
+        eprintln!("signalsmith: before construct channels={} rate={}", source.len(), sample.sample_rate);
         let mut st = Stretch::preset_default(source.len() as u32, sample.sample_rate.max(1));
+        #[cfg(test)]
+        eprintln!("signalsmith: after construct");
         st.set_transpose_factor(pitch as f32, None);
+        #[cfg(test)]
+        eprintln!("signalsmith: after transpose");
         // All of the source fitted to the frames, or only its start, still at the ratio, when they stop at
         // `MAX_FRAMES`.
         let n = sample.frames();
@@ -55,7 +61,11 @@ impl Signalsmith {
         };
         // Positioned on the start: it reads an input latency's frames whatever the source's length.
         let head = interleave(&source, 0..st.input_latency());
+        #[cfg(test)]
+        eprintln!("signalsmith: before seek head={} input={} output={} inlat={} outlat={}", head.len(), input, output, st.input_latency(), st.output_latency());
         st.seek(&head, input as f64 / output as f64);
+        #[cfg(test)]
+        eprintln!("signalsmith: after seek");
         Self {
             st,
             source,
@@ -82,7 +92,11 @@ impl Signalsmith {
                 let lead = self.st.input_latency();
                 let input = interleave(&self.source, lead + at(self.done)..lead + at(end));
                 let mut out = vec![0.0; (end - self.done) * channels];
+                #[cfg(test)]
+                eprintln!("signalsmith: process done={} end={} input={} output={} channels={}", self.done, end, input.len(), out.len(), channels);
                 self.st.process(&input, &mut out);
+                #[cfg(test)]
+                eprintln!("signalsmith: after process");
                 for (o, frame) in (self.done..).zip(out.chunks(channels)) {
                     let Some(i) = o.checked_sub(latency) else {
                         self.head.extend_from_slice(frame);
@@ -100,7 +114,11 @@ impl Signalsmith {
                 // The last latency's frames.
                 let start = self.ready.len();
                 self.ready.resize(start + latency * channels, 0.0);
+                #[cfg(test)]
+                eprintln!("signalsmith: before flush len={} latency={} channels={}", self.ready.len() - start, latency, channels);
                 self.st.flush(&mut self.ready[start..]);
+                #[cfg(test)]
+                eprintln!("signalsmith: after flush");
                 self.done = usize::MAX;
             }
         }

@@ -110,11 +110,31 @@ fn radiant_equivalents_are_registered_as_distinct_modules() {
         assert_eq!(radiant.unique_name, effect.name);
         assert_eq!(radiant.role, Role::Effect);
         if let Some(definitions) = honeydew_audio::radiant::parameter_definitions(effect.id) {
-            assert_eq!(radiant.params.len(), definitions.len() + 1, "parameter count for {}", effect.name);
-            assert_eq!(radiant.params[0], ParamSpec::ENABLE, "Enable parameter for {}", effect.name);
+            assert_eq!(
+                radiant.params.len(),
+                definitions.len() + 1,
+                "parameter count for {}",
+                effect.name
+            );
+            assert_eq!(
+                radiant.params[0],
+                ParamSpec::ENABLE,
+                "Enable parameter for {}",
+                effect.name
+            );
             for (parameter, definition) in radiant.params[1..].iter().zip(definitions.iter()) {
-                assert_eq!(parameter.name, definition.name, "parameter name for {}", effect.name);
-                assert_eq!(parameter.default, definition.default, "parameter default for {}", effect.name);
+                assert_eq!(
+                    parameter.name,
+                    definition.name.as_str(),
+                    "parameter name for {}",
+                    effect.name
+                );
+                assert_eq!(
+                    parameter.default,
+                    definition.default,
+                    "parameter default for {}",
+                    effect.name
+                );
                 assert!(
                     matches!(parameter.kind, ParamKind::Continuous { .. }),
                     "native parameter kind for {} / {}",
@@ -123,7 +143,12 @@ fn radiant_equivalents_are_registered_as_distinct_modules() {
                 );
             }
         } else {
-            assert_eq!(radiant.params, compatible.params, "fallback parameters for {}", effect.name);
+            assert_eq!(
+                radiant.params,
+                compatible.params,
+                "fallback parameters for {}",
+                effect.name
+            );
         }
         assert!(!radiant.legacy);
     }

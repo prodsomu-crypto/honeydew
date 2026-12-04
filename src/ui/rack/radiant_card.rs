@@ -147,15 +147,7 @@ pub(crate) fn show(
                 // JUCE popup windows can extend beyond the painted editor surface.
                 // Forward those presses to the active popup router; it ignores them
                 // unless the pointer is over one of this editor's menu components.
-                editor.pointer(
-                    x,
-                    y,
-                    point.x,
-                    point.y,
-                    4,
-                    i32::from(secondary_pressed),
-                    1,
-                );
+                editor.pointer(x, y, point.x, point.y, 4, i32::from(secondary_pressed), 1);
                 card.pressed = true;
                 card.press_started = now;
                 card.press_origin = Some(point);

@@ -580,18 +580,25 @@ struct RadiantEditor
 
         const auto position = juce::Point<int>((int)x, (int)y);
         const juce::Point<int> screenPosition(juce::roundToInt(screenX), juce::roundToInt(screenY));
+        const auto popupHit = popupAt(*editor, position, screenPosition);
+        auto* target = popupHit.menu;
+        const bool targetIsPopup = target != nullptr;
+
+        // Embedded Android menus share the editor's local coordinate space; only
+        // independent desktop popups use absolute screen coordinates.
+        const auto sourcePosition = targetIsPopup && !popupHit.isDesktop
+            ? position.toFloat()
+            : screenPosition.toFloat();
         auto source = juce::Desktop::getInstance().getMainMouseSource();
-        source.setScreenPosition(screenPosition.toFloat());
+        source.setScreenPosition(sourcePosition);
         source.triggerFakeMove();
 
-        auto* target = popupAt(screenPosition);
-        const bool targetIsPopup = target != nullptr;
         if (target == nullptr)
             target = editor->getComponentAt(position);
         if (target == nullptr)
             target = editor.get();
 
-        const auto local = targetIsPopup
+        const auto local = targetIsPopup && popupHit.isDesktop
             ? target->getLocalPoint(nullptr, screenPosition).toFloat()
             : target->getLocalPoint(editor.get(), position).toFloat();
         const auto now = juce::Time::getCurrentTime();

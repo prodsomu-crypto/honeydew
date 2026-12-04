@@ -34,12 +34,12 @@ use serde::{Deserialize, Serialize};
 use crate::content::install::{self, Progress, SHIPPED_RELEASE};
 
 /// The project's GitHub repository.
-pub const REPO: &str = "daijro/honeydew";
+pub const REPO: &str = "prodsomu-crypto/honeydew";
 /// Its latest release, in GitHub's API.
-const LATEST: &str = "https://api.github.com/repos/daijro/honeydew/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/prodsomu-crypto/honeydew/releases/latest";
 /// Its sound library releases' tags (`sounds-<version>`), each made when its release is published.
 const SOUNDS_TAGS: &str =
-    "https://api.github.com/repos/daijro/honeydew/git/matching-refs/tags/sounds-";
+    "https://api.github.com/repos/prodsomu-crypto/honeydew/git/matching-refs/tags/sounds-";
 /// An automatic check asks GitHub at most this often, in seconds; `Check now` at most once a [`MANUAL_EVERY`].
 const CHECK_EVERY: u64 = 6 * 3600;
 const MANUAL_EVERY: u64 = 60;
@@ -118,6 +118,9 @@ fn pick<'a>(assets: &'a [Asset], tag: &str, platform: &str, appimage: bool) -> O
     let version = tag.trim_start_matches('v');
     let names = match platform {
         "android" => vec![
+            // This fork ships 64-bit ARM only. Keep legacy names as a fallback for old releases.
+            format!("honeydew-android-{version}-arm64-base.apk"),
+            format!("honeydew-android-{version}-arm64.apk"),
             format!("honeydew-android-{version}-arm-base.apk"),
             format!("honeydew-android-{version}-arm.apk"),
         ],
@@ -712,6 +715,8 @@ mod tests {
             "honeydew-v0.4.10-linux-x86_64-musl-no-sounds.tar.gz",
             "honeydew-v0.4.10-windows-x86_64-no-sounds.zip",
             "honeydew-v0.4.10-windows-arm64.zip",
+            "honeydew-android-0.4.10-arm64.apk",
+            "honeydew-android-0.4.10-arm64-base.apk",
             "honeydew-android-0.4.10-arm.apk",
             "honeydew-android-0.4.10-arm-base.apk",
             "honeydew-v0.4.10-sounds.zip",
@@ -734,9 +739,13 @@ mod tests {
         // Not in this release: none rather than another platform's.
         assert_eq!(picked("windows-arm64", false), None);
         assert_eq!(picked("linux-aarch64", true), None);
-        // A release before the base APK: the one with the sounds.
+        // Before the base APK, choose the ARM64 build that includes sounds.
         let full = &assets[..8];
         let picked = pick(full, "v0.4.10", "android", false).map(|a| a.name.as_str());
         assert_eq!(picked, Some(names[7]));
+        // Older tags may still have the legacy ARM asset names.
+        let legacy = &assets[9..11];
+        let picked = pick(legacy, "v0.4.10", "android", false).map(|a| a.name.as_str());
+        assert_eq!(picked, Some(names[10]));
     }
 }

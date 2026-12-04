@@ -221,7 +221,7 @@ jobs:
           files: target/honeydew-web-*.zip
 
   android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
@@ -244,10 +244,10 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/honeydew-release.jks"
       - uses: dtolnay/rust-toolchain@1.91.0
         with:
-          targets: aarch64-linux-android, armv7-linux-androideabi
+          targets: aarch64-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
-          key: android-arm
+          key: android-arm64
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -280,8 +280,8 @@ jobs:
         with:
           tag_name: ${{ env.TAG }}
           files: |
-            target/honeydew-android-*-arm.apk
-            target/honeydew-android-*-arm-base.apk
+            target/honeydew-android-*-arm64.apk
+            target/honeydew-android-*-arm64-base.apk
           fail_on_unmatched_files: true
 
   # iOS (experimental): two unsigned IPAs, with and without the sounds (tools/ios-dist.sh), which AltStore, SideStore and

@@ -1,3 +1,9 @@
+Honeydew 0.5.7 is a maintenance release for the Android Radiant integration and the fork's release/update path.
+
+- Android releases are 64-bit ARM only and are verified for package ID, monotonically increasing version code and matching full/base signing certificates.
+- The in-app updater now checks this fork's own releases and recognizes its ARM64 APK asset names.
+- Android release workflows require the persistent repository signing key; a disposable temporary key is no longer accepted.
+
 Honeydew 0.5.6 brings back 0.5.3's steadier Android audio as the new Stable sound mode, makes exports faster, adds fade handles on playlist clips, key detection and better time-stretching, and many fixes from the issue tracker.
 
 - Android sound. A new Sound mode setting with Stable, the default, and Low latency. Stable uses Android's normal audio mode as 0.5.3 did, for lower CPU use and fewer crackles, and screen recorders can capture Honeydew again (#205, #209, #183, #184, #193, #200, #145).

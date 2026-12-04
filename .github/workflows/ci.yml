@@ -43,10 +43,10 @@ jobs:
           pitch_status=$?
           if [[ $native_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 ]]; then
             if [[ $native_status -ne 0 ]]; then
-              test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew_audio-*' | head -n 1)"
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew_audio-*' | head -n 1)"
               test_name='drums::signalsmith::tests::mono_pitch_render_is_safe_when_streamed_in_chunks'
             else
-              test_bin="$(find target/debug/deps -maxdepth 1 -type f -name 'honeydew-*' | head -n 1)"
+              test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew-*' | head -n 1)"
               test_name='app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source'
             fi
             if [[ -n "$test_bin" ]]; then

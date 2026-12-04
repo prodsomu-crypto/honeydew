@@ -116,6 +116,9 @@ pub(crate) fn show(
     let pointer = position.or(card.last_pointer);
     let mut interacted = false;
     if let Some(point) = pointer {
+        // Keep pointer coordinates in native editor-local pixels, including when
+        // the touch leaves the painted image to reach an overflowing JUCE submenu.
+        // The native bridge converts these through JUCE's localPointToGlobal().
         let x = (point.x - image_rect.left()) * card.size.0 as f32 / image_rect.width().max(1.0);
         let y = (point.y - image_rect.top()) * card.size.1 as f32 / image_rect.height().max(1.0);
 

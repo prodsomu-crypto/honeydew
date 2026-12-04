@@ -1072,7 +1072,12 @@ fn top_level_lists_the_actions_then_the_instruments_then_the_effects_each_by_typ
             ModuleOrdering::TopLevel,
             Takes::Instruments
         )),
-        ["Trance Delay", "Tape Delay", "Fruity Delay 3", "Lemon Delay"]
+        [
+            "Trance Delay",
+            "Tape Delay",
+            "Fruity Delay 3",
+            "Lemon Delay"
+        ]
     );
 }
 

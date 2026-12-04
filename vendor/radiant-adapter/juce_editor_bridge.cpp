@@ -366,18 +366,57 @@ struct RadiantEditor
         return component;
     }
 
+    static PopupHit embeddedPopupAt(juce::Component& root,
+                                    juce::Component& component,
+                                    juce::Point<int> rootPosition)
+    {
+        // MenuWindow instances are siblings under Radiant's embedded editor root.
+        // A submenu may be positioned outside the root's own bounds, where
+        // Component::getComponentAt() refuses to descend into child components.
+        // Walk the complete visible child tree and test each menu in root space.
+        for (int i = component.getNumChildComponents(); --i >= 0;)
+        {
+            if (auto* child = component.getChildComponent(i))
+            {
+                const auto hit = embeddedPopupAt(root, *child, rootPosition);
+                if (hit.menu != nullptr)
+                    return hit;
+            }
+        }
+
+        if (component.getName() == "menu" && component.isVisible())
+        {
+            const auto local = component.getLocalPoint(&root, rootPosition);
+            if (component.getLocalBounds().contains(local))
+                return { &component, false };
+        }
+
+        return {};
+    }
+
+    static bool hasEmbeddedPopup(const juce::Component& component)
+    {
+        if (component.getName() == "menu" && component.isVisible())
+            return true;
+
+        for (int i = 0; i < component.getNumChildComponents(); ++i)
+            if (auto* child = component.getChildComponent(i))
+                if (hasEmbeddedPopup(*child))
+                    return true;
+
+        return false;
+    }
+
     static PopupHit popupAt(juce::Component& editor,
                             juce::Point<int> editorPosition,
                             juce::Point<int> screenPosition)
     {
-        // Radiant's Android LookAndFeel parents PopupMenu::MenuWindow to the
-        // plugin editor's top-level component. In this embedded/off-screen host
-        // the menu is a child of the editor, not a Desktop peer, and
-        // Desktop::findComponentAt() cannot see it. Search the rendered component
-        // tree first, then retain the Desktop path for independent popup windows.
-        if (editor.getLocalBounds().contains(editorPosition))
-            if (auto* menu = findMenuRoot(editor.getComponentAt(editorPosition)))
-                return { menu, false };
+        // The Android LookAndFeel parents every embedded MenuWindow to the
+        // plugin editor. Search all descendants, including submenus outside
+        // the editor rectangle, before checking independent Desktop popups.
+        if (const auto embedded = embeddedPopupAt(editor, editor, editorPosition);
+            embedded.menu != nullptr)
+            return embedded;
 
         if (auto* menu = findMenuRoot(juce::Desktop::getInstance().findComponentAt(screenPosition)))
             return { menu, true };
@@ -393,7 +432,7 @@ struct RadiantEditor
 
         // An outside-card press is sent to each visible card. Only the most recently
         // touched editor owns the active JUCE popup and may consume that global event.
-        if (action == 4 && activePointerEditor.load(std::memory_order_acquire) != this)
+        if ((action == 4 || action == 5) && activePointerEditor.load(std::memory_order_acquire) != this)
             return;
 
         const juce::Point<float> position(x, y);
@@ -412,7 +451,7 @@ struct RadiantEditor
         // whole Honeydew surface, so forwarding screenX/screenY makes JUCE's
         // PopupMenu::MouseSourceState think the touch is outside every menu.
         const bool sourceUsesEditorCoordinates =
-            (popup != nullptr && !popupHit.isDesktop)
+            (hasEmbeddedPopup(*editor) && !popupHit.isDesktop)
             || ((action == 2 || action == 3) && pressedIsPopup && !pressedPopupIsDesktop);
         const auto sourcePosition = sourceUsesEditorCoordinates
             ? editorPosition.toFloat()
@@ -452,12 +491,32 @@ struct RadiantEditor
                 juce::ModifierKeys::currentModifiers.withoutMouseButtons().withFlags(
                     static_cast<int>(buttonModifier));
         }
-        else if (action == 0)
+        else if (action == 0 || action == 5)
         {
             juce::ModifierKeys::currentModifiers =
                 juce::ModifierKeys::currentModifiers.withoutMouseButtons();
         }
         source.triggerFakeMove();
+
+        // Pointer motion over a popup can continue outside the editor image. Keep
+        // feeding JUCE's MenuWindow mouseMove handler there so cascading submenus
+        // stay open while the finger moves between menu levels.
+        if (action == 5)
+        {
+            if (popup != nullptr)
+            {
+                const auto local = popupHit.isDesktop
+                    ? popup->getLocalPoint(nullptr, screenPosition).toFloat()
+                    : popup->getLocalPoint(editor.get(), editorPosition).toFloat();
+                const auto now = juce::Time::getCurrentTime();
+                const juce::MouseEvent moveEvent(
+                    source, local, {}, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                    popup, popup, now, local, now, 1, false);
+                juce::Component::SafePointer<juce::Component> safePopup(popup);
+                popup->mouseMove(moveEvent);
+            }
+            return;
+        }
 
         // JUCE may destroy and recreate active submenu windows while routing hover.
         // SafePointer becomes null automatically instead of leaving a dangling target.
@@ -586,7 +645,7 @@ struct RadiantEditor
 
         // Embedded Android menus share the editor's local coordinate space; only
         // independent desktop popups use absolute screen coordinates.
-        const auto sourcePosition = targetIsPopup && !popupHit.isDesktop
+        const auto sourcePosition = hasEmbeddedPopup(*editor) && !popupHit.isDesktop
             ? position.toFloat()
             : screenPosition.toFloat();
         auto source = juce::Desktop::getInstance().getMainMouseSource();

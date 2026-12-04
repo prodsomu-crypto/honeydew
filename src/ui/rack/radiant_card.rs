@@ -195,6 +195,10 @@ pub(crate) fn show(
             interacted = true;
         } else if inside {
             editor.pointer(x, y, point.x, point.y, 0, 0, 1);
+        } else if position.is_some() {
+            // Continue forwarding hover motion while the pointer traverses JUCE
+            // submenus that extend beyond the editor's painted image rectangle.
+            editor.pointer(x, y, point.x, point.y, 5, 0, 1);
         }
         card.last_pointer = Some(point);
 

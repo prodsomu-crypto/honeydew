@@ -11,7 +11,7 @@
 
 use std::time::Duration;
 
-use eframe::egui::{Align2, Id, Rect, Ui, pos2, vec2};
+use eframe::egui::{Align2, Id, Rect, Ui, pos2};
 
 use super::{MainMenuAction, light_button, scroll};
 use crate::content::install::{self, SHIPPED_RELEASE};

@@ -112,7 +112,8 @@ fn radiant_display_name(id: u16) -> Option<&'static str> {
         "Quell Denoiser (denoiser)",
         "Gemini Doubler (doubler)",
     ];
-    id.checked_sub(2000).and_then(|index| NAMES.get(index as usize).copied())
+    id.checked_sub(2000)
+        .and_then(|index| NAMES.get(index as usize).copied())
 }
 
 impl Entry {

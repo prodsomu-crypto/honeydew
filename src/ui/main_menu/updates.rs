@@ -48,7 +48,10 @@ fn found(status: &Status) -> String {
         _ if status.checking => "Checking for updates...".into(),
         (_, Some(why)) => format!("Could not check for updates. {why}"),
         (Some(latest), _) if latest.newer() => {
-            format!("daijro's upstream Honeydew {} is available to sync.", latest.version())
+            format!(
+                "daijro's upstream Honeydew {} is available to sync.",
+                latest.version()
+            )
         }
         (Some(_), _) => "You're up to date with daijro's upstream release.".into(),
         (None, _) => "Not checked yet.".into(),

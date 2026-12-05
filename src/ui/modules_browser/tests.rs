@@ -323,7 +323,13 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
     assert_eq!(names(&rows("DeLaY")), names(&rows("delay")));
     assert_eq!(
         names(&rows("echo")),
-        ["RADIANT", "Echoform (echo)", "Spiral Echo (echo)", "NOTE EFFECT", "Note Echo"],
+        [
+            "RADIANT",
+            "Echoform (echo)",
+            "Spiral Echo (echo)",
+            "NOTE EFFECT",
+            "Note Echo"
+        ],
         "section labels are not searched"
     );
     assert_eq!(
@@ -334,6 +340,7 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
             "Spacer",
             "RADIANT",
             "Parametric EQ (EQ)",
+            "Auto-pan (pan)",
             "LEMON STUDIO",
             "Lemon Parametric EQ"
         ],
@@ -366,6 +373,7 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
             "Tremolo",
             "RADIANT",
             "Atrium (reverb)",
+            "Ridge Strip (channel)",
             "Stereo Shaper (stereo)",
             "Parametric EQ (EQ)",
             "NOTE EFFECT",

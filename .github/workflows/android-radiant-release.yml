@@ -60,11 +60,11 @@ jobs:
           set -euo pipefail
           key="$RUNNER_TEMP/honeydew-temporary-release.jks"
           storepass=$(openssl rand -hex 24)
-          keypass=$(openssl rand -hex 24)
+          keypass="$storepass"
           alias="honeydew-temporary"
           umask 077
           keytool -genkeypair -noprompt \
-            -keystore "$key" -storepass "$storepass" -keypass "$keypass" \
+            -storetype JKS -keystore "$key" -storepass "$storepass" -keypass "$keypass" \
             -alias "$alias" -keyalg RSA -keysize 2048 -validity 2 \
             -dname "CN=Honeydew Temporary Build,O=Honeydew,C=US"
           {
@@ -108,7 +108,7 @@ jobs:
           done
       - name: Remove temporary signing key
         if: always()
-        run: rm -f "$RUNNER_TEMP/honeydew-release.jks"
+        run: rm -f "$RUNNER_TEMP/honeydew-temporary-release.jks"
 
       - name: Upload full ARM64 APK
         uses: actions/upload-artifact@v4

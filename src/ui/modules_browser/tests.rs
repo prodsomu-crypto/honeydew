@@ -323,7 +323,7 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
     assert_eq!(names(&rows("DeLaY")), names(&rows("delay")));
     assert_eq!(
         names(&rows("echo")),
-        ["RADIANT", "Echoform", "NOTE EFFECT", "Note Echo"],
+        ["RADIANT", "Echoform", "Spiral Echo", "NOTE EFFECT", "Note Echo"],
         "section labels are not searched"
     );
     assert_eq!(

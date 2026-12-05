@@ -54,29 +54,25 @@ jobs:
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108'
           cargo install cargo-ndk --version 4.1.2 --locked
 
-      - name: Prepare permanent release signing key
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD_SECRET: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS_SECRET: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD_SECRET: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Generate temporary release signing key
         shell: bash
         run: |
           set -euo pipefail
-          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD_SECRET ANDROID_KEY_ALIAS_SECRET ANDROID_KEY_PASSWORD_SECRET; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "::error::Missing persistent signing secret: $name. Refusing to create a temporary release key."
-              exit 1
-            fi
-          done
-          key="$RUNNER_TEMP/honeydew-release.jks"
+          key="$RUNNER_TEMP/honeydew-temporary-release.jks"
+          storepass=$(openssl rand -hex 24)
+          keypass=$(openssl rand -hex 24)
+          alias="honeydew-temporary"
           umask 077
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$key"
-          keytool -list -keystore "$key" -storepass "$ANDROID_KEYSTORE_PASSWORD_SECRET" -alias "$ANDROID_KEY_ALIAS_SECRET" >/dev/null
-          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD_SECRET" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS_SECRET" >> "$GITHUB_ENV"
-          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD_SECRET" >> "$GITHUB_ENV"
-          echo "ANDROID_KEYSTORE_FILE=$key" >> "$GITHUB_ENV"
+          keytool -genkeypair -noprompt \
+            -keystore "$key" -storepass "$storepass" -keypass "$keypass" \
+            -alias "$alias" -keyalg RSA -keysize 2048 -validity 2 \
+            -dname "CN=Honeydew Temporary Build,O=Honeydew,C=US"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$key"
+            echo "ANDROID_KEYSTORE_PASSWORD=$storepass"
+            echo "ANDROID_KEY_ALIAS=$alias"
+            echo "ANDROID_KEY_PASSWORD=$keypass"
+          } >> "$GITHUB_ENV"
       - name: Build signed release APKs
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.0.13004108"
@@ -110,7 +106,7 @@ jobs:
             fi
             echo "Verified $apk with SHA-256 signer $cert"
           done
-      - name: Remove signing key
+      - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/honeydew-release.jks"
 

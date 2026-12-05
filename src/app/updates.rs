@@ -101,7 +101,7 @@ impl HoneydewApp {
             }
             _ => match self.settings.check_updates.then(update::announce).flatten() {
                 Some(version) => {
-                    let line = format!("{} {version} is available.", crate::APP_NAME);
+                    let line = format!("daijro's Honeydew {version} is available upstream. See Main menu > UPDATES to review it.");
                     let confirm = Some(("Show".into(), "Later".into()));
                     let tag = NEWS_TAG;
                     let extra = None;

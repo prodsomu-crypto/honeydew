@@ -77,15 +77,43 @@ pub struct PluginEntry {
     pub instrument: bool,
 }
 
+fn radiant_display_name(id: u16) -> Option<&'static str> {
+    const NAMES: [&str; 32] = [
+        "Epoch Verb (reverb)", "Atrium (reverb)", "Foil Plate (reverb)",
+        "Nebula (delay/reverb)", "Halo (reverb)", "Horizon (delay/reverb)",
+        "LuxeVerb (reverb)", "Reeverb 2 (reverb)", "Echoform (echo)",
+        "Fruity Delay 3 (delay)", "Spiral Echo (echo)", "Orbit (modulation)",
+        "Lattice Mod (modulation)", "Limiter (limiter)", "Apex Limiter (limiter)",
+        "Compressor (compressor)", "Glow Leveler (leveler)", "Crest Compressor (compressor)",
+        "Prism Multiband (multiband)", "Sentry Gate (gate)", "Ridge Strip (channel)",
+        "Kiln Channel (channel)", "Facet EQ (EQ)", "Hush De-esser (de-esser)",
+        "Ember Saturator (saturation)", "LYNX Tune (pitch correction)", "Stereo Shaper (stereo)",
+        "Parametric EQ (EQ)", "Aether (exciter)", "Auto-pan (pan)",
+        "Quell Denoiser (denoiser)", "Gemini Doubler (doubler)",
+    ];
+    id.checked_sub(2000).and_then(|index| NAMES.get(index as usize).copied())
+}
+
 impl Entry {
+    /// The label shown in the Modules browser.
     pub fn name(self) -> &'static str {
         match self {
             Self::Paste => "Paste",
             Self::RackPreset => "Rack Preset",
             Self::Instrument => "Instrument",
             Self::Synth(kind) => kind.label(),
-            Self::Module(id) => params::module_spec(id).map_or("", |s| s.display_name),
+            Self::Module(id) => radiant_display_name(id)
+                .or_else(|| params::module_spec(id).map(|s| s.display_name))
+                .unwrap_or(""),
             Self::Plugin(plugin) => plugin.name,
+        }
+    }
+
+    /// The unadorned name used for matching searches.
+    fn search_name(self) -> &'static str {
+        match self {
+            Self::Module(id) => params::module_spec(id).map_or("", |s| s.display_name),
+            _ => self.name(),
         }
     }
 }
@@ -325,7 +353,7 @@ pub enum Takes {
 /// orderings have no section rows.
 pub fn rows(query: &str, sort: ModuleOrdering, takes: Takes) -> Vec<Row> {
     let query = query.to_lowercase();
-    let hit = |e: &&Entry| e.fits(takes) && e.name().to_lowercase().contains(&query);
+    let hit = |e: &&Entry| e.fits(takes) && e.search_name().to_lowercase().contains(&query);
     let plugins = plugin_sections();
     let sections = sections();
     if sort != ModuleOrdering::Category {

@@ -1,7 +1,6 @@
 //! The UPDATES tab (#66), not on the web, which is always current. One page that scrolls, as PROJECT does:
-//! - `Version <this>` with `Check now` at its right, and what the check found: the latest version or why it failed;
-//! - for a newer release, `Install <version>` (Android) or `Download <version>` (desktop), its progress in the
-//!   button, and `Release page`; then what the download did;
+//! - `Version <this>` with `Check now` at its right, and what the check found: the latest daijro upstream release or why the check failed;
+//! - for a newer upstream release, its `Release page` and notes, ready to sync into this personal fork;
 //! - `Check for updates automatically`;
 //! - `Sound library:`, its own version installed (or `Not installed`) and the newest one this build reads, with
 //!   `Download sound library` without one or `Update sound library to <version>` while a newer one is out, and on
@@ -43,22 +42,15 @@ pub(super) struct UpdatesTab {
     content_h: f32,
 }
 
-/// The update's button label: `Install` on Android, which installs it, `Download` elsewhere.
-const INSTALL: &str = if cfg!(target_os = "android") {
-    "Install"
-} else {
-    "Download"
-};
-
 /// What the check found, in a line.
 fn found(status: &Status) -> String {
     match (&status.latest, &status.check_failed) {
         _ if status.checking => "Checking for updates...".into(),
         (_, Some(why)) => format!("Could not check for updates. {why}"),
         (Some(latest), _) if latest.newer() => {
-            format!("Version {} is available.", latest.version())
+            format!("daijro's upstream Honeydew {} is available to sync.", latest.version())
         }
-        (Some(_), _) => "This is the latest version.".into(),
+        (Some(_), _) => "You're up to date with daijro's upstream release.".into(),
         (None, _) => "Not checked yet.".into(),
     }
 }
@@ -191,43 +183,11 @@ impl UpdatesTab {
         band(m.u(GAP));
         line(ui, band(m.u(LINE_H)), &found(&status), FontSize::Pt10);
 
-        // The newer release: its download and its page.
+        // Upstream releases are for syncing this fork's source, not installing a differently signed upstream APK.
         if let Some(latest) = &status.latest {
             band(m.u(GAP));
             let row = band(m.u(BUTTON_H));
-            let left = Rect::from_x_y_ranges(row.left()..=row.left() + button_w, row.y_range());
-            let right = left.translate(vec2(button_w + m.u(GAP), 0.0));
-            if latest.newer() {
-                let asset = latest.asset().is_some();
-                let name = match &status.update {
-                    Job::Running(done, total) if status.copying_sounds => {
-                        format!("Keeping sounds {}", Job::percent(*done, *total))
-                    }
-                    Job::Running(done, total) => {
-                        format!("Downloading {}", Job::percent(*done, *total))
-                    }
-                    _ => format!("{INSTALL} {}", latest.version()),
-                };
-                let ready = asset && !status.update.running();
-                if light_button(ui, cx, id.with("install"), left, &name, ready) {
-                    update::install();
-                }
-                let told = match &status.update {
-                    Job::Done(done) => Some(done.clone()),
-                    Job::Failed(why) => Some(format!("Could not download it. {why}")),
-                    _ if !asset => {
-                        Some("No download for this system: see the release page.".into())
-                    }
-                    _ => None,
-                };
-                if light_button(ui, cx, id.with("page"), right, "Release page", true) {
-                    action = Some(MainMenuAction::OpenLink(latest.html_url.clone()));
-                }
-                if let Some(told) = told {
-                    band(m.u(GAP));
-                    line(ui, band(m.u(LINE_H)), &told, FontSize::Pt10);
-                }
-            } else if light_button(ui, cx, id.with("page"), left, "Release page", true) {
+            if light_button(ui, cx, id.with("page"), row, "Release page", true) {
                 action = Some(MainMenuAction::OpenLink(latest.html_url.clone()));
             }
         }

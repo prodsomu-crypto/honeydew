@@ -34,17 +34,17 @@ use serde::{Deserialize, Serialize};
 use crate::content::install::{self, Progress, SHIPPED_RELEASE};
 
 /// The project's GitHub repository.
-pub const REPO: &str = "prodsomu-crypto/honeydew";
+pub const REPO: &str = "daijro/honeydew";
 /// Its latest release, in GitHub's API.
-const LATEST: &str = "https://api.github.com/repos/prodsomu-crypto/honeydew/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/daijro/honeydew/releases/latest";
 /// Its sound library releases' tags (`sounds-<version>`), each made when its release is published.
 const SOUNDS_TAGS: &str =
-    "https://api.github.com/repos/prodsomu-crypto/honeydew/git/matching-refs/tags/sounds-";
+    "https://api.github.com/repos/daijro/honeydew/git/matching-refs/tags/sounds-";
 /// An automatic check asks GitHub at most this often, in seconds; `Check now` at most once a [`MANUAL_EVERY`].
 const CHECK_EVERY: u64 = 6 * 3600;
 const MANUAL_EVERY: u64 = 60;
 /// The last answer, in the app data folder.
-pub const CACHE: &str = "update.json";
+pub const CACHE: &str = "upstream-update.json";
 /// What a transfer without a network fails with.
 pub const OFFLINE: &str = "No internet connection.";
 /// The waits before the second, third and fourth try of a transfer, in seconds.
@@ -73,15 +73,18 @@ pub struct Asset {
     pub size: u64,
 }
 
+/// The upstream release this fork was last synced from. Refresh this when syncing a newer upstream release.
+const UPSTREAM_BASE_VERSION: &str = "0.5.6";
+
 impl Release {
     /// Its version: the tag without its `v`.
     pub fn version(&self) -> &str {
         self.tag_name.trim_start_matches('v')
     }
 
-    /// It is newer than this build.
+    /// It is newer than the upstream release this fork was last synced from.
     pub fn newer(&self) -> bool {
-        install::older(env!("CARGO_PKG_VERSION"), self.version())
+        install::older(UPSTREAM_BASE_VERSION, self.version())
     }
 
     /// This build's download of it ([`pick`]).
@@ -701,9 +704,8 @@ mod tests {
             tag_name: tag.into(),
             ..Release::default()
         };
-        let this = env!("CARGO_PKG_VERSION");
-        assert!(!release(&format!("v{this}")).newer());
-        assert!(release("v999.0.0").newer() && !release("v0.0.1").newer());
+        assert!(!release("v0.5.6").newer());
+        assert!(release("v0.5.7").newer() && !release("v0.0.1").newer());
         // 0.4.10 is newer than 0.4.9: numbers, not text.
         assert!(install::older("0.4.9", release("v0.4.10").version()));
 

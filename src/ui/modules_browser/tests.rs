@@ -33,13 +33,13 @@ const SPEC: &[(&str, &[&str])] = &[
         "LEVEL",
         &[
             "Autoduck",
-            "Compressor (compressor)",
+            "Compressor",
             "De-esser",
             "Denoise",
             "Distortion",
             "Gate",
             "Leveller",
-            "Limiter (limiter)",
+            "Limiter",
             "Lemon Limiter",
             "Multiband Compressor",
             "Waveshaper",
@@ -232,7 +232,7 @@ fn every_current_effect_is_listed_once_and_legacy_ids_never() {
             .unwrap()
     };
     assert_eq!(
-        (id_of("Reverb"), id_of("Limiter (limiter)"), id_of("Autoduck")),
+        (id_of("Reverb"), id_of("Limiter"), id_of("Autoduck")),
         (32, 28, 29)
     );
 }
@@ -980,7 +980,7 @@ fn top_level_lists_the_actions_then_the_instruments_then_the_effects_each_by_typ
             "MultiFX",
             "Distortion",
             "Graphic EQ",
-            "Compressor (compressor)",
+            "Compressor",
             "Filter",
             "Chorus",
             "Flanger",
@@ -993,7 +993,7 @@ fn top_level_lists_the_actions_then_the_instruments_then_the_effects_each_by_typ
             "Pitcher",
             "Analyzer",
             "Gate",
-            "Limiter (limiter)",
+            "Limiter",
             "Autoduck",
             "Tuned EQ",
             "Reverb",

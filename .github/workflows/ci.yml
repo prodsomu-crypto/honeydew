@@ -110,6 +110,8 @@ jobs:
           workspaces: |
             .
             tools/content-build
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Run content tool tests
         run: cargo test --manifest-path tools/content-build/Cargo.toml
 

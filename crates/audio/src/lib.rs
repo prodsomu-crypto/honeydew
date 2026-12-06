@@ -690,6 +690,14 @@ impl AudioEffect {
         self.external.is_some()
     }
 
+    /// Whether this processor's state should be carried into the replacement graph after a song edit.
+    /// Built-in and in-process Radiant DSP is owned by this effect; host-managed plugin instances are not.
+    pub fn preserve_state_on_edit(&self) -> bool {
+        self.external
+            .as_ref()
+            .map_or(true, |external| external.effect.preserve_state_on_edit())
+    }
+
     pub fn type_id(&self) -> u16 {
         self.id
     }

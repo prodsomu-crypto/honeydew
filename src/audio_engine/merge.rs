@@ -385,7 +385,10 @@ mod tests {
             uninterrupted.play();
             let mut running = SongAudioEngine::new(&before, 48_000.0).unwrap();
             running.play();
-            assert!(energy(&render(&mut running, 1.0)) > 0.01, "no pre-edit signal");
+            assert!(
+                energy(&render(&mut running, 1.0)) > 0.01,
+                "no pre-edit signal"
+            );
             render(&mut uninterrupted, 1.0);
 
             let mut edited = SongAudioEngine::new(&after, 48_000.0)

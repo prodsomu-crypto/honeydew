@@ -571,11 +571,9 @@ pub fn hit_pitch(value: u16) -> f32 {
     (2.0 * f32::from(value) / 65535.0 - 1.0).exp2()
 }
 
-/// WSOLA grain length for the Web fallback, in source frames.
-#[cfg(any(target_arch = "wasm32", test))]
+/// WSOLA grain length for the low-rate native fallback and Web renderer, in source frames.
 const GRAIN: usize = 1024;
-/// How far, in frames, the Web fallback may move a grain to line it up with the audio before it.
-#[cfg(any(target_arch = "wasm32", test))]
+/// How far, in frames, WSOLA may move a grain to line it up with the audio before it.
 const SEEK: isize = 256;
 
 /// A slot's sample with its `STR1` stretch and pitch rendered: the length
@@ -615,7 +613,6 @@ fn factors(ratio: f64, semitones: f64) -> (f64, f64) {
 
 /// One channel of a source at a new pitch, resampled only as far as a render has needed it: at pitch 1 the source
 /// itself (the same values as a resample, for finite frames).
-#[cfg(any(target_arch = "wasm32", test))]
 struct Pitched {
     source: Arc<[f32]>,
     pitch: f64,
@@ -623,7 +620,6 @@ struct Pitched {
     done: Vec<f32>,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl Pitched {
     fn new(source: &Arc<[f32]>, pitch: f64) -> Self {
         Self {
@@ -657,7 +653,7 @@ impl Pitched {
 }
 
 /// A [`stretch`] rendered into a [`Stream`] in chunks so that a pad can play it as it fills. Native targets use
-/// Signalsmith Stretch for stereo-coherent time stretching; the Web build retains the bounded WSOLA fallback.
+/// Signalsmith Stretch at 22.05 kHz and above; lower-rate samples and Web use the bounded stereo-linked WSOLA fallback.
 pub struct Stretching {
     stream: Arc<Stream>,
     /// What renders it; none when it changes nothing.
@@ -668,7 +664,6 @@ pub struct Stretching {
 enum Engine {
     #[cfg(not(target_arch = "wasm32"))]
     Signalsmith(SignalsmithStretch),
-    #[cfg(target_arch = "wasm32")]
     Wsola(Wsola),
 }
 
@@ -676,8 +671,14 @@ impl Engine {
     fn new(sample: &SampleData, ratio: f64, pitch: f64, frames: usize) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = ratio;
-            Self::Signalsmith(SignalsmithStretch::new(sample, pitch, frames))
+            // Keep the native Signalsmith path within the sample-rate range covered by its pitch-render tests
+            // (22.05 kHz and above). Lower-rate recordings use the safe Rust renderer; this avoids the native
+            // SIMD crash reproduced with an 8 kHz sample.
+            if sample.sample_rate >= 22_050 {
+                Self::Signalsmith(SignalsmithStretch::new(sample, pitch, frames))
+            } else {
+                Self::Wsola(Wsola::new(sample, ratio, pitch, frames))
+            }
         }
         #[cfg(target_arch = "wasm32")]
         {
@@ -689,7 +690,6 @@ impl Engine {
         match self {
             #[cfg(not(target_arch = "wasm32"))]
             Self::Signalsmith(engine) => engine.render(from, upto),
-            #[cfg(target_arch = "wasm32")]
             Self::Wsola(engine) => engine.render(from, upto),
         }
     }
@@ -749,9 +749,8 @@ impl SignalsmithStretch {
     }
 }
 
-/// The Web fallback: pitch by resampling, then length by WSOLA at ratio·pitch. Its grain positions are shared across
-/// channels; the browser target does not build the native Signalsmith C++ library.
-#[cfg(any(target_arch = "wasm32", test))]
+/// Safe Rust fallback: pitch by resampling, then length by WSOLA at ratio·pitch. Its grain positions are shared
+/// across channels; native low-rate samples and Web use this path.
 struct Wsola {
     /// The source at the new pitch, left then right.
     source: (Pitched, Option<Pitched>),
@@ -834,7 +833,6 @@ impl Stretching {
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl Wsola {
     fn new(sample: &SampleData, ratio: f64, pitch: f64, frames: usize) -> Self {
         let right = sample
@@ -924,27 +922,37 @@ mod tests {
     }
 
     #[test]
-    fn streamed_pitch_render_is_safe_across_multiple_fills() {
-        let sample = SampleData {
-            sample_rate: 8_000,
-            left: (0..16_000)
-                .map(|i| (i as f32 * 0.05).sin() * 0.1)
-                .collect::<Vec<_>>()
-                .into(),
-            right: None,
-            ..Default::default()
-        };
-        let mut render = Stretching::new(&sample, 1.0, 12.0);
+    fn streamed_pitch_render_is_safe_across_multiple_fills_at_low_sample_rates() {
+        // These rates are below the native Signalsmith path's tested range. In particular, 8 kHz previously
+        // reached its native SIMD code and crashed the process instead of selecting the safe fallback.
+        for sample_rate in [8_000, 11_025, 16_000, 22_049] {
+            let sample = SampleData {
+                sample_rate,
+                left: (0..16_000)
+                    .map(|i| (i as f32 * 0.05).sin() * 0.1)
+                    .collect::<Vec<_>>()
+                    .into(),
+                right: None,
+                ..Default::default()
+            };
+            let mut render = Stretching::new(&sample, 1.0, 12.0);
 
-        render.fill(STREAM_FRAMES);
-        assert_eq!(render.stream().filled(), STREAM_FRAMES);
-        render.fill(16_000);
-        assert_eq!(render.stream().filled(), 16_000);
+            render.fill(STREAM_FRAMES);
+            assert_eq!(render.stream().filled(), STREAM_FRAMES, "rate {sample_rate}");
+            render.fill(16_000);
+            assert_eq!(render.stream().filled(), 16_000, "rate {sample_rate}");
 
-        let rendered = render.finish();
-        assert_eq!(rendered.frames(), 16_000);
-        assert!(rendered.left.iter().all(|frame| frame.is_finite()));
-        assert!(rendered.left.iter().any(|frame| frame.abs() > 1e-6));
+            let rendered = render.finish();
+            assert_eq!(rendered.frames(), 16_000, "rate {sample_rate}");
+            assert!(
+                rendered.left.iter().all(|frame| frame.is_finite()),
+                "non-finite frame at {sample_rate} Hz"
+            );
+            assert!(
+                rendered.left.iter().any(|frame| frame.abs() > 1e-6),
+                "silent pitch render at {sample_rate} Hz"
+            );
+        }
     }
 
     #[test]

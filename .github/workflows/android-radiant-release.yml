@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/radiant-effects-stage-1-audio-host
+      - fix/stretch-tone-resolution
     paths:
       - 'crates/audio/**'
       - 'vendor/radiant-adapter/**'

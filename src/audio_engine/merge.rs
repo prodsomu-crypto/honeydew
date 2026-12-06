@@ -368,6 +368,36 @@ mod tests {
         assert!(set.contains(&(TEMPO, 140.0)), "{set:?}");
     }
 
+    /// A Radiant processor's live delay/reverb state must survive a rebuild caused by editing another track.
+    /// The note added to channel 2 is in the future, so channel 1's output should remain sample-identical.
+    #[test]
+    fn radiant_dsp_state_survives_an_edit_to_an_unrelated_track() {
+        let mut before = two_notes(SynthKind::MiniSynth, 69);
+        before.channels[1].rack.add(2000); // Epoch Verb on channel 1.
+        let mut after = before.clone();
+        after.channels[2].lanes[0]
+            .add_clip(0, 16.0)
+            .events
+            .push(note(8.0, 0.5, 64));
+
+        for resync in [false, true] {
+            let mut uninterrupted = SongAudioEngine::new(&before, 48_000.0).unwrap();
+            uninterrupted.play();
+            let mut running = SongAudioEngine::new(&before, 48_000.0).unwrap();
+            running.play();
+            assert!(energy(&render(&mut running, 1.0)) > 0.01, "no pre-edit signal");
+            render(&mut uninterrupted, 1.0);
+
+            let mut edited = SongAudioEngine::new(&after, 48_000.0)
+                .unwrap()
+                .adopting_edit(resync, Vec::new());
+            edited.take_over(&mut running);
+            let expected = render(&mut uninterrupted, 1.0);
+            let actual = render(&mut edited, 1.0);
+            assert_close(&actual, &expected);
+        }
+    }
+
     /// A tempo drag reaches the instruments.
     #[test]
     fn a_live_tempo_reaches_the_instruments() {

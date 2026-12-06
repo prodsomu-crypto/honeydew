@@ -695,7 +695,7 @@ impl AudioEffect {
     pub fn preserve_state_on_edit(&self) -> bool {
         self.external
             .as_ref()
-            .map_or(true, |external| external.effect.preserve_state_on_edit())
+            .is_none_or(|external| external.effect.preserve_state_on_edit())
     }
 
     pub fn type_id(&self) -> u16 {

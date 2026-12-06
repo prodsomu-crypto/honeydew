@@ -1,4 +1,5 @@
 #include "core/Effects.h"
+#include "core/Denormals.h"
 #include "core/Song.h"
 
 #include <algorithm>
@@ -174,6 +175,9 @@ void honeydew_radiant_process(void* opaque,
     if (instance == nullptr || instance->processor == nullptr || left == nullptr || right == nullptr || frames <= 0)
         return;
 
+    // Keep every native Radiant effect out of denormal arithmetic while processing.
+    // The guard restores the calling audio thread's floating-point mode on return.
+    const lynx::ScopedFlushDenormals flushDenormals;
     instance->processor->setSidechain(keyLeft, keyRight);
     instance->processor->setPlaying(playing != 0);
     instance->processor->setSongPosition(startBeat * static_cast<double>(lynx::ppq));

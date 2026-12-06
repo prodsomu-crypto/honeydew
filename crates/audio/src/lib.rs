@@ -224,6 +224,19 @@ impl Default for CommonModule {
     }
 }
 
+/// Clears only IEEE-754 subnormal samples at the shared audio-output boundary.
+///
+/// The DSP's internal `flush` uses a deliberately higher silence floor (1e-30) to end filter tails.
+/// Applying that floor to rendered output would also erase valid normal samples below 1e-30.
+#[inline]
+fn flush_denormal_sample(sample: f32) -> f32 {
+    if sample != 0.0 && sample.abs() < f32::MIN_POSITIVE {
+        0.0
+    } else {
+        sample
+    }
+}
+
 impl CommonModule {
     /// Sets common param `index`: 0x7FC0 Post Gain, 0x7FC1 Mix, 0x7FC2 Wet Pan.
     pub fn set_parameter(&mut self, index: u16, value: f32) -> Result<(), EffectError> {
@@ -261,14 +274,64 @@ impl CommonModule {
         self.current_mix += (self.mix - self.current_mix) * 0.001;
         self.current_pan = flush(self.current_pan + (self.wet_pan - self.current_pan) * 0.001);
         if self.current_mix == 1.0 && self.current_pan == 0.5 {
-            return (wet_l, wet_r);
+            return (flush_denormal_sample(wet_l), flush_denormal_sample(wet_r));
         }
         let wet_left = (2.0 - 2.0 * self.current_pan).min(1.0);
         let wet_right = (2.0 * self.current_pan).min(1.0);
         (
-            dry_l + (wet_l - dry_l) * self.current_mix * wet_left,
-            dry_r + (wet_r - dry_r) * self.current_mix * wet_right,
+            flush_denormal_sample(dry_l + (wet_l - dry_l) * self.current_mix * wet_left),
+            flush_denormal_sample(dry_r + (wet_r - dry_r) * self.current_mix * wet_right),
         )
+    }
+}
+
+#[cfg(test)]
+mod common_module_tests {
+    use super::CommonModule;
+
+    #[test]
+    fn common_output_flushes_subnormals_after_gain_and_mix() {
+        let mut gain_only = CommonModule::default();
+        gain_only.set_parameter(0x7fc0, 0.0).unwrap();
+        assert_eq!(
+            gain_only.frame((0.0, 0.0), (1.0e-40, -1.0e-40)),
+            (0.0, 0.0),
+            "post gain must not reintroduce subnormal output samples"
+        );
+
+        let mut mixed = CommonModule::default();
+        mixed.set_parameter(0x7fc1, 0.5).unwrap();
+        assert_eq!(
+            mixed.frame((1.0e-40, -1.0e-40), (0.0, 0.0)),
+            (0.0, 0.0),
+            "the dry/wet mix must not leak subnormal output samples"
+        );
+    }
+
+    #[test]
+    fn common_output_preserves_small_normal_samples() {
+        // These are normal IEEE-754 values, even though the internal DSP tail cutoff is 1e-30.
+        // The host boundary must not truncate them or alter the sign bit of zero.
+        let small = 1.0e-35;
+        let mut full_wet = CommonModule::default();
+        assert_eq!(full_wet.frame((0.0, 0.0), (small, -small)), (small, -small));
+
+        let mut mixed = CommonModule::default();
+        mixed.set_parameter(0x7fc1, 0.5).unwrap();
+        assert_eq!(
+            mixed.frame((small, -small), (0.0, 0.0)),
+            (small * 0.5, -small * 0.5)
+        );
+
+        let negative_zero = -0.0_f32;
+        let mut untouched = CommonModule::default();
+        assert_eq!(
+            untouched
+                .frame((0.0, 0.0), (negative_zero, 0.0))
+                .0
+                .to_bits(),
+            negative_zero.to_bits()
+        );
     }
 }
 

@@ -38,8 +38,12 @@ jobs:
         shell: bash
         run: |
           set +e
-          timeout 600s cargo test -p honeydew-audio --lib drums::tests::streamed_pitch_render_is_safe_across_multiple_fills -- --exact --test-threads=1 --nocapture
-          native_status=$?
+          timeout 600s cargo test -p honeydew-audio --lib drums::tests::streamed_pitch_render_is_safe_across_multiple_fills_at_low_sample_rates -- --exact --test-threads=1 --nocapture 2>&1 | tee /tmp/low-rate-stretch.log
+          native_status=${PIPESTATUS[0]}
+          if [[ $native_status -eq 0 ]] && ! grep -Eq '^test result: ok\. [1-9][0-9]* passed' /tmp/low-rate-stretch.log; then
+            echo "::error::The low-rate stretcher test command matched zero tests."
+            native_status=1
+          fi
           timeout 600s cargo test -p honeydew-audio --test drums a_stretch_streamed_in_pieces_renders_what_the_whole_stretch_renders -- --exact --test-threads=1 --nocapture
           stereo_stretch_status=$?
           timeout 600s cargo test -p honeydew-audio --test drums a_synced_loop_stretches_to_its_length_and_keeps_its_tones -- --exact --test-threads=1 --nocapture

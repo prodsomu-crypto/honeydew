@@ -14,19 +14,24 @@
 
 use signalsmith_stretch::Stretch;
 
-/// Build a Signalsmith stretcher with a radix-2 FFT window close to the default 120 ms window.
-/// The native preset uses arbitrary 12%-of-rate sizes; those sizes triggered a reproducible
-/// SplitFFT vector-resize SIGSEGV in the app's streamed sample-render path.
-fn configured(rate: u32) -> Stretch {
+/// Select a radix-2 window. Arbitrary 12%-of-rate sizes triggered a reproducible SplitFFT
+/// vector-resize SIGSEGV, so both renderers use powers of two. Whole-buffer renders are offline:
+/// round their window up so the analysis window is never shorter than the nominal 120 ms. The
+/// realtime stream rounds to the nearest power of two to avoid unnecessarily increasing latency.
+fn analysis_block_length(rate: u32, preserve_tonal_detail: bool) -> usize {
     let rate = rate.clamp(8_000, 384_000) as usize;
     let target = (rate * 12 / 100).max(64);
     let upper = target.next_power_of_two();
     let lower = upper / 2;
-    let block_length = if target - lower <= upper - target {
-        lower
-    } else {
+    if preserve_tonal_detail || target - lower > upper - target {
         upper
-    };
+    } else {
+        lower
+    }
+}
+
+fn configured(rate: u32, preserve_tonal_detail: bool) -> Stretch {
+    let block_length = analysis_block_length(rate, preserve_tonal_detail);
     Stretch::new(2, block_length, (block_length / 4).max(1))
 }
 
@@ -43,7 +48,7 @@ pub fn whole_formant(left: &[f32], right: &[f32], rate: u32, frames: usize, tran
     if frames == 0 || n == 0 {
         return (vec![0.0; frames], vec![0.0; frames]);
     }
-    let mut st = configured(rate);
+    let mut st = configured(rate, true);
     st.set_transpose_factor(transpose as f32, None);
     if let Some(f) = formant {
         st.set_formant_factor(f as f32, true);
@@ -108,7 +113,7 @@ pub struct Stream {
 impl Stream {
     /// A stretcher for audio at `rate` Hz.
     pub fn new(rate: u32) -> Stream {
-        Stream { st: configured(rate), rate, out: Vec::new() }
+        Stream { st: configured(rate, false), rate, out: Vec::new() }
     }
 
     /// The rate it was made for.
@@ -170,6 +175,13 @@ mod tests {
     use super::*;
     use std::f64::consts::PI;
 
+    #[test]
+    fn offline_window_rounds_up_but_realtime_window_keeps_nearest_size() {
+        assert_eq!(analysis_block_length(44_100, true), 8_192);
+        assert_eq!(analysis_block_length(44_100, false), 4_096);
+        assert_eq!(analysis_block_length(22_050, true), 4_096);
+    }
+
     fn sine(hz: f64, secs: f64, rate: u32) -> Vec<f32> {
         (0..(secs * f64::from(rate)) as usize).map(|i| ((2.0 * PI * hz * i as f64 / f64::from(rate)).sin() * 0.5) as f32).collect()
     }
@@ -226,7 +238,7 @@ mod tests {
             let s = sine(330.0, n as f64 / f64::from(rate), rate);
             let input: Vec<f32> = s.iter().flat_map(|&v| [v, -v]).collect();
             let run = |ours: bool| {
-                let mut st = configured(rate);
+                let mut st = configured(rate, true);
                 st.set_transpose_factor(t, None);
                 assert!(n >= st.input_latency());
                 let mut out = vec![0.0f32; frames * 2];

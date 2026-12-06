@@ -27,7 +27,18 @@ pub fn whole_formant(left: &[f32], right: &[f32], rate: u32, frames: usize, tran
     if frames == 0 || n == 0 {
         return (vec![0.0; frames], vec![0.0; frames]);
     }
-    let mut st = Stretch::preset_default(2, rate.max(1));
+    // Use a power-of-two analysis window rather than presetDefault's arbitrary 12%-of-rate size.
+    // This keeps the native SplitFFT configuration on its well-tested radix-2 path and avoids the
+    // vector-resize SIGSEGV seen when the default non-power-of-two window was configured.
+    let target = (rate.max(8_000) as usize * 12 / 100).max(64);
+    let upper = target.next_power_of_two();
+    let lower = upper / 2;
+    let block_length = if target - lower <= upper - target {
+        lower
+    } else {
+        upper
+    };
+    let mut st = Stretch::new(2, block_length, (block_length / 4).max(1));
     st.set_transpose_factor(transpose as f32, None);
     if let Some(f) = formant {
         st.set_formant_factor(f as f32, true);

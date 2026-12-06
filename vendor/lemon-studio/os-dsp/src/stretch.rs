@@ -14,6 +14,22 @@
 
 use signalsmith_stretch::Stretch;
 
+/// Build a Signalsmith stretcher with a radix-2 FFT window close to the default 120 ms window.
+/// The native preset uses arbitrary 12%-of-rate sizes; those sizes triggered a reproducible
+/// SplitFFT vector-resize SIGSEGV in the app's streamed sample-render path.
+fn configured(rate: u32) -> Stretch {
+    let rate = rate.clamp(8_000, 384_000) as usize;
+    let target = (rate * 12 / 100).max(64);
+    let upper = target.next_power_of_two();
+    let lower = upper / 2;
+    let block_length = if target - lower <= upper - target {
+        lower
+    } else {
+        upper
+    };
+    Stretch::new(2, block_length, (block_length / 4).max(1))
+}
+
 /// Stretches the stereo buffer `left` / `right` (`rate` Hz) to `frames` frames with its pitch multiplied by
 /// `transpose`. The result starts where the input starts: the stretcher's latency is taken out.
 pub fn whole(left: &[f32], right: &[f32], rate: u32, frames: usize, transpose: f64) -> (Vec<f32>, Vec<f32>) {
@@ -27,18 +43,7 @@ pub fn whole_formant(left: &[f32], right: &[f32], rate: u32, frames: usize, tran
     if frames == 0 || n == 0 {
         return (vec![0.0; frames], vec![0.0; frames]);
     }
-    // Use a power-of-two analysis window rather than presetDefault's arbitrary 12%-of-rate size.
-    // This keeps the native SplitFFT configuration on its well-tested radix-2 path and avoids the
-    // vector-resize SIGSEGV seen when the default non-power-of-two window was configured.
-    let target = (rate.max(8_000) as usize * 12 / 100).max(64);
-    let upper = target.next_power_of_two();
-    let lower = upper / 2;
-    let block_length = if target - lower <= upper - target {
-        lower
-    } else {
-        upper
-    };
-    let mut st = Stretch::new(2, block_length, (block_length / 4).max(1));
+    let mut st = configured(rate);
     st.set_transpose_factor(transpose as f32, None);
     if let Some(f) = formant {
         st.set_formant_factor(f as f32, true);
@@ -103,7 +108,7 @@ pub struct Stream {
 impl Stream {
     /// A stretcher for audio at `rate` Hz.
     pub fn new(rate: u32) -> Stream {
-        Stream { st: Stretch::preset_default(2, rate.max(1)), rate, out: Vec::new() }
+        Stream { st: configured(rate), rate, out: Vec::new() }
     }
 
     /// The rate it was made for.
@@ -221,7 +226,7 @@ mod tests {
             let s = sine(330.0, n as f64 / f64::from(rate), rate);
             let input: Vec<f32> = s.iter().flat_map(|&v| [v, -v]).collect();
             let run = |ours: bool| {
-                let mut st = Stretch::preset_default(2, rate);
+                let mut st = configured(rate);
                 st.set_transpose_factor(t, None);
                 assert!(n >= st.input_latency());
                 let mut out = vec![0.0f32; frames * 2];

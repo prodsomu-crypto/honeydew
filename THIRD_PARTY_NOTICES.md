@@ -451,10 +451,13 @@ SOFTWARE.
 
 ## Signalsmith Stretch (time stretching and pitch shifting: synced audio clips, drum pads and Lemon Sampler; desktop and phones)
 
-- Source: the `signalsmith-stretch` 0.1.3 crate from crates.io (<https://github.com/colinmarc/signalsmith-stretch-rs>,
-  Copyright 2024 Colin Marc) and the Signalsmith Stretch library it compiles (Copyright (c) 2022 Geraint Luff /
-  Signalsmith Audio Ltd.), unmodified.
-- License: MIT, both; the text is the clap-sys section's below, with these copyright lines.
+- Rust wrapper and bridge: `colinmarc/signalsmith-stretch-rs`, commit `92b8b438c313a727de704c6cf7cabce213e10593`, Copyright 2024 Colin Marc.
+- Native algorithm: Signalsmith Stretch, commit `88061fd4eda56a2353c5d65c74aa3f4ccf76f9da`, Copyright (c) 2022 Geraint Luff / Signalsmith Audio Ltd.
+- FFT and linear-algebra dependency: Signalsmith Linear, commit `7bb1c8f36794d6980080ce817c91f8da8fe56a66`, Copyright (c) 2025 Signalsmith Audio.
+- License: MIT for all three components; complete notices are preserved in `vendor/signalsmith-stretch-rs/LICENSE-*.txt` and `LICENSE-wrapper.md`.
+- Modified: the wrapper and upstream headers are vendored locally at `vendor/signalsmith-stretch-rs` and used by
+  `vendor/lemon-studio/os-dsp`, so CI and Android builds compile the same pinned native implementation without
+  relying on the older crates.io header snapshot.
 
 ## vst3-sys (VST3 interfaces, through Lemon Studio's VST3 host)
 

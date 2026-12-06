@@ -151,7 +151,11 @@ impl AudioPlayback {
         };
         // Host-managed plugins stay outside the graph and are not swapped. In-process external processors such as
         // Radiant own their DSP state here and must be carried across the edit just like built-in effects.
-        for entry in ours.effects.iter_mut().filter(|e| e.effect.preserve_state_on_edit()) {
+        for entry in ours
+            .effects
+            .iter_mut()
+            .filter(|e| e.effect.preserve_state_on_edit())
+        {
             let same = |other: &&mut EffectInstance| {
                 other.id == entry.id && other.effect.type_id() == entry.effect.type_id()
             };

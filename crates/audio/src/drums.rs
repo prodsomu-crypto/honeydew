@@ -571,11 +571,9 @@ pub fn hit_pitch(value: u16) -> f32 {
     (2.0 * f32::from(value) / 65535.0 - 1.0).exp2()
 }
 
-/// WSOLA grain length for the Web fallback, in source frames.
-#[cfg(any(target_arch = "wasm32", test))]
+/// WSOLA grain length for sample stretching, in source frames. A standard waveform-similarity overlap-add.
 const GRAIN: usize = 1024;
-/// How far, in frames, the Web fallback may move a grain to line it up with the audio before it.
-#[cfg(any(target_arch = "wasm32", test))]
+/// How far, in frames, WSOLA may move a grain to line it up with the audio before it.
 const SEEK: isize = 256;
 
 /// A slot's sample with its `STR1` stretch and pitch rendered: the length
@@ -615,7 +613,6 @@ fn factors(ratio: f64, semitones: f64) -> (f64, f64) {
 
 /// One channel of a source at a new pitch, resampled only as far as a render has needed it: at pitch 1 the source
 /// itself (the same values as a resample, for finite frames).
-#[cfg(any(target_arch = "wasm32", test))]
 struct Pitched {
     source: Arc<[f32]>,
     pitch: f64,
@@ -623,7 +620,6 @@ struct Pitched {
     done: Vec<f32>,
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl Pitched {
     fn new(source: &Arc<[f32]>, pitch: f64) -> Self {
         Self {
@@ -656,8 +652,9 @@ impl Pitched {
     }
 }
 
-/// A [`stretch`] rendered into a [`Stream`] in chunks so that a pad can play it as it fills. Native targets use
-/// Signalsmith Stretch for stereo-coherent time stretching; the Web build retains the bounded WSOLA fallback.
+/// A [`stretch`] rendered in order into a [`Stream`], so that a pad plays it as it fills. WSOLA first resamples
+/// to the requested pitch, then waveform-aligns overlapping grains to fit the requested length. Making it and
+/// rendering the first frames costs the same whatever the source's length (the stream's zeroing aside).
 pub struct Stretching {
     stream: Arc<Stream>,
     /// What renders it; none when it changes nothing.
@@ -665,93 +662,10 @@ pub struct Stretching {
     meta: SampleMeta,
 }
 
-enum Engine {
-    #[cfg(not(target_arch = "wasm32"))]
-    Signalsmith(SignalsmithStretch),
-    #[cfg(target_arch = "wasm32")]
-    Wsola(Wsola),
-}
+type Engine = Wsola;
 
-impl Engine {
-    fn new(sample: &SampleData, ratio: f64, pitch: f64, frames: usize) -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let _ = ratio;
-            Self::Signalsmith(SignalsmithStretch::new(sample, pitch, frames))
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            Self::Wsola(Wsola::new(sample, ratio, pitch, frames))
-        }
-    }
-
-    fn render(&mut self, from: usize, upto: usize) -> (Vec<f32>, Option<Vec<f32>>) {
-        match self {
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::Signalsmith(engine) => engine.render(from, upto),
-            #[cfg(target_arch = "wasm32")]
-            Self::Wsola(engine) => engine.render(from, upto),
-        }
-    }
-}
-
-/// Native, stereo-linked Signalsmith render. The engine produces the whole buffer on the first fill, then the
-/// completed channels are copied into the atomic stream in the requested chunks. Source Arcs are released as soon
-/// as rendering finishes, and the completed buffer is released after the stream's final chunk is published.
-#[cfg(not(target_arch = "wasm32"))]
-struct SignalsmithStretch {
-    left: Option<Arc<[f32]>>,
-    right: Option<Arc<[f32]>>,
-    sample_rate: u32,
-    frames: usize,
-    pitch: f64,
-    stereo: bool,
-    rendered: Option<(Vec<f32>, Vec<f32>)>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl SignalsmithStretch {
-    fn new(sample: &SampleData, pitch: f64, frames: usize) -> Self {
-        Self {
-            left: Some(sample.left.clone()),
-            right: sample.right.clone(),
-            sample_rate: sample.sample_rate,
-            frames,
-            pitch,
-            stereo: sample.right.is_some(),
-            rendered: None,
-        }
-    }
-
-    fn render(&mut self, from: usize, upto: usize) -> (Vec<f32>, Option<Vec<f32>>) {
-        if self.rendered.is_none() {
-            let (left, right) = {
-                let source_left = self.left.as_deref().expect("stretch source is present");
-                let source_right = self.right.as_deref().unwrap_or(source_left);
-                os_dsp::stretch::whole(
-                    source_left,
-                    source_right,
-                    self.sample_rate,
-                    self.frames,
-                    self.pitch,
-                )
-            };
-            self.left = None;
-            self.right = None;
-            self.rendered = Some((left, if self.stereo { right } else { Vec::new() }));
-        }
-
-        let (left, right) = self.rendered.as_ref().expect("stretch render is present");
-        (
-            left[from..upto].to_vec(),
-            self.stereo.then(|| right[from..upto].to_vec()),
-        )
-    }
-}
-
-/// The Web fallback: pitch by resampling, then length by WSOLA at ratio·pitch. Its grain positions are shared across
-/// channels; the browser target does not build the native Signalsmith C++ library.
-#[cfg(any(target_arch = "wasm32", test))]
+/// The [`Stretching`] engine: the pitch by resampling, then the length by WSOLA at ratio·pitch, its grains placed
+/// on the left channel and shared by both. The source resamples as far as the frames rendered need.
 struct Wsola {
     /// The source at the new pitch, left then right.
     source: (Pitched, Option<Pitched>),
@@ -804,14 +718,11 @@ impl Stretching {
     /// Renders the frames up to `upto` (at most the length) not written yet, and publishes them.
     pub fn fill(&mut self, upto: usize) {
         let (from, upto) = (self.stream.filled(), upto.min(self.stream.frames()));
-        let (left, right) = match self.engine.as_mut() {
-            Some(engine) if from < upto => engine.render(from, upto),
-            _ => return,
+        let Some(engine) = self.engine.as_mut().filter(|_| from < upto) else {
+            return;
         };
+        let (left, right) = engine.render(from, upto);
         self.stream.push(&left, right.as_deref());
-        if self.stream.filled() == self.stream.frames() {
-            self.engine.take();
-        }
     }
 
     /// The whole render: what is left of it rendered now, [`STREAM_FRAMES`] at a time, read back from the stream.
@@ -834,7 +745,6 @@ impl Stretching {
     }
 }
 
-#[cfg(any(target_arch = "wasm32", test))]
 impl Wsola {
     fn new(sample: &SampleData, ratio: f64, pitch: f64, frames: usize) -> Self {
         let right = sample

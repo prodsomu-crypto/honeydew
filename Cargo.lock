@@ -2018,6 +2018,7 @@ dependencies = [
  "cpal",
  "crossbeam-channel",
  "ogg",
+ "os-dsp",
  "os-engine",
  "rusty_mp3",
  "symphonia 0.5.5",

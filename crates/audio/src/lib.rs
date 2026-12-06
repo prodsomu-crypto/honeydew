@@ -314,10 +314,7 @@ mod common_module_tests {
         // The host boundary must not truncate them or alter the sign bit of zero.
         let small = 1.0e-35;
         let mut full_wet = CommonModule::default();
-        assert_eq!(
-            full_wet.frame((0.0, 0.0), (small, -small)),
-            (small, -small)
-        );
+        assert_eq!(full_wet.frame((0.0, 0.0), (small, -small)), (small, -small));
 
         let mut mixed = CommonModule::default();
         mixed.set_parameter(0x7fc1, 0.5).unwrap();
@@ -329,7 +326,10 @@ mod common_module_tests {
         let negative_zero = -0.0_f32;
         let mut untouched = CommonModule::default();
         assert_eq!(
-            untouched.frame((0.0, 0.0), (negative_zero, 0.0)).0.to_bits(),
+            untouched
+                .frame((0.0, 0.0), (negative_zero, 0.0))
+                .0
+                .to_bits(),
             negative_zero.to_bits()
         );
     }

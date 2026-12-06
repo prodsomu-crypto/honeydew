@@ -667,14 +667,19 @@ enum Engine {
     Wsola(Wsola),
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn use_signalsmith(sample_rate: u32, pitch: f64, android_target: bool) -> bool {
+    sample_rate >= 22_050 && (!android_target || pitch == 1.0)
+}
+
 impl Engine {
     fn new(sample: &SampleData, ratio: f64, pitch: f64, frames: usize) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // Keep the native Signalsmith path within the sample-rate range covered by its pitch-render tests
-            // (22.05 kHz and above). Lower-rate recordings use the safe Rust renderer; this avoids the native
-            // SIMD crash reproduced with an 8 kHz sample.
-            if sample.sample_rate >= 22_050 {
+            // Android uses the Rust pitch renderer at every sample rate: we cannot runtime-test the native
+            // SIMD pitch path on the target device, and it has already crashed on an 8 kHz input in CI.
+            // Other native targets use Signalsmith only in the sample-rate range covered by its pitch tests.
+            if use_signalsmith(sample.sample_rate, pitch, cfg!(target_os = "android")) {
                 Self::Signalsmith(SignalsmithStretch::new(sample, pitch, frames))
             } else {
                 Self::Wsola(Wsola::new(sample, ratio, pitch, frames))
@@ -919,6 +924,15 @@ mod tests {
     fn resampled(render: &Wsola) -> usize {
         let right = render.source.1.as_ref().map_or(0, |r| r.done.len());
         render.source.0.done.len() + right
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn native_engine_selection_avoids_android_pitch_and_low_rate_signalsmith() {
+        assert!(!use_signalsmith(8_000, 2.0, false));
+        assert!(!use_signalsmith(44_100, 2.0, true));
+        assert!(use_signalsmith(44_100, 1.0, true));
+        assert!(use_signalsmith(44_100, 2.0, false));
     }
 
     #[test]

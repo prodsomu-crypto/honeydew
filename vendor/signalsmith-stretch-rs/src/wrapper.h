@@ -4,7 +4,13 @@
 #include <stddef.h>
 #include <stdbool.h>
 
-#define EXPORT __attribute__((visibility("default")))
+// The wrapper is linked statically into Honeydew. MSVC doesn't support GCC's
+// visibility attribute, and no DLL exports are needed on Windows.
+#if defined(_MSC_VER)
+#  define EXPORT
+#else
+#  define EXPORT __attribute__((visibility("default")))
+#endif
 
 #ifdef __cplusplus
 extern "C" {

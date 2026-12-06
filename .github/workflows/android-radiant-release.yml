@@ -7,6 +7,7 @@ on:
     paths:
       - 'crates/audio/**'
       - 'vendor/radiant-adapter/**'
+      - 'vendor/lemon-studio/os-dsp/**'
       - 'vendor/radiant-engine'
       - 'vendor/signalsmith-stretch-rs/**'
       - 'src/ui/rack/**'

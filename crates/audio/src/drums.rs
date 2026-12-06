@@ -668,8 +668,11 @@ enum Engine {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn use_signalsmith(sample_rate: u32, pitch: f64, android_target: bool) -> bool {
-    sample_rate >= 22_050 && (!android_target || pitch == 1.0)
+fn use_signalsmith(sample_rate: u32, pitch: f64, android_target: bool, stereo: bool) -> bool {
+    // Signalsmith is reserved for stereo sources, where its linked analysis prevents the channel-to-channel
+    // phase warble that the Rust WSOLA fallback can introduce. Mono one-shots use WSOLA: this also avoids the
+    // native crash reproduced when a built-in mono Kick is streamed at a 2x ratio.
+    stereo && sample_rate >= 22_050 && (!android_target || pitch == 1.0)
 }
 
 impl Engine {
@@ -679,7 +682,7 @@ impl Engine {
             // Android uses the Rust pitch renderer at every sample rate: we cannot runtime-test the native
             // SIMD pitch path on the target device, and it has already crashed on an 8 kHz input in CI.
             // Other native targets use Signalsmith only in the sample-rate range covered by its pitch tests.
-            if use_signalsmith(sample.sample_rate, pitch, cfg!(target_os = "android")) {
+            if use_signalsmith(sample.sample_rate, pitch, cfg!(target_os = "android"), sample.right.is_some()) {
                 Self::Signalsmith(SignalsmithStretch::new(sample, pitch, frames))
             } else {
                 Self::Wsola(Wsola::new(sample, ratio, pitch, frames))
@@ -929,10 +932,11 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn native_engine_selection_avoids_android_pitch_and_low_rate_signalsmith() {
-        assert!(!use_signalsmith(8_000, 2.0, false));
-        assert!(!use_signalsmith(44_100, 2.0, true));
-        assert!(use_signalsmith(44_100, 1.0, true));
-        assert!(use_signalsmith(44_100, 2.0, false));
+        assert!(!use_signalsmith(8_000, 2.0, false, true));
+        assert!(!use_signalsmith(44_100, 2.0, true, true));
+        assert!(use_signalsmith(44_100, 1.0, true, true));
+        assert!(use_signalsmith(44_100, 2.0, false, true));
+        assert!(!use_signalsmith(44_100, 1.0, false, false));
     }
 
     #[test]

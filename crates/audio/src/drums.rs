@@ -952,7 +952,11 @@ mod tests {
             let mut render = Stretching::new(&sample, 1.0, 12.0);
 
             render.fill(STREAM_FRAMES);
-            assert_eq!(render.stream().filled(), STREAM_FRAMES, "rate {sample_rate}");
+            assert_eq!(
+                render.stream().filled(),
+                STREAM_FRAMES,
+                "rate {sample_rate}"
+            );
             render.fill(16_000);
             assert_eq!(render.stream().filled(), 16_000, "rate {sample_rate}");
 

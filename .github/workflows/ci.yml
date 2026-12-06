@@ -44,16 +44,39 @@ jobs:
           length_status=$?
           timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
           pitch_status=$?
+
+          # Isolate the workspace SIGSEGV in the drum-strip Stretch/cache-sharing path under gdb.
+          timeout 600s cargo test -p honeydew --lib --no-run
+          compile_status=$?
+          if [[ $compile_status -eq 0 ]]; then
+            test_binary=$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew-[0-9a-f]*' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)
+            if [[ -n "$test_binary" ]]; then
+              timeout 600s gdb --batch --return-child-result \
+                -ex 'set pagination off' \
+                -ex 'run' \
+                -ex 'thread apply all bt full' \
+                --args "$test_binary" \
+                'app::tests::editor_wiring::a_second_pad_on_the_same_file_and_ratio_shares_the_render_and_rebuilds_at_once' \
+                --exact --test-threads=1 --nocapture
+              sharing_status=$?
+            else
+              echo "::error::Could not locate the honeydew unit-test binary for the gdb isolation run."
+              sharing_status=1
+            fi
+          else
+            sharing_status=$compile_status
+          fi
           {
-            echo "## Focused pitch regression results"
+            echo "## Focused pitch and render-sharing regression results"
             echo "| Test | Exit status |"
             echo "|---|---:|"
-            echo "| Streamed WSOLA renderer | $native_status |"
+            echo "| Streamed low-rate pitch renderer | $native_status |"
             echo "| Length-changing audio edit | $length_status |"
             echo "| Pitched clip edit/save | $pitch_status |"
+            echo "| Two-pad shared render (gdb) | $sharing_status |"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ $native_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 ]]; then
-            echo "::error::One or more focused pitch/audio-edit tests failed. All three were attempted; inspect the logs above."
+          if [[ $native_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 || $sharing_status -ne 0 ]]; then
+            echo "::error::One or more focused pitch/render-sharing regressions failed. Inspect the gdb backtrace for the shared-render test."
             exit 1
           fi
 

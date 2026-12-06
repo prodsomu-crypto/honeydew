@@ -292,6 +292,11 @@ pub trait ExternalEffect: Send {
         let _ = key;
         self.process(left, right, context);
     }
+    /// Whether this processor's live state belongs to this wrapper and should move into a replacement audio graph.
+    /// Host-managed third-party plugin instances stay with their host and default to false.
+    fn preserve_state_on_edit(&self) -> bool {
+        false
+    }
     /// Clears its tails and delay lines (ResetSound).
     fn reset(&mut self);
     /// A controller plugin's output (0…1) as its last block left it, which its link sets its target to; `None` for

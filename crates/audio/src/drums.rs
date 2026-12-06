@@ -682,7 +682,12 @@ impl Engine {
             // Android uses the Rust pitch renderer at every sample rate: we cannot runtime-test the native
             // SIMD pitch path on the target device, and it has already crashed on an 8 kHz input in CI.
             // Other native targets use Signalsmith only in the sample-rate range covered by its pitch tests.
-            if use_signalsmith(sample.sample_rate, pitch, cfg!(target_os = "android"), sample.right.is_some()) {
+            if use_signalsmith(
+                sample.sample_rate,
+                pitch,
+                cfg!(target_os = "android"),
+                sample.right.is_some(),
+            ) {
                 Self::Signalsmith(SignalsmithStretch::new(sample, pitch, frames))
             } else {
                 Self::Wsola(Wsola::new(sample, ratio, pitch, frames))

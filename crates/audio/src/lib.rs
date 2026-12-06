@@ -261,14 +261,38 @@ impl CommonModule {
         self.current_mix += (self.mix - self.current_mix) * 0.001;
         self.current_pan = flush(self.current_pan + (self.wet_pan - self.current_pan) * 0.001);
         if self.current_mix == 1.0 && self.current_pan == 0.5 {
-            return (wet_l, wet_r);
+            return (flush(wet_l), flush(wet_r));
         }
         let wet_left = (2.0 - 2.0 * self.current_pan).min(1.0);
         let wet_right = (2.0 * self.current_pan).min(1.0);
         (
-            dry_l + (wet_l - dry_l) * self.current_mix * wet_left,
-            dry_r + (wet_r - dry_r) * self.current_mix * wet_right,
+            flush(dry_l + (wet_l - dry_l) * self.current_mix * wet_left),
+            flush(dry_r + (wet_r - dry_r) * self.current_mix * wet_right),
         )
+    }
+}
+
+#[cfg(test)]
+mod common_module_tests {
+    use super::CommonModule;
+
+    #[test]
+    fn common_output_flushes_subnormals_after_gain_and_mix() {
+        let mut gain_only = CommonModule::default();
+        gain_only.set_parameter(0x7fc0, 0.0).unwrap();
+        assert_eq!(
+            gain_only.frame((0.0, 0.0), (1.0e-40, -1.0e-40)),
+            (0.0, 0.0),
+            "post gain must not reintroduce subnormal output samples"
+        );
+
+        let mut mixed = CommonModule::default();
+        mixed.set_parameter(0x7fc1, 0.5).unwrap();
+        assert_eq!(
+            mixed.frame((1.0e-40, -1.0e-40), (0.0, 0.0)),
+            (0.0, 0.0),
+            "the dry/wet mix must not leak subnormal output samples"
+        );
     }
 }
 

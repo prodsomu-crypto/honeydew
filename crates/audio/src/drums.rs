@@ -662,103 +662,21 @@ pub struct Stretching {
 }
 
 enum Engine {
-    #[cfg(not(target_arch = "wasm32"))]
-    Signalsmith(SignalsmithStretch),
     Wsola(Wsola),
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn use_signalsmith(sample_rate: u32, pitch: f64, android_target: bool, stereo: bool) -> bool {
-    // Signalsmith is reserved for stereo sources, where its linked analysis prevents the channel-to-channel
-    // phase warble that the Rust WSOLA fallback can introduce. Mono one-shots use WSOLA: this also avoids the
-    // native crash reproduced when a built-in mono Kick is streamed at a 2x ratio.
-    stereo && sample_rate >= 22_050 && (!android_target || pitch == 1.0)
 }
 
 impl Engine {
     fn new(sample: &SampleData, ratio: f64, pitch: f64, frames: usize) -> Self {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            // Android uses the Rust pitch renderer at every sample rate: we cannot runtime-test the native
-            // SIMD pitch path on the target device, and it has already crashed on an 8 kHz input in CI.
-            // Other native targets use Signalsmith only in the sample-rate range covered by its pitch tests.
-            if use_signalsmith(
-                sample.sample_rate,
-                pitch,
-                cfg!(target_os = "android"),
-                sample.right.is_some(),
-            ) {
-                Self::Signalsmith(SignalsmithStretch::new(sample, pitch, frames))
-            } else {
-                Self::Wsola(Wsola::new(sample, ratio, pitch, frames))
-            }
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            Self::Wsola(Wsola::new(sample, ratio, pitch, frames))
-        }
+        // Keep sample rendering on the bounded Rust implementation on every target. The native
+        // Signalsmith path has produced reproducible SIGSEGVs while configuring its FFT for
+        // streamed stereo renders; a target-specific sample-rate guard did not contain it.
+        Self::Wsola(Wsola::new(sample, ratio, pitch, frames))
     }
 
     fn render(&mut self, from: usize, upto: usize) -> (Vec<f32>, Option<Vec<f32>>) {
         match self {
-            #[cfg(not(target_arch = "wasm32"))]
-            Self::Signalsmith(engine) => engine.render(from, upto),
             Self::Wsola(engine) => engine.render(from, upto),
         }
-    }
-}
-
-/// Native, stereo-linked Signalsmith render. The engine produces the whole buffer on the first fill, then the
-/// completed channels are copied into the atomic stream in the requested chunks. Source Arcs are released as soon
-/// as rendering finishes, and the completed buffer is released after the stream's final chunk is published.
-#[cfg(not(target_arch = "wasm32"))]
-struct SignalsmithStretch {
-    left: Option<Arc<[f32]>>,
-    right: Option<Arc<[f32]>>,
-    sample_rate: u32,
-    frames: usize,
-    pitch: f64,
-    stereo: bool,
-    rendered: Option<(Vec<f32>, Vec<f32>)>,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl SignalsmithStretch {
-    fn new(sample: &SampleData, pitch: f64, frames: usize) -> Self {
-        Self {
-            left: Some(sample.left.clone()),
-            right: sample.right.clone(),
-            sample_rate: sample.sample_rate,
-            frames,
-            pitch,
-            stereo: sample.right.is_some(),
-            rendered: None,
-        }
-    }
-
-    fn render(&mut self, from: usize, upto: usize) -> (Vec<f32>, Option<Vec<f32>>) {
-        if self.rendered.is_none() {
-            let (left, right) = {
-                let source_left = self.left.as_deref().expect("stretch source is present");
-                let source_right = self.right.as_deref().unwrap_or(source_left);
-                os_dsp::stretch::whole(
-                    source_left,
-                    source_right,
-                    self.sample_rate,
-                    self.frames,
-                    self.pitch,
-                )
-            };
-            self.left = None;
-            self.right = None;
-            self.rendered = Some((left, if self.stereo { right } else { Vec::new() }));
-        }
-
-        let (left, right) = self.rendered.as_ref().expect("stretch render is present");
-        (
-            left[from..upto].to_vec(),
-            self.stereo.then(|| right[from..upto].to_vec()),
-        )
     }
 }
 
@@ -899,8 +817,15 @@ impl Wsola {
     /// best continue the grain before it.
     fn grains(&mut self, last: usize) {
         let hop = GRAIN / 2;
-        let data = &self.source.0;
-        let at = |i: isize| usize::try_from(i).map_or(0.0, |i| data.get(i));
+        let (left, right) = (&self.source.0, &self.source.1);
+        let score_channel = |data: &Pitched, start: isize, natural: isize| -> f32 {
+            (0..hop as isize)
+                .map(|n| {
+                    let at = |i: isize| usize::try_from(i).map_or(0.0, |i| data.get(i));
+                    at(start + n) * at(natural + n)
+                })
+                .sum()
+        };
         while self.starts.len() <= last {
             let j = self.starts.len();
             let nominal = ((j * hop) as f64 / self.factor) as isize - hop as isize;
@@ -909,10 +834,13 @@ impl Wsola {
                 continue;
             };
             let natural = previous + hop as isize;
+            // Use the same source offset for both channels, but let both channels contribute to
+            // the alignment score. This preserves stereo timing without invoking native SIMD code.
             let score = |start: isize| -> f32 {
-                (0..hop as isize)
-                    .map(|n| at(start + n) * at(natural + n))
-                    .sum()
+                score_channel(left, start, natural)
+                    + right
+                        .as_ref()
+                        .map_or(0.0, |channel| score_channel(channel, start, natural))
             };
             let best = (nominal - SEEK..=nominal + SEEK)
                 .map(|start| (start, score(start)))
@@ -934,14 +862,24 @@ mod tests {
         render.source.0.done.len() + right
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    fn native_engine_selection_avoids_android_pitch_and_low_rate_signalsmith() {
-        assert!(!use_signalsmith(8_000, 2.0, false, true));
-        assert!(!use_signalsmith(44_100, 2.0, true, true));
-        assert!(use_signalsmith(44_100, 1.0, true, true));
-        assert!(use_signalsmith(44_100, 2.0, false, true));
-        assert!(!use_signalsmith(44_100, 1.0, false, false));
+    fn every_native_sample_stretch_uses_the_safe_rust_engine() {
+        for (sample_rate, stereo, semitones) in [
+            (8_000, false, 12.0),
+            (22_050, true, 0.0),
+            (44_100, true, 7.0),
+            (96_000, false, -12.0),
+        ] {
+            let left: Arc<[f32]> = (0..4096).map(|i| (i as f32 * 0.03).sin()).collect();
+            let sample = SampleData {
+                sample_rate,
+                right: stereo.then(|| left.clone()),
+                left,
+                ..Default::default()
+            };
+            let engine = Engine::new(&sample, 1.7, 2.0f64.powf(semitones / 12.0), 6963);
+            assert!(matches!(engine, Engine::Wsola(_)));
+        }
     }
 
     #[test]

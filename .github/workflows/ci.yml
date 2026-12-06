@@ -42,6 +42,8 @@ jobs:
           native_status=$?
           timeout 600s cargo test -p honeydew-audio --test drums a_stretch_streamed_in_pieces_renders_what_the_whole_stretch_renders -- --exact --test-threads=1 --nocapture
           stereo_stretch_status=$?
+          timeout 600s cargo test -p honeydew-audio --test drums a_synced_loop_stretches_to_its_length_and_keeps_its_tones -- --exact --test-threads=1 --nocapture
+          tonal_stretch_status=$?
           timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output -- --exact --test-threads=1 --nocapture
           length_status=$?
           timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
@@ -74,11 +76,12 @@ jobs:
             echo "|---|---:|"
             echo "| Streamed low-rate pitch renderer | $native_status |"
             echo "| Stereo streamed sample stretching | $stereo_stretch_status |"
+            echo "| Stereo tonal preservation | $tonal_stretch_status |"
             echo "| Length-changing audio edit | $length_status |"
             echo "| Pitched clip edit/save | $pitch_status |"
             echo "| Two-pad shared render (gdb) | $sharing_status |"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ $native_status -ne 0 || $stereo_stretch_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 || $sharing_status -ne 0 ]]; then
+          if [[ $native_status -ne 0 || $stereo_stretch_status -ne 0 || $tonal_stretch_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 || $sharing_status -ne 0 ]]; then
             echo "::error::One or more focused pitch/stereo-stretch/render-sharing regressions failed. Inspect the test logs and gdb backtrace."
             exit 1
           fi

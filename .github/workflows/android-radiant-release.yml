@@ -8,6 +8,7 @@ on:
       - 'crates/audio/**'
       - 'vendor/radiant-adapter/**'
       - 'vendor/radiant-engine'
+      - 'vendor/signalsmith-stretch-rs/**'
       - 'src/ui/rack/**'
       - 'src/ui/rack.rs'
       - 'src/ui/modules_browser.rs'

@@ -1098,7 +1098,12 @@ fn a_z_lists_every_entry_by_its_name_naturally_with_no_sections() {
     assert_eq!(az.len(), entries.count());
     assert_eq!(
         &az[..4],
-        ["3x Osc", "Aether (exciter)", "Analyzer", "Apex Limiter (limiter)"]
+        [
+            "3x Osc",
+            "Aether (exciter)",
+            "Analyzer",
+            "Apex Limiter (limiter)"
+        ]
     );
     let at = |name| az.iter().position(|n| *n == name).unwrap();
     assert_eq!(

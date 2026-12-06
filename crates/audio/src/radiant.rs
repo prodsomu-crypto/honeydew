@@ -68,6 +68,10 @@ impl RadiantEffectHost {
 }
 
 impl ExternalEffect for RadiantEffectHost {
+    fn preserve_state_on_edit(&self) -> bool {
+        true
+    }
+
     fn set_parameter(&mut self, rack_index: usize, value: f32) {
         // Rack index 0 is Enable and is deliberately not forwarded by AudioEffect::external.
         if let Some(dsp_index) = rack_index.checked_sub(1) {

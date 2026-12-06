@@ -14,3 +14,8 @@ The native headers are refreshed from:
 The headers are kept locally so CI and Android builds use exactly the same
 source without depending on nested Git submodules or a moving upstream branch.
 Original MIT notices are preserved in the adjacent license files.
+
+The wrapper constructs each stretcher with a fixed seed (0) instead of using
+`std::random_device`. This makes offline clip rendering reproducible across
+instances and prevents identical tempo-sync operations from producing different
+waveforms due to phase randomisation.

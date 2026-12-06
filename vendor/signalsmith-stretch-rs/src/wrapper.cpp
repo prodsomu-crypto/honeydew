@@ -38,8 +38,13 @@ public:
 };
 
 struct signalsmith_stretch {
+    // Stretch's default constructor seeds its phase randomiser from random_device.
+    // A fixed seed makes repeated offline renders deterministic, so cached/streamed
+    // renders of the same clip are identical on every platform.
     signalsmith::stretch::SignalsmithStretch<float> instance;
     int channel_count;
+
+    signalsmith_stretch() : instance(0), channel_count(0) {}
 };
 
 signalsmith_stretch_t *signalsmith_stretch_create(int channel_count, size_t block_length, size_t interval) {

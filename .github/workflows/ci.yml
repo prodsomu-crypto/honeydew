@@ -44,6 +44,32 @@ jobs:
           length_status=$?
           timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
           pitch_status=$?
+          if [[ $native_status -ne 0 ]]; then
+            test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew_audio-*' | head -n 1)"
+            if [[ -n "$test_bin" ]]; then
+              echo "## Native stretcher SIGSEGV backtrace"
+              timeout 90s gdb --batch --quiet \\
+                -ex "set pagination off" \\
+                -ex "set debuginfod enabled off" \\
+                -ex "handle SIGSEGV stop print nopass" \\
+                -ex run \\
+                -ex "thread apply all bt full" \\
+                --args "$test_bin" 'drums::tests::streamed_pitch_render_is_safe_across_multiple_fills' --exact --test-threads=1 --nocapture
+            fi
+          fi
+          if [[ $pitch_status -ne 0 ]]; then
+            test_bin="$(find target/debug/deps -maxdepth 1 -type f -executable -name 'honeydew-*' | head -n 1)"
+            if [[ -n "$test_bin" ]]; then
+              echo "## Pitched-clip SIGSEGV backtrace"
+              timeout 90s gdb --batch --quiet \\
+                -ex "set pagination off" \\
+                -ex "set debuginfod enabled off" \\
+                -ex "handle SIGSEGV stop print nopass" \\
+                -ex run \\
+                -ex "thread apply all bt full" \\
+                --args "$test_bin" 'app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source' --exact --test-threads=1 --nocapture
+            fi
+          fi
           {
             echo "## Focused pitch regression results"
             echo "| Test | Exit status |"

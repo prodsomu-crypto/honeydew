@@ -12,9 +12,30 @@ use crate::song::{Channel, LaneKind, ModuleInstance, Song};
 use honeydew_audio::dwp::{Cstm, Zone};
 use honeydew_audio::stream::Pcm;
 
-/// Hands every sample `song` plays to `refs`, channel by channel.
+/// Hands every active playback sample of `song` to `refs`, channel by channel.
 pub(crate) fn walk(song: &Song, refs: &mut Refs) {
+    walk_mode(song, refs, true);
+}
+
+/// Hands all original source assets plus valid freeze files to `refs`: project archives need both
+/// the rendered cache and the editable source samples, even though playback loads only one of them.
+pub(crate) fn walk_archive(song: &Song, refs: &mut Refs) {
+    walk_mode(song, refs, false);
+}
+
+fn walk_mode(song: &Song, refs: &mut Refs, playback_only: bool) {
+    let fingerprint = crate::freeze::fingerprint(song);
     for channel in &song.channels {
+        if let Some(freeze) = channel.file.freeze.as_ref().filter(|f| f.fingerprint == fingerprint) {
+            refs.add_frozen_sample(ContentPath::Shorthand {
+                root: ContentRoot::User,
+                relative: freeze.relative_path.clone(),
+            });
+            // Playback skips the original rack sources; project archives keep them for later unfreezing.
+            if playback_only {
+                continue;
+            }
+        }
         drum_slots(channel, refs);
         dw_zones(channel, refs);
         audio_clips(channel, refs);

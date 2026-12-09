@@ -3,7 +3,9 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use honeydew_audio::device::AudioCommand;
 
@@ -14,7 +16,7 @@ use crate::project_files::{MESSAGE_TAG, PresetSource};
 use crate::sample_cache::SampleKey;
 use crate::smf::{self, import::ImportOpts};
 use crate::song::{
-    Channel, ChannelKind, DrumGrid, DrumKit, Lane, LaneKind, PPQ, SamplerSlot, Song,
+    Channel, ChannelKind, DrumGrid, DrumKit, Lane, LaneKind, PPQ, SamplerSlot, Song, TrackFreeze,
 };
 use crate::ui::clips::{ClipRef, Emptied};
 use crate::ui::preview::ClipKey;
@@ -31,6 +33,13 @@ const REPLACE_TAG: &str = "replace sample";
 const BURNING: &str = "Burning notes to track...";
 /// The channel names the question lists, then `and N more`.
 const LISTED: usize = 4;
+
+/// An offline track render running away from the UI and audio callback.
+pub(super) struct FreezeJob {
+    channel_id: i32,
+    tick: u64,
+    receiver: Receiver<Result<TrackFreeze, String>>,
+}
 
 /// A question the track menu asked, until it is answered. The channel is named by its id, which no index shift
 /// changes.
@@ -268,9 +277,146 @@ fn delete_question(song: &Song, index: usize) -> &'static str {
 }
 
 impl HoneydewApp {
+    fn track_freeze_op(&mut self, channel: usize, op: TrackOp, tick: u64) {
+        if op == TrackOp::Unfreeze {
+            if let Some(channel) = self.song.channels.get_mut(channel)
+                && channel.file.freeze.take().is_some()
+            {
+                self.song_edited(SongEdit::Final, tick);
+                self.flash = Some(("Track unfrozen".into(), self.now));
+            }
+            return;
+        }
+        if self.freeze_job.is_some() {
+            self.flash = Some(("A track freeze is already running".into(), self.now));
+            return;
+        }
+        let Some(channel) = self.song.channels.get(channel) else {
+            return;
+        };
+        let has_live_input = self.song.channels.iter().any(|source| {
+            source.file.record_armed
+                || source.file.input_monitoring
+                || source.file.midi_input.device.is_some()
+                || source.file.midi_input.channel.is_some()
+        });
+        if channel.kind == ChannelKind::Master
+            || channel.kind == ChannelKind::EffectTrack
+            || has_live_input
+            || !channel.file.modulations.is_empty()
+        {
+            self.flash = Some(("This track depends on live input or external modulation and cannot be frozen".into(), self.now));
+            return;
+        }
+        let Some(user_dir) = self.files.disk_user_dir().map(Path::to_owned) else {
+            self.flash = Some(("Track freezing requires project files stored on disk".into(), self.now));
+            return;
+        };
+        let channel_id = channel.id;
+        let sample_rate = self.audio.sample_rate().unwrap_or_else(|| {
+            if self.song.sample_rate > 0 {
+                self.song.sample_rate
+            } else {
+                44_100
+            }
+        });
+        let song = self.song.clone();
+        let samples = self.audio.samples.clone();
+        let fingerprint = crate::freeze::fingerprint(&song);
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_nanos());
+        let relative_path = format!(
+            "My Samples/Honeydew Freezes/{:08x}-{fingerprint:016x}-{nonce:x}.wav",
+            channel_id as u32
+        );
+        let destination = user_dir.join(&relative_path);
+        let temporary = destination.with_extension("wav.tmp");
+        let (sender, receiver) = mpsc::channel();
+        let worker_relative = relative_path.clone();
+        let spawned = std::thread::Builder::new()
+            .name(format!("freeze-track-{channel_id}"))
+            .spawn(move || {
+                let result = (|| {
+                    let parent = destination.parent().ok_or_else(|| "Invalid freeze path".to_owned())?;
+                    std::fs::create_dir_all(parent)
+                        .map_err(|error| format!("Could not create freeze folder: {error}"))?;
+                    let freeze = crate::render::freeze_track_to_file(
+                        &song,
+                        &samples,
+                        channel_id,
+                        sample_rate,
+                        worker_relative,
+                        &temporary,
+                    )?;
+                    if let Err(error) = std::fs::rename(&temporary, &destination) {
+                        let _ = std::fs::remove_file(&temporary);
+                        return Err(format!("Could not store freeze file: {error}"));
+                    }
+                    Ok(freeze)
+                })();
+                let _ = sender.send(result);
+            });
+        if let Err(error) = spawned {
+            self.flash = Some((format!("Could not start track freeze: {error}"), self.now));
+            return;
+        }
+        self.freeze_job = Some(FreezeJob {
+            channel_id,
+            tick,
+            receiver,
+        });
+        self.flash = Some(("Freezing track…".into(), self.now));
+    }
+
+    /// Polls the offline render without blocking the UI. A completed freeze is applied only if
+    /// the sound-affecting project fingerprint still matches the render's starting snapshot.
+    pub(super) fn poll_freeze(&mut self, ctx: &egui::Context) {
+        let pending = self.freeze_job.as_ref().map(|job| job.receiver.try_recv());
+        match pending {
+            None => {}
+            Some(Err(TryRecvError::Empty)) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+            Some(Err(TryRecvError::Disconnected)) => {
+                self.freeze_job = None;
+                self.flash = Some(("Track freeze worker stopped unexpectedly".into(), self.now));
+            }
+            Some(Ok(result)) => {
+                let Some(job) = self.freeze_job.take() else {
+                    return;
+                };
+                match result {
+                    Ok(freeze) if freeze.fingerprint == crate::freeze::fingerprint(&self.song) => {
+                        if let Some(channel) = self.song.channels.iter_mut().find(|c| c.id == job.channel_id) {
+                            channel.file.freeze = Some(freeze);
+                            self.song_edited(SongEdit::Final, job.tick);
+                            self.flash = Some(("Track frozen · 24-bit PCM".into(), self.now));
+                        } else {
+                            self.flash = Some(("Track was removed before freezing finished".into(), self.now));
+                        }
+                    }
+                    Ok(freeze) => {
+                        if let Some(user) = self.files.disk_user_dir() {
+                            let _ = std::fs::remove_file(user.join(freeze.relative_path));
+                        }
+                        self.flash = Some(("Track changed during rendering; freeze was discarded".into(), self.now));
+                    }
+                    Err(error) => {
+                        self.flash = Some((format!("Track freeze failed: {error}"), self.now));
+                    }
+                }
+            }
+        }
+    }
+
     /// Carries out the track menu's `op` for track `lane` of channel `channel`. `tick` is the transport position
     /// before the edit. Each song change is one undo step; `Insert Channel` is [`Self::insert_channel`].
     pub(super) fn track_op(&mut self, channel: usize, lane: usize, op: TrackOp, tick: u64) {
+        if matches!(op, TrackOp::Freeze | TrackOp::Unfreeze) {
+            self.track_freeze_op(channel, op, tick);
+            return;
+        }
         let Some(ch) = self.song.channels.get_mut(channel) else {
             return;
         };
@@ -375,6 +521,8 @@ impl HoneydewApp {
                 self.add_automation_track(channel, pitch, tick)
             }
             // Disabled in the menu (see `TrackOp`).
+            // Handled before borrowing the channel at the top of this method.
+            TrackOp::Freeze | TrackOp::Unfreeze => {}
             TrackOp::SyncAllSamples => {}
             // The playlist lets go of a selected clip that no longer shows (`Clips::show`); the audio never reads it:
             // an undo step with no rebuild.

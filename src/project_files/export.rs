@@ -493,7 +493,7 @@ impl ProjectFiles {
             let named = ["dwp", "sfz", "sfzh"];
             (ext.is_some_and(|e| named.iter().any(|x| e.eq_ignore_ascii_case(x)))).then_some(bytes)
         };
-        SampleCache::default().load(song, &record);
+        SampleCache::default().load_archive_assets(song, &record);
         let (mut found, mut left_out) = (found.into_inner(), left_out.into_inner());
         let mut packed = std::collections::HashMap::new();
         for (path, file, bytes) in library.into_inner() {

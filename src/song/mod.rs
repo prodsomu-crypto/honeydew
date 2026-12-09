@@ -18,7 +18,7 @@ mod section;
 pub use channel::{Channel, ChannelParams};
 pub use drum_kit::{DrumKit, SamplerSlot};
 pub use file::{
-    ChannelFileState, ClipFileState, DEFAULT_CHORD_JSON, KeyboardState, KitFileState,
+    ChannelFileState, ClipFileState, TrackFreeze, DEFAULT_CHORD_JSON, KeyboardState, KitFileState,
     LaneFileState, MetaState, MidiSend, Modulation, ModuleFileState, Raw, RawChunk, SET_DEFAULT,
     SET_EDITED, SET_LOADED, SendState, SlotFileState, SongFileState,
 };

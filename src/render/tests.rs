@@ -86,6 +86,63 @@ fn peak(audio: &[Vec<f32>; 2]) -> f32 {
     audio.iter().flatten().fold(0.0, |m, x| m.max(x.abs()))
 }
 
+
+#[test]
+fn track_freeze_writes_24_bit_stereo_pcm_and_keeps_the_original_song() {
+    use honeydew_audio::sample::decode;
+    use std::fs;
+
+    let song = note_song(0, 2.0);
+    let path = std::env::temp_dir().join(format!(
+        "honeydew-freeze-{}-{}.wav",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("render")
+    ));
+    let _ = fs::remove_file(&path);
+    let original = song.clone();
+    let freeze = freeze_track_to_file(
+        &song,
+        &SampleCache::default(),
+        song.channels[1].id,
+        RATE,
+        "My Samples/Honeydew Freezes/test.wav".into(),
+        &path,
+    )
+    .unwrap();
+
+    let bytes = fs::read(&path).unwrap();
+    assert_eq!(&bytes[..4], b"RIFF");
+    assert_eq!(&bytes[8..12], b"WAVE");
+    assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 24);
+    assert_eq!(u16::from_le_bytes([bytes[22], bytes[23]]), 2);
+    let decoded = decode(&bytes).unwrap();
+    assert_eq!(decoded.sample_rate, RATE);
+    assert_eq!(decoded.frames() as u64, freeze.frames);
+    assert!(decoded.right.is_some());
+    assert!(decoded.left.iter().any(|sample| sample.abs() > 0.01));
+    assert_eq!(song, original, "freezing must not mutate the source project");
+    assert_eq!(freeze.fingerprint, crate::freeze::fingerprint(&song));
+    fs::remove_file(path).unwrap();
+}
+
+
+#[test]
+fn freeze_metadata_round_trips_in_the_project_file() {
+    let mut song = note_song(0, 2.0);
+    let freeze = crate::song::TrackFreeze {
+        relative_path: "My Samples/Honeydew Freezes/lead.wav".into(),
+        sample_rate: RATE,
+        frames: 24_000,
+        fingerprint: crate::freeze::fingerprint(&song),
+    };
+    song.channels[1].file.freeze = Some(freeze.clone());
+
+    let bytes = crate::flm::write(&song).unwrap();
+    let restored = crate::flm::read(&bytes).unwrap();
+    assert_eq!(restored.channels[1].file.freeze, Some(freeze));
+    assert_eq!(crate::freeze::fingerprint(&restored), crate::freeze::fingerprint(&song));
+}
+
 #[test]
 fn a_one_note_song_renders_sound() {
     let audio = render(&note_song(0, 2.0), spec(RenderRange::Full, Remainder::Cut)).unwrap();

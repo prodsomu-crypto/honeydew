@@ -263,6 +263,8 @@ pub struct HoneydewApp {
     audio_edit: Option<audio_edit::Pending>,
     /// The audio export rendering behind the busy screen (`app/export.rs`).
     export: Option<crate::project_files::export::Exporting>,
+    /// The asynchronous 24-bit track freeze currently being rendered.
+    freeze_job: Option<tracks::FreezeJob>,
     /// `Restore demo songs` behind its loading screen (`app/demo_restore.rs`).
     demo_restore: Option<demo_restore::DemoRestore>,
     /// `Burn Notes to Track` behind its loading screen: the channel's id, and whether the screen has had its frame
@@ -368,6 +370,7 @@ impl Default for HoneydewApp {
             sent_at: (0, 0.0),
             audio_edit: None,
             export: None,
+            freeze_job: None,
             demo_restore: None,
             burn: None,
             starting: None,
@@ -2167,6 +2170,7 @@ impl HoneydewApp {
             ctx.input_mut(|i| i.events.push(egui::Event::WindowFocused(false)));
         }
         self.now = ctx.input(|i| i.time);
+        self.poll_freeze(ctx);
         self.back(ctx);
         // A song new to the app keeps its view zooms per U: a file without the zoom-units flag has them per device
         // pixel, converted at this frame's U, so a save writes the current layout. A replaced song is converted as it

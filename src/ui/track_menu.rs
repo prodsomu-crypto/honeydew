@@ -33,6 +33,10 @@ pub enum TrackOp {
     AddCcTrack,
     /// `Add Pitch Bend track`: an automation lane of the channel's Pitch Bend (#59).
     AddPitchTrack,
+    /// Renders the track to 24-bit PCM while preserving its original MIDI and rack state.
+    Freeze,
+    /// Restores the original MIDI and rack after freezing.
+    Unfreeze,
     /// Disabled: resyncing the audio clips is not implemented.
     SyncAllSamples,
     /// `Hide track` / `Show track` (Honeydew's own): this track hidden ([`crate::song::Lane::hidden`]) or shown again.
@@ -100,9 +104,18 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
         (!master).then_some((DeleteChannel, "Delete Channel", true)),
     ];
     let generator = !matches!(ch.kind, ChannelKind::Master | ChannelKind::EffectTrack);
-    let kind_items: &[(TrackOp, &'static str, bool)] = match primary {
-        _ if !generator => &[],
-        LaneKind::Notes => &[
+    let freeze = ch.file.freeze.as_ref();
+    let current_freeze = freeze.is_some_and(|f| f.fingerprint == crate::freeze::fingerprint(song));
+    let has_live_input = song.channels.iter().any(|channel| {
+        channel.file.record_armed
+            || channel.file.input_monitoring
+            || channel.file.midi_input.device.is_some()
+            || channel.file.midi_input.channel.is_some()
+    });
+    let can_freeze = generator && !has_live_input && ch.file.modulations.is_empty();
+    let mut kind_items: Vec<(TrackOp, &'static str, bool)> = match primary {
+        _ if !generator => Vec::new(),
+        LaneKind::Notes => vec![
             (ImportMidi, "Import MIDI Tracks", true),
             (SaveMidi, "Save as MIDI", true),
             (BurnNotes, "Burn Notes to Track", true),
@@ -110,12 +123,12 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
             (AddCcTrack, "Add MIDI CC track…", true),
             (AddPitchTrack, "Add Pitch Bend track", true),
         ],
-        LaneKind::Audio => &[
+        LaneKind::Audio => vec![
             (AddTrack, "Add Track", true),
             (SyncAllSamples, "Sync All Samples", false),
             (AddPitchTrack, "Add Pitch Bend track", true),
         ],
-        LaneKind::Drums => &[
+        LaneKind::Drums => vec![
             (LoadDrumset, "Load Drumset", true),
             (SaveDrumset, "Save Drumset", true),
             (AddStepSeqTrack, "Add StepSeq Track", true),
@@ -124,8 +137,18 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
             (AddCcTrack, "Add MIDI CC track…", true),
             (AddPitchTrack, "Add Pitch Bend track", true),
         ],
-        LaneKind::Automation => &[],
+        LaneKind::Automation => Vec::new(),
     };
+    if can_freeze || freeze.is_some() {
+        let item = if current_freeze {
+            (Unfreeze, "Unfreeze Track", true)
+        } else if freeze.is_some() {
+            (Freeze, "Re-freeze Track", can_freeze)
+        } else {
+            (Freeze, "Freeze Track", can_freeze)
+        };
+        kind_items.insert(0, item);
+    }
     let column = |col: usize, items: Vec<(TrackOp, &'static str, bool)>| {
         items
             .into_iter()
@@ -136,7 +159,7 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
             })
     };
     column(0, channel_items.into_iter().flatten().collect())
-        .chain(column(1, kind_items.to_vec()))
+        .chain(column(1, kind_items))
         .collect()
 }
 
@@ -202,6 +225,7 @@ mod tests {
         for channel in [1, 5, 7] {
             let want: Vec<_> = (CHANNEL.iter().copied())
                 .chain([
+                    (1, "Freeze Track", true),
                     (1, "Import MIDI Tracks", true),
                     (1, "Save as MIDI", true),
                     (1, "Burn Notes to Track", true),
@@ -218,6 +242,7 @@ mod tests {
     fn a_drums_channel_adds_the_drumset_items_and_two_track_kinds() {
         let want: Vec<_> = (CHANNEL.iter().copied())
             .chain([
+                (1, "Freeze Track", true),
                 (1, "Load Drumset", true),
                 (1, "Save Drumset", true),
                 (1, "Add StepSeq Track", true),
@@ -233,16 +258,24 @@ mod tests {
     #[test]
     fn an_audio_channel_adds_add_track_and_a_disabled_sync_all_samples() {
         let song = song();
-        for channel in [3, 6] {
-            let want: Vec<_> = (CHANNEL.iter().copied())
-                .chain([
-                    (1, "Add Track", true),
-                    (1, "Sync All Samples", false),
-                    (1, "Add Pitch Bend track", true),
-                ])
-                .collect();
-            assert_eq!(menu(&song, channel, 0), want, "{channel}");
-        }
+        let want_clip: Vec<_> = (CHANNEL.iter().copied())
+            .chain([
+                (1, "Freeze Track", true),
+                (1, "Add Track", true),
+                (1, "Sync All Samples", false),
+                (1, "Add Pitch Bend track", true),
+            ])
+            .collect();
+        assert_eq!(menu(&song, 3, 0), want_clip, "audio clips");
+        let want_record: Vec<_> = (CHANNEL.iter().copied())
+            .chain([
+                (1, "Freeze Track", true),
+                (1, "Add Track", true),
+                (1, "Sync All Samples", false),
+                (1, "Add Pitch Bend track", true),
+            ])
+            .collect();
+        assert_eq!(menu(&song, 6, 0), want_record, "live audio record");
     }
 
     #[test]

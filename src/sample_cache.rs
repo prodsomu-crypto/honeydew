@@ -369,26 +369,39 @@ impl SampleCache {
         self.load_keeping(song, song, read);
     }
 
+    /// Loads both frozen playback files and their original editable source assets for project archiving.
+    pub fn load_archive_assets(&mut self, song: &Song, read: &Reader<'_>) {
+        self.load_as(song, song, read, false, true);
+    }
+
     /// [`Self::load`] for an engine that plays `song`, a part of the song the app holds (`keep`: the preview solo
     /// clears every clip but one): `song` is decoded, but what `keep` plays stays too, so that switching the preview
     /// off does not decode it all again.
     pub fn load_keeping(&mut self, song: &Song, keep: &Song, read: &Reader<'_>) {
-        self.load_as(song, keep, read, false);
+        self.load_as(song, keep, read, false, false);
     }
 
     /// [`Self::load_keeping`] for the app's own engines: a slot's `STR1` render that the cache misses streams in
     /// ([`Self::stream_slot`]) instead of rendering whole here, so that no rebuild (an undo to another ratio, a drumset
     /// or song load) renders a whole buffer on the UI thread.
     pub fn load_live(&mut self, song: &Song, keep: &Song, read: &Reader<'_>) {
-        self.load_as(song, keep, read, true);
+        self.load_as(song, keep, read, true, false);
     }
 
-    fn load_as(&mut self, song: &Song, keep: &Song, read: &Reader<'_>, live: bool) {
+    fn load_as(&mut self, song: &Song, keep: &Song, read: &Reader<'_>, live: bool, archive_assets: bool) {
         let mut plan = self.refs(read);
         plan.plan = true;
-        crate::audio_engine::samples::walk(keep, &mut plan);
+        if archive_assets {
+            crate::audio_engine::samples::walk_archive(keep, &mut plan);
+        } else {
+            crate::audio_engine::samples::walk(keep, &mut plan);
+        }
         if !std::ptr::eq(song, keep) {
-            crate::audio_engine::samples::walk(song, &mut plan);
+            if archive_assets {
+                crate::audio_engine::samples::walk_archive(song, &mut plan);
+            } else {
+                crate::audio_engine::samples::walk(song, &mut plan);
+            }
         }
         let met = plan.met;
         // A shape with no table yet keeps what the cache has of its file (a missing mark, or a sample too empty for a
@@ -411,7 +424,11 @@ impl SampleCache {
         // file to the pad.
         let mut refs = self.refs(read);
         (refs.met, refs.live) = (met, live);
-        crate::audio_engine::samples::walk(song, &mut refs);
+        if archive_assets {
+            crate::audio_engine::samples::walk_archive(song, &mut refs);
+        } else {
+            crate::audio_engine::samples::walk(song, &mut refs);
+        }
     }
 
     fn refs<'a>(&'a mut self, read: &'a Reader<'a>) -> Refs<'a> {
@@ -1098,6 +1115,31 @@ impl Refs<'_> {
         };
         self.cache.streamed.insert(key.clone(), Arc::new(streamed));
         true
+    }
+
+    /// Adds a freeze file without decoding its full duration into RAM. On disk, only short heads
+    /// are cached and the rest is streamed by the sample rings during playback.
+    pub fn add_frozen_sample(&mut self, path: ContentPath) {
+        let key = SampleKey::File(path.clone());
+        self.met.samples.insert(key.clone());
+        if self.plan || self.cache.samples.contains_key(&key) || self.cache.streamed.contains_key(&key) {
+            return;
+        }
+        let source = self
+            .cache
+            .disk
+            .clone()
+            .and_then(|disk| disk(&path))
+            .and_then(|file| Source::open(&file));
+        if let Some(source) = source {
+            let tail = source.frames.saturating_sub(head_frames(source.rate));
+            if let Some(streamed) = Streamed::new(source, &[0, tail]) {
+                self.cache.streamed.insert(key, Arc::new(streamed));
+                return;
+            }
+        }
+        // No disk locator (or an unsupported file): use the normal bounded decoder as a fallback.
+        self.add(key);
     }
 
     /// The song plays sampler slot `slot`: its sample ([`Self::add`]), and that sample with the slot's `STR1` stretch

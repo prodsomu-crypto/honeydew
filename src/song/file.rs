@@ -273,6 +273,17 @@ impl Default for SendState {
 /// [`super::Song::master_below`]); the base name (vstr32 #1)
 /// `MASTER` or `<kind label> <id>`, or the one read; the custom name (vstr32 #3) `Channel::name` when it
 /// differs from the auto name (the preset name, else the base name), or the one read while it is still the name.
+/// A rendered, non-destructive track freeze stored beside the user's samples.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrackFreeze {
+    /// Path relative to the user data folder, always under My Samples/Honeydew Freezes.
+    pub relative_path: String,
+    pub sample_rate: u32,
+    pub frames: u64,
+    /// Fingerprint of the sound-affecting project state at render time.
+    pub fingerprint: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChannelFileState {
     /// @1040, @1048: per-channel view. @1040 is a zoom, in the song's zoom units ([`SongFileState::zooms_per_u`]).
@@ -312,6 +323,8 @@ pub struct ChannelFileState {
     /// Honeydew's own `HDMd`: the targets of its rack's Modulators, one each. Kept here, outside the rack, so that each
     /// target edit is an undo step (no undo step covers the rack).
     pub modulations: Vec<Modulation>,
+    /// Honeydew's own `HDFr`: the rendered pre-mixer audio replacing this channel's source while it is current.
+    pub freeze: Option<TrackFreeze>,
 }
 
 /// A Modulator's target (Honeydew's own, `honeydew_audio::modulator`): the param its signal moves, any automatable
@@ -375,6 +388,7 @@ impl Default for ChannelFileState {
             midi_input: MidiInput::default(),
             midi_sends: Vec::new(),
             modulations: Vec::new(),
+            freeze: None,
         }
     }
 }

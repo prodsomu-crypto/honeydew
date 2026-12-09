@@ -300,9 +300,10 @@ impl HoneydewApp {
                 || source.file.midi_input.device.is_some()
                 || source.file.midi_input.channel.is_some()
         });
-        let has_routed_pads = channel.drum_kit.as_ref().is_some_and(|kit| {
-            kit.slots.iter().any(|slot| slot.file.send_target >= 0)
-        });
+        let has_routed_pads = channel
+            .drum_kit
+            .as_ref()
+            .is_some_and(|kit| kit.slots.iter().any(|slot| slot.file.send_target >= 0));
         if channel.kind == ChannelKind::Master
             || channel.kind == ChannelKind::EffectTrack
             || has_live_input
@@ -324,11 +325,14 @@ impl HoneydewApp {
             return;
         };
         let channel_id = channel.id;
-        let sample_rate = self.audio.sample_rate().unwrap_or(if self.song.sample_rate > 0 {
-            self.song.sample_rate
-        } else {
-            44_100
-        });
+        let sample_rate = self
+            .audio
+            .sample_rate()
+            .unwrap_or(if self.song.sample_rate > 0 {
+                self.song.sample_rate
+            } else {
+                44_100
+            });
         let song = self.song.clone();
         let samples = self.audio.samples.clone();
         let fingerprint = crate::freeze::fingerprint(&song, channel_id);

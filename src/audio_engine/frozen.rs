@@ -75,11 +75,9 @@ impl FrozenTrack {
         let discontinuity = self
             .next_source_frame
             .is_none_or(|next| (next - start).abs() > 1.0);
-        if discontinuity {
-            if let Some(rings) = &self.rings {
-                let origin = start.floor().max(0.0) as usize;
-                rings.start(0, 0, origin.min(self.frames.saturating_sub(1)), false);
-            }
+        if discontinuity && let Some(rings) = &self.rings {
+            let origin = start.floor().max(0.0) as usize;
+            rings.start(0, 0, origin.min(self.frames.saturating_sub(1)), false);
         }
 
         let mut last_source = None;

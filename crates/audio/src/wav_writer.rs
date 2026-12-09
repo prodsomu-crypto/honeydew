@@ -171,34 +171,6 @@ impl<W: Write + Seek> Wav24Writer<W> {
     }
 }
 
-#[cfg(test)]
-mod pcm24_tests {
-    use super::Wav24Writer;
-    use std::io::Cursor;
-
-    #[test]
-    fn streams_stereo_24_bit_pcm_with_correct_lengths() {
-        let output = Cursor::new(Vec::new());
-        let mut writer = Wav24Writer::new(output, 44_100, 2).unwrap();
-        writer.write(&[0.0, 0.5, -0.5, 1.0]).unwrap();
-        let output = writer.finish().unwrap().into_inner();
-        assert_eq!(&output[0..4], b"RIFF");
-        assert_eq!(&output[8..12], b"WAVE");
-        assert_eq!(u16::from_le_bytes([output[34], output[35]]), 24);
-        assert_eq!(u32::from_le_bytes(output[42..46].try_into().unwrap()), 12);
-        assert_eq!(output.len(), 46 + 12);
-    }
-
-    #[test]
-    fn rejects_partial_stereo_frames_without_writing_them() {
-        let output = Cursor::new(Vec::new());
-        let mut writer = Wav24Writer::new(output, 48_000, 2).unwrap();
-        assert!(writer.write(&[0.25]).is_err());
-        let output = writer.finish().unwrap().into_inner();
-        assert_eq!(u32::from_le_bytes(output[42..46].try_into().unwrap()), 0);
-    }
-}
-
 /// A 32-bit float WAV (format 3) of `channels`, which hold equal-length frames; extra frames in a longer channel are
 /// dropped. No `fact` chunk.
 pub fn float32_wav<C: AsRef<[f32]>>(rate: u32, channels: &[C]) -> Vec<u8> {
@@ -240,4 +212,32 @@ pub fn info_chunk(tags: &[(&str, &str)]) -> Vec<u8> {
         return Vec::new();
     }
     [&b"LIST"[..], &(info.len() as u32).to_le_bytes(), &info].concat()
+}
+
+#[cfg(test)]
+mod pcm24_tests {
+    use super::Wav24Writer;
+    use std::io::Cursor;
+
+    #[test]
+    fn streams_stereo_24_bit_pcm_with_correct_lengths() {
+        let output = Cursor::new(Vec::new());
+        let mut writer = Wav24Writer::new(output, 44_100, 2).unwrap();
+        writer.write(&[0.0, 0.5, -0.5, 1.0]).unwrap();
+        let output = writer.finish().unwrap().into_inner();
+        assert_eq!(&output[0..4], b"RIFF");
+        assert_eq!(&output[8..12], b"WAVE");
+        assert_eq!(u16::from_le_bytes([output[34], output[35]]), 24);
+        assert_eq!(u32::from_le_bytes(output[42..46].try_into().unwrap()), 12);
+        assert_eq!(output.len(), 46 + 12);
+    }
+
+    #[test]
+    fn rejects_partial_stereo_frames_without_writing_them() {
+        let output = Cursor::new(Vec::new());
+        let mut writer = Wav24Writer::new(output, 48_000, 2).unwrap();
+        assert!(writer.write(&[0.25]).is_err());
+        let output = writer.finish().unwrap().into_inner();
+        assert_eq!(u32::from_le_bytes(output[42..46].try_into().unwrap()), 0);
+    }
 }

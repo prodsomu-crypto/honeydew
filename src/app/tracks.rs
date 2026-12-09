@@ -324,12 +324,10 @@ impl HoneydewApp {
             return;
         };
         let channel_id = channel.id;
-        let sample_rate = self.audio.sample_rate().unwrap_or_else(|| {
-            if self.song.sample_rate > 0 {
-                self.song.sample_rate
-            } else {
-                44_100
-            }
+        let sample_rate = self.audio.sample_rate().unwrap_or(if self.song.sample_rate > 0 {
+            self.song.sample_rate
+        } else {
+            44_100
         });
         let song = self.song.clone();
         let samples = self.audio.samples.clone();

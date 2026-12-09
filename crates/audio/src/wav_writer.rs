@@ -230,6 +230,10 @@ mod pcm24_tests {
         assert_eq!(u16::from_le_bytes([output[34], output[35]]), 24);
         assert_eq!(u32::from_le_bytes(output[42..46].try_into().unwrap()), 12);
         assert_eq!(output.len(), 46 + 12);
+        assert_eq!(&output[46..49], &[0x00, 0x00, 0x00]);
+        assert_eq!(&output[49..52], &[0x00, 0x00, 0x40]);
+        assert_eq!(&output[52..55], &[0x00, 0x00, 0xC0]);
+        assert_eq!(&output[55..58], &[0xFF, 0xFF, 0x7F]);
     }
 
     #[test]

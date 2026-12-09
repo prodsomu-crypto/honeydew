@@ -129,3 +129,71 @@ impl FrozenTrack {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use honeydew_audio::stream::{Source, Streamed, head_frames};
+    use honeydew_audio::wav_writer::Wav24Writer;
+    use std::f32::consts::TAU;
+    use std::fs::File;
+    use std::sync::Arc;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn streamed_24_bit_freeze_reads_past_its_cached_head() {
+        const RATE: u32 = 48_000;
+        const FRAMES: usize = RATE as usize * 2;
+        const BLOCK: usize = 512;
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "honeydew-frozen-stream-{}-{nonce}.wav",
+            std::process::id()
+        ));
+
+        let file = File::create(&path).unwrap();
+        let mut writer = Wav24Writer::new(file, RATE, 2).unwrap();
+        let mut data = vec![0.0_f32; BLOCK * 2];
+        for start in (0..FRAMES).step_by(BLOCK) {
+            let count = (FRAMES - start).min(BLOCK);
+            for frame in 0..count {
+                let phase = (start + frame) as f32 * 440.0 * TAU / RATE as f32;
+                let value = phase.sin() * 0.5;
+                data[frame * 2] = value;
+                data[frame * 2 + 1] = -value;
+            }
+            writer.write(&data[..count * 2]).unwrap();
+        }
+        writer.finish().unwrap().sync_all().unwrap();
+
+        let source = Source::open(&path).unwrap();
+        let tail = FRAMES.saturating_sub(head_frames(RATE));
+        let streamed = Arc::new(Streamed::new(source, &[0, tail]).unwrap());
+        let pcm = Pcm::Disk(streamed);
+        let samples = SampleCache::default();
+        let mut frozen = FrozenTrack::new(pcm, FRAMES as u64, RATE, false, &samples).unwrap();
+        let mut left = vec![0.0; BLOCK];
+        let mut right = vec![0.0; BLOCK];
+        let mut late_peak = 0.0_f32;
+
+        for start in (0..FRAMES).step_by(BLOCK) {
+            frozen.render(
+                start as u64,
+                RATE as f32,
+                false,
+                &mut left,
+                &mut right,
+            );
+            if start >= head_frames(RATE) + BLOCK {
+                late_peak = late_peak.max(left.iter().fold(0.0_f32, |peak, value| peak.max(value.abs())));
+            }
+        }
+
+        assert!(late_peak > 0.4, "streamed tail was silent: {late_peak}");
+        drop(frozen);
+        let _ = std::fs::remove_file(path);
+    }
+}

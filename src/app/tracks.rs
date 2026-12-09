@@ -329,7 +329,7 @@ impl HoneydewApp {
         });
         let song = self.song.clone();
         let samples = self.audio.samples.clone();
-        let fingerprint = crate::freeze::fingerprint(&song);
+        let fingerprint = crate::freeze::fingerprint(&song, channel_id);
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |duration| duration.as_nanos());
@@ -359,11 +359,13 @@ impl HoneydewApp {
                         &temporary,
                     )?;
                     if let Err(error) = std::fs::rename(&temporary, &destination) {
-                        let _ = std::fs::remove_file(&temporary);
                         return Err(format!("Could not store freeze file: {error}"));
                     }
                     Ok(freeze)
                 })();
+                if result.is_err() {
+                    let _ = std::fs::remove_file(&temporary);
+                }
                 let _ = sender.send(result);
             });
         if let Err(error) = spawned {
@@ -396,7 +398,10 @@ impl HoneydewApp {
                     return;
                 };
                 match result {
-                    Ok(freeze) if freeze.fingerprint == crate::freeze::fingerprint(&self.song) => {
+                    Ok(freeze)
+                        if freeze.fingerprint
+                            == crate::freeze::fingerprint(&self.song, job.channel_id) =>
+                    {
                         if let Some(channel) = self
                             .song
                             .channels

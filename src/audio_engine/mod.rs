@@ -309,11 +309,11 @@ impl SongAudioEngine {
         {
             return Err(EngineError::InvalidTiming);
         }
-        let freeze_fingerprint = crate::freeze::fingerprint(song);
         let frozen_tracks: Vec<Option<frozen::FrozenTrack>> = song
             .channels
             .iter()
             .map(|channel| {
+                let freeze_fingerprint = crate::freeze::fingerprint(song, channel.id);
                 let metadata = channel
                     .file
                     .freeze
@@ -3443,7 +3443,7 @@ mod freeze_playback_tests {
         let mut song = Song::default();
         song.add_channel(ChannelKind::Synth(SynthKind::MiniSynth));
         let relative = "My Samples/Honeydew Freezes/in-memory.wav".to_owned();
-        let fingerprint = crate::freeze::fingerprint(&song);
+        let fingerprint = crate::freeze::fingerprint(&song, song.channels[1].id);
         song.channels[1].file.freeze = Some(TrackFreeze {
             relative_path: relative.clone(),
             sample_rate: 44_100,

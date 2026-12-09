@@ -82,6 +82,7 @@ impl FrozenTrack {
             }
         }
 
+        let mut last_source = None;
         for (index, (out_l, out_r)) in left[..frames]
             .iter_mut()
             .zip(&mut right[..frames])
@@ -96,16 +97,20 @@ impl FrozenTrack {
             }
             let fraction = (position - source as f64) as f32;
             let a = self.frame(source).unwrap_or((0.0, 0.0));
-            let b = if source + 1 < self.frames {
+            let b = if fraction > 0.0 && source + 1 < self.frames {
                 self.frame(source + 1).unwrap_or((0.0, 0.0))
-            } else {
+            } else if source + 1 >= self.frames {
                 (0.0, 0.0)
+            } else {
+                a
             };
             *out_l = a.0 + (b.0 - a.0) * fraction;
             *out_r = a.1 + (b.1 - a.1) * fraction;
-            if let Some(rings) = &self.rings {
-                rings.advance(0, source);
-            }
+            last_source = Some(source.min(self.frames.saturating_sub(1)));
+        }
+        if let (Some(rings), Some(source)) = (&self.rings, last_source) {
+            // One streamer update per block, not one atomic update per rendered sample.
+            rings.advance(0, source);
         }
         self.next_source_frame = Some(start + frames as f64 * ratio);
     }

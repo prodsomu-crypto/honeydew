@@ -123,7 +123,10 @@ fn track_freeze_writes_24_bit_stereo_pcm_and_keeps_the_original_song() {
         song, original,
         "freezing must not mutate the source project"
     );
-    assert_eq!(freeze.fingerprint, crate::freeze::fingerprint(&song));
+    assert_eq!(
+        freeze.fingerprint,
+        crate::freeze::fingerprint(&song, song.channels[1].id)
+    );
     fs::remove_file(path).unwrap();
 }
 
@@ -134,7 +137,7 @@ fn freeze_metadata_round_trips_in_the_project_file() {
         relative_path: "My Samples/Honeydew Freezes/lead.wav".into(),
         sample_rate: RATE,
         frames: 24_000,
-        fingerprint: crate::freeze::fingerprint(&song),
+        fingerprint: crate::freeze::fingerprint(&song, song.channels[1].id),
     };
     song.channels[1].file.freeze = Some(freeze.clone());
 
@@ -142,8 +145,8 @@ fn freeze_metadata_round_trips_in_the_project_file() {
     let restored = crate::flm::read(&bytes).unwrap();
     assert_eq!(restored.channels[1].file.freeze, Some(freeze));
     assert_eq!(
-        crate::freeze::fingerprint(&restored),
-        crate::freeze::fingerprint(&song)
+        crate::freeze::fingerprint(&restored, restored.channels[1].id),
+        crate::freeze::fingerprint(&song, song.channels[1].id)
     );
 }
 

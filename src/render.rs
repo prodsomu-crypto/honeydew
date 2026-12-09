@@ -496,7 +496,7 @@ pub fn freeze_track_to_file(
         relative_path,
         sample_rate: rate,
         frames: (done + tail_done) as u64,
-        fingerprint: crate::freeze::fingerprint(song),
+        fingerprint: crate::freeze::fingerprint(song, channel_id),
     })
 }
 

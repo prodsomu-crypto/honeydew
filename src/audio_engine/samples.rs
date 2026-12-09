@@ -24,8 +24,8 @@ pub(crate) fn walk_archive(song: &Song, refs: &mut Refs) {
 }
 
 fn walk_mode(song: &Song, refs: &mut Refs, playback_only: bool) {
-    let fingerprint = crate::freeze::fingerprint(song);
     for channel in &song.channels {
+        let fingerprint = crate::freeze::fingerprint(song, channel.id);
         if let Some(freeze) = channel
             .file
             .freeze

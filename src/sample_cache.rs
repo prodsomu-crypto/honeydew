@@ -388,7 +388,14 @@ impl SampleCache {
         self.load_as(song, keep, read, true, false);
     }
 
-    fn load_as(&mut self, song: &Song, keep: &Song, read: &Reader<'_>, live: bool, archive_assets: bool) {
+    fn load_as(
+        &mut self,
+        song: &Song,
+        keep: &Song,
+        read: &Reader<'_>,
+        live: bool,
+        archive_assets: bool,
+    ) {
         let mut plan = self.refs(read);
         plan.plan = true;
         if archive_assets {
@@ -1122,7 +1129,10 @@ impl Refs<'_> {
     pub fn add_frozen_sample(&mut self, path: ContentPath) {
         let key = SampleKey::File(path.clone());
         self.met.samples.insert(key.clone());
-        if self.plan || self.cache.samples.contains_key(&key) || self.cache.streamed.contains_key(&key) {
+        if self.plan
+            || self.cache.samples.contains_key(&key)
+            || self.cache.streamed.contains_key(&key)
+        {
             return;
         }
         let source = self

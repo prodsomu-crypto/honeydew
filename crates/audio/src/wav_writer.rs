@@ -111,7 +111,6 @@ impl<W: Write + Seek> WavWriter<W> {
     }
 }
 
-
 /// A streaming 24-bit integer PCM WAV writer. Samples are rounded to signed 24-bit little-endian PCM.
 pub struct Wav24Writer<W: Write + Seek> {
     out: W,

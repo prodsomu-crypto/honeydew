@@ -918,7 +918,9 @@ impl SongAudioEngine {
         let continue_offline_tail = self.song_beats.is_none() && !is_playing;
         let (frozen, buffers) = (&mut self.frozen, &mut self.buffers);
         for (freeze, buffer) in frozen.iter_mut().zip(buffers.iter_mut()) {
-            if (is_playing || continue_offline_tail) && let Some(freeze) = freeze {
+            if (is_playing || continue_offline_tail)
+                && let Some(freeze) = freeze
+            {
                 freeze.render(
                     transport_frame,
                     engine_rate,
@@ -3428,7 +3430,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod freeze_playback_tests {
     use super::*;
@@ -3465,7 +3466,10 @@ mod freeze_playback_tests {
 
         let mut engine = SongAudioEngine::with_samples(&song, 44_100.0, &samples).unwrap();
         assert!(engine.frozen[1].is_some());
-        assert!(engine.instruments[1].is_empty(), "frozen instruments must not be instantiated");
+        assert!(
+            engine.instruments[1].is_empty(),
+            "frozen instruments must not be instantiated"
+        );
 
         engine.play();
         let mut output = vec![0.0; 512 * 2];

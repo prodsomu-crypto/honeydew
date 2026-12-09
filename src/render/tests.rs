@@ -86,7 +86,6 @@ fn peak(audio: &[Vec<f32>; 2]) -> f32 {
     audio.iter().flatten().fold(0.0, |m, x| m.max(x.abs()))
 }
 
-
 #[test]
 fn track_freeze_writes_24_bit_stereo_pcm_and_keeps_the_original_song() {
     use honeydew_audio::sample::decode;
@@ -120,11 +119,13 @@ fn track_freeze_writes_24_bit_stereo_pcm_and_keeps_the_original_song() {
     assert_eq!(decoded.frames() as u64, freeze.frames);
     assert!(decoded.right.is_some());
     assert!(decoded.left.iter().any(|sample| sample.abs() > 0.01));
-    assert_eq!(song, original, "freezing must not mutate the source project");
+    assert_eq!(
+        song, original,
+        "freezing must not mutate the source project"
+    );
     assert_eq!(freeze.fingerprint, crate::freeze::fingerprint(&song));
     fs::remove_file(path).unwrap();
 }
-
 
 #[test]
 fn freeze_metadata_round_trips_in_the_project_file() {
@@ -140,7 +141,10 @@ fn freeze_metadata_round_trips_in_the_project_file() {
     let bytes = crate::flm::write(&song).unwrap();
     let restored = crate::flm::read(&bytes).unwrap();
     assert_eq!(restored.channels[1].file.freeze, Some(freeze));
-    assert_eq!(crate::freeze::fingerprint(&restored), crate::freeze::fingerprint(&song));
+    assert_eq!(
+        crate::freeze::fingerprint(&restored),
+        crate::freeze::fingerprint(&song)
+    );
 }
 
 #[test]

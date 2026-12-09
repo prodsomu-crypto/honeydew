@@ -430,7 +430,8 @@ pub fn freeze_track_to_file(
     engine.play_past_song_end();
     engine.play();
 
-    let file = File::create(path).map_err(|error| format!("Could not create freeze file: {error}"))?;
+    let file =
+        File::create(path).map_err(|error| format!("Could not create freeze file: {error}"))?;
     let mut writer = Wav24Writer::new(file, rate, 2)
         .map_err(|error| format!("Could not write freeze header: {error}"))?;
     let mut block = vec![0.0_f32; 2 * BLOCK];
@@ -447,7 +448,8 @@ pub fn freeze_track_to_file(
         for (&left, &right) in left.iter().zip(&right) {
             interleaved.extend_from_slice(&[left, right]);
         }
-        writer.write(&interleaved)
+        writer
+            .write(&interleaved)
             .map_err(|error| format!("Could not write frozen audio: {error}"))?;
         done += frames;
     }
@@ -478,12 +480,16 @@ pub fn freeze_track_to_file(
             };
             interleaved.extend_from_slice(&[l, r]);
         }
-        writer.write(&interleaved)
+        writer
+            .write(&interleaved)
             .map_err(|error| format!("Could not write frozen effect tail: {error}"))?;
         tail_done += frames;
     }
-    let file = writer.finish().map_err(|error| format!("Could not finish freeze file: {error}"))?;
-    file.sync_all().map_err(|error| format!("Could not flush freeze file: {error}"))?;
+    let file = writer
+        .finish()
+        .map_err(|error| format!("Could not finish freeze file: {error}"))?;
+    file.sync_all()
+        .map_err(|error| format!("Could not flush freeze file: {error}"))?;
     drop(file);
 
     Ok(TrackFreeze {
@@ -503,8 +509,9 @@ fn engine(
     start: f64,
 ) -> Result<SongAudioEngine, RenderError> {
     // Its plugins are instances of its own, rendering offline from the live ones' state.
-    let built =
-        crate::plugins::rendering(|| SongAudioEngine::with_samples_offline(song, rate as f32, samples));
+    let built = crate::plugins::rendering(|| {
+        SongAudioEngine::with_samples_offline(song, rate as f32, samples)
+    });
     let mut engine = built.map_err(RenderError::Build)?;
     engine.set_loop(None);
     engine.play_past_song_end();

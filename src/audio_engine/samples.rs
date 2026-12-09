@@ -26,7 +26,12 @@ pub(crate) fn walk_archive(song: &Song, refs: &mut Refs) {
 fn walk_mode(song: &Song, refs: &mut Refs, playback_only: bool) {
     let fingerprint = crate::freeze::fingerprint(song);
     for channel in &song.channels {
-        if let Some(freeze) = channel.file.freeze.as_ref().filter(|f| f.fingerprint == fingerprint) {
+        if let Some(freeze) = channel
+            .file
+            .freeze
+            .as_ref()
+            .filter(|f| f.fingerprint == fingerprint)
+        {
             refs.add_frozen_sample(ContentPath::Shorthand {
                 root: ContentRoot::User,
                 relative: freeze.relative_path.clone(),

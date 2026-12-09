@@ -29,7 +29,9 @@ impl FrozenTrack {
         {
             return None;
         }
-        let rings = pcm.disk().and_then(|streamed| Rings::new(vec![Some(streamed)]));
+        let rings = pcm
+            .disk()
+            .and_then(|streamed| Rings::new(vec![Some(streamed)]));
         if let Some(rings) = &rings {
             // Prime the first segment before registering it with the live streamer, avoiding a silent first block.
             rings.start(0, 0, 0, false);

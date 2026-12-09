@@ -305,11 +305,18 @@ impl HoneydewApp {
             || has_live_input
             || !channel.file.modulations.is_empty()
         {
-            self.flash = Some(("This track depends on live input or external modulation and cannot be frozen".into(), self.now));
+            self.flash = Some((
+                "This track depends on live input or external modulation and cannot be frozen"
+                    .into(),
+                self.now,
+            ));
             return;
         }
         let Some(user_dir) = self.files.disk_user_dir().map(Path::to_owned) else {
-            self.flash = Some(("Track freezing requires project files stored on disk".into(), self.now));
+            self.flash = Some((
+                "Track freezing requires project files stored on disk".into(),
+                self.now,
+            ));
             return;
         };
         let channel_id = channel.id;
@@ -338,7 +345,9 @@ impl HoneydewApp {
             .name(format!("freeze-track-{channel_id}"))
             .spawn(move || {
                 let result = (|| {
-                    let parent = destination.parent().ok_or_else(|| "Invalid freeze path".to_owned())?;
+                    let parent = destination
+                        .parent()
+                        .ok_or_else(|| "Invalid freeze path".to_owned())?;
                     std::fs::create_dir_all(parent)
                         .map_err(|error| format!("Could not create freeze folder: {error}"))?;
                     let freeze = crate::render::freeze_track_to_file(
@@ -388,19 +397,30 @@ impl HoneydewApp {
                 };
                 match result {
                     Ok(freeze) if freeze.fingerprint == crate::freeze::fingerprint(&self.song) => {
-                        if let Some(channel) = self.song.channels.iter_mut().find(|c| c.id == job.channel_id) {
+                        if let Some(channel) = self
+                            .song
+                            .channels
+                            .iter_mut()
+                            .find(|c| c.id == job.channel_id)
+                        {
                             channel.file.freeze = Some(freeze);
                             self.song_edited(SongEdit::Final, job.tick);
                             self.flash = Some(("Track frozen · 24-bit PCM".into(), self.now));
                         } else {
-                            self.flash = Some(("Track was removed before freezing finished".into(), self.now));
+                            self.flash = Some((
+                                "Track was removed before freezing finished".into(),
+                                self.now,
+                            ));
                         }
                     }
                     Ok(freeze) => {
                         if let Some(user) = self.files.disk_user_dir() {
                             let _ = std::fs::remove_file(user.join(freeze.relative_path));
                         }
-                        self.flash = Some(("Track changed during rendering; freeze was discarded".into(), self.now));
+                        self.flash = Some((
+                            "Track changed during rendering; freeze was discarded".into(),
+                            self.now,
+                        ));
                     }
                     Err(error) => {
                         self.flash = Some((format!("Track freeze failed: {error}"), self.now));

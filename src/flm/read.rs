@@ -951,11 +951,16 @@ impl Reader {
                             && !Path::new(path).is_absolute()
                             && !path.contains('\\')
                             && path.ends_with(".wav")
-                            && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+                            && path
+                                .split('/')
+                                .all(|part| !part.is_empty() && part != "." && part != "..")
                     });
                     if safe && sample_rate > 0 && frames > 0 {
                         let relative = relative.unwrap();
-                        self.charge(size_of::<crate::song::TrackFreeze>() + relative.len(), &child.path)?;
+                        self.charge(
+                            size_of::<crate::song::TrackFreeze>() + relative.len(),
+                            &child.path,
+                        )?;
                         channel.file.freeze = Some(crate::song::TrackFreeze {
                             relative_path: relative,
                             sample_rate,

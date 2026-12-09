@@ -523,15 +523,6 @@ impl Default for ProjectFiles {
 }
 
 impl ProjectFiles {
-    /// The user-data directory when files are truly on disk (not an in-memory/download session).
-    pub(crate) fn disk_user_dir(&self) -> Option<&Path> {
-        if self.copies {
-            None
-        } else {
-            self.user.as_deref()
-        }
-    }
-
     /// With `provider`, and an in-memory library that keeps a copy of every song opened or saved (as on the web).
     pub fn with_provider(provider: Box<dyn FileProvider>) -> Self {
         Self {

@@ -251,12 +251,13 @@ impl SongAudioEngine {
         self.capture_right.clear();
     }
 
-    /// Takes the channel samples captured by the most recent render call.
-    pub(crate) fn take_capture(&mut self) -> [Vec<f32>; 2] {
-        [
-            std::mem::take(&mut self.capture_left),
-            std::mem::take(&mut self.capture_right),
-        ]
+    /// Moves the channel samples captured by the most recent render call into reusable worker buffers.
+    /// Both sides retain their capacity across blocks, avoiding one allocation per audio block while freezing.
+    pub(crate) fn take_capture(&mut self, left: &mut Vec<f32>, right: &mut Vec<f32>) {
+        left.clear();
+        right.clear();
+        left.append(&mut self.capture_left);
+        right.append(&mut self.capture_right);
     }
 
     /// The engine for `song` with no samples: every sample is missing (silent).

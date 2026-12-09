@@ -436,16 +436,18 @@ pub fn freeze_track_to_file(
         .map_err(|error| format!("Could not write freeze header: {error}"))?;
     let mut block = vec![0.0_f32; 2 * BLOCK];
     let mut interleaved = Vec::with_capacity(2 * BLOCK);
+    let mut captured_left = Vec::with_capacity(BLOCK);
+    let mut captured_right = Vec::with_capacity(BLOCK);
     let mut done = 0usize;
     while done < range {
         let frames = (range - done).min(BLOCK);
         engine.render(&mut block[..frames * 2], 2);
-        let [left, right] = engine.take_capture();
-        if left.len() != frames || right.len() != frames {
+        engine.take_capture(&mut captured_left, &mut captured_right);
+        if captured_left.len() != frames || captured_right.len() != frames {
             return Err("Track capture returned an incomplete audio block".into());
         }
         interleaved.clear();
-        for (&left, &right) in left.iter().zip(&right) {
+        for (&left, &right) in captured_left.iter().zip(&captured_right) {
             interleaved.extend_from_slice(&[left, right]);
         }
         writer
@@ -464,12 +466,12 @@ pub fn freeze_track_to_file(
     while tail_done < tail_limit && quiet < hush_limit {
         let frames = (tail_limit - tail_done).min(BLOCK);
         engine.render(&mut block[..frames * 2], 2);
-        let [left, right] = engine.take_capture();
-        if left.len() != frames || right.len() != frames {
+        engine.take_capture(&mut captured_left, &mut captured_right);
+        if captured_left.len() != frames || captured_right.len() != frames {
             return Err("Track tail capture returned an incomplete audio block".into());
         }
         interleaved.clear();
-        for (index, (&left, &right)) in left.iter().zip(&right).enumerate() {
+        for (index, (&left, &right)) in captured_left.iter().zip(&captured_right).enumerate() {
             let gain = 1.0 - (tail_done + index) as f32 / tail_limit.max(1) as f32;
             let l = left * gain;
             let r = right * gain;

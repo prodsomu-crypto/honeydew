@@ -113,7 +113,12 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
             || channel.file.midi_input.device.is_some()
             || channel.file.midi_input.channel.is_some()
     });
-    let can_freeze = generator && !has_live_input && ch.file.modulations.is_empty();
+    // Drum pads with direct send targets bypass the channel buffer, so a single-channel freeze cannot capture them.
+    let has_routed_pads = ch.drum_kit.as_ref().is_some_and(|kit| {
+        kit.slots.iter().any(|slot| slot.file.send_target >= 0)
+    });
+    let can_freeze =
+        generator && !has_live_input && !has_routed_pads && ch.file.modulations.is_empty();
     let mut kind_items: Vec<(TrackOp, &'static str, bool)> = match primary {
         _ if !generator => Vec::new(),
         LaneKind::Notes => vec![
@@ -254,6 +259,17 @@ mod tests {
             ])
             .collect();
         assert_eq!(menu(&song(), 2, 0), want);
+    }
+
+    #[test]
+    fn drum_tracks_with_direct_pad_sends_cannot_be_frozen() {
+        let mut song = song();
+        song.channels[2].drum_kit = Some(crate::song::DrumKit::default_kit());
+        song.channels[2].drum_kit.as_mut().unwrap().slots[0].file.send_target = song.channels[1].id;
+        assert!(
+            menu(&song, 2, 0).iter().all(|(_, label, _)| *label != "Freeze Track"),
+            "pad sends bypass the drum track's captured channel buffer"
+        );
     }
 
     #[test]

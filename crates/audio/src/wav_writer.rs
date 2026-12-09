@@ -138,7 +138,10 @@ impl<W: Write + Seek> Wav24Writer<W> {
 
     /// Appends interleaved samples in whole frames.
     pub fn write(&mut self, interleaved: &[f32]) -> io::Result<()> {
-        if !interleaved.len().is_multiple_of(usize::from(self.channels.max(1))) {
+        if !interleaved
+            .len()
+            .is_multiple_of(usize::from(self.channels.max(1)))
+        {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "partial frame"));
         }
         self.buf.clear();

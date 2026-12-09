@@ -62,7 +62,9 @@ pub fn fingerprint(song: &Song, channel_id: i32) -> u64 {
     let mut source = song.clone();
 
     // Only the selected channel, the master clock and actual upstream dependencies affect this render.
-    source.channels.retain(|channel| included.contains(&channel.id));
+    source
+        .channels
+        .retain(|channel| included.contains(&channel.id));
     source.title.clear();
     source.play_loop = None;
     source.file = Default::default();

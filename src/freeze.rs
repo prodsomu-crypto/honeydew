@@ -106,7 +106,10 @@ pub fn fingerprint(song: &Song, channel_id: i32) -> u64 {
         channel.file.names = Default::default();
         channel.file.rack_order = Default::default();
         channel.file.cc_links.clear();
-        channel.file.freeze = None;
+        if channel.id == channel_id {
+            // Ignore this channel's own cache metadata to avoid a self-referential fingerprint.
+            channel.file.freeze = None;
+        }
 
         for module in &mut channel.rack.modules {
             module.minimized = false;
@@ -240,6 +243,31 @@ mod tests {
             before,
             fingerprint(&song, target),
             "turning on a live input must invalidate the cached render"
+        );
+    }
+
+    #[test]
+    fn a_sidechain_dependency_freeze_invalidates_downstream_freezes() {
+        use crate::song::{ModuleInstance, TrackFreeze};
+
+        let mut song = song_with_two_synths();
+        let source_id = song.channels[1].id;
+        let target_id = song.channels[2].id;
+        let mut sidechain = ModuleInstance::new(8, 2);
+        sidechain.sidechain = Some(source_id);
+        song.channels[2].rack.modules.push(sidechain);
+
+        let before = fingerprint(&song, target_id);
+        song.channels[1].file.freeze = Some(TrackFreeze {
+            relative_path: "My Samples/Honeydew Freezes/upstream.wav".into(),
+            sample_rate: 44_100,
+            frames: 1_024,
+            fingerprint: fingerprint(&song, source_id),
+        });
+        assert_ne!(
+            before,
+            fingerprint(&song, target_id),
+            "changing the sidechain source's frozen playback file changes the downstream signal"
         );
     }
 

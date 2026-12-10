@@ -288,6 +288,22 @@ mod tests {
     }
 
     #[test]
+    fn a_track_receiving_a_drum_pad_send_cannot_be_frozen() {
+        let mut song = song();
+        let target = song.channels[1].id;
+        song.channels[2].drum_kit = Some(crate::song::DrumKit::default_kit());
+        song.channels[2].drum_kit.as_mut().unwrap().slots[0]
+            .file
+            .send_target = target;
+        assert!(
+            menu(&song, 1, 0)
+                .iter()
+                .all(|(_, label, _)| *label != "Freeze Track"),
+            "incoming pad audio would otherwise be present twice"
+        );
+    }
+
+    #[test]
     fn drum_tracks_with_direct_pad_sends_cannot_be_frozen() {
         let mut song = song();
         song.channels[2].drum_kit = Some(crate::song::DrumKit::default_kit());

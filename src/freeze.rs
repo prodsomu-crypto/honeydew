@@ -240,7 +240,13 @@ mod tests {
 
         assert!(!has_incoming_audio(&song, target));
         let before = fingerprint(&song, target);
-        song.channels[1].file.sends[0].enabled = 1.0;
+        song.channels[1]
+            .file
+            .sends
+            .iter_mut()
+            .find(|send| send.target_channel_id == target)
+            .expect("the incoming send was inserted")
+            .enabled = 1.0;
         assert!(has_incoming_audio(&song, target));
         assert_ne!(
             before,

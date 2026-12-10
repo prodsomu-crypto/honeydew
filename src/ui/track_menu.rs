@@ -284,12 +284,14 @@ mod tests {
 
         let items = menu(&song, 1, 0);
         assert!(
-            items.iter().any(|(_, label, enabled)| {
-                *label == "Unfreeze Track" && *enabled
-            })
+            items
+                .iter()
+                .any(|(_, label, enabled)| { *label == "Unfreeze Track" && *enabled })
         );
         assert!(
-            items.iter().all(|(_, label, _)| *label != "Re-freeze Track"),
+            items
+                .iter()
+                .all(|(_, label, _)| *label != "Re-freeze Track"),
             "incoming audio makes a replacement freeze unsafe"
         );
     }

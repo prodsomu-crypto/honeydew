@@ -180,15 +180,12 @@ mod tests {
         let mut late_peak = 0.0_f32;
 
         for start in (0..FRAMES).step_by(BLOCK) {
-            frozen.render(
-                start as u64,
-                RATE as f32,
-                false,
-                &mut left,
-                &mut right,
-            );
+            frozen.render(start as u64, RATE as f32, false, &mut left, &mut right);
             if start >= head_frames(RATE) + BLOCK {
-                late_peak = late_peak.max(left.iter().fold(0.0_f32, |peak, value| peak.max(value.abs())));
+                late_peak = late_peak.max(
+                    left.iter()
+                        .fold(0.0_f32, |peak, value| peak.max(value.abs())),
+                );
             }
         }
 

@@ -158,7 +158,7 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
         } else {
             (Freeze, "Freeze Track", can_freeze)
         };
-        kind_items.insert(0, item);
+        kind_items.push(item);
     }
     let column = |col: usize, items: Vec<(TrackOp, &'static str, bool)>| {
         items
@@ -236,13 +236,13 @@ mod tests {
         for channel in [1, 5, 7] {
             let want: Vec<_> = (CHANNEL.iter().copied())
                 .chain([
-                    (1, "Freeze Track", true),
                     (1, "Import MIDI Tracks", true),
                     (1, "Save as MIDI", true),
                     (1, "Burn Notes to Track", true),
                     (1, "Add Track", true),
                     (1, "Add MIDI CC track…", true),
                     (1, "Add Pitch Bend track", true),
+                    (1, "Freeze Track", true),
                 ])
                 .collect();
             assert_eq!(menu(&song, channel, 0), want, "{channel}");
@@ -253,7 +253,6 @@ mod tests {
     fn a_drums_channel_adds_the_drumset_items_and_two_track_kinds() {
         let want: Vec<_> = (CHANNEL.iter().copied())
             .chain([
-                (1, "Freeze Track", true),
                 (1, "Load Drumset", true),
                 (1, "Save Drumset", true),
                 (1, "Add StepSeq Track", true),
@@ -261,6 +260,7 @@ mod tests {
                 (1, "Save as MIDI", true),
                 (1, "Add MIDI CC track…", true),
                 (1, "Add Pitch Bend track", true),
+                (1, "Freeze Track", true),
             ])
             .collect();
         assert_eq!(menu(&song(), 2, 0), want);
@@ -323,19 +323,19 @@ mod tests {
         let song = song();
         let want_clip: Vec<_> = (CHANNEL.iter().copied())
             .chain([
-                (1, "Freeze Track", true),
                 (1, "Add Track", true),
                 (1, "Sync All Samples", false),
                 (1, "Add Pitch Bend track", true),
+                (1, "Freeze Track", true),
             ])
             .collect();
         assert_eq!(menu(&song, 3, 0), want_clip, "audio clips");
         let want_record: Vec<_> = (CHANNEL.iter().copied())
             .chain([
-                (1, "Freeze Track", true),
                 (1, "Add Track", true),
                 (1, "Sync All Samples", false),
                 (1, "Add Pitch Bend track", true),
+                (1, "Freeze Track", true),
             ])
             .collect();
         assert_eq!(menu(&song, 6, 0), want_record, "live audio record");
@@ -436,7 +436,8 @@ mod tests {
                 AddNotesTrack,
                 SaveMidi,
                 AddCcTrack,
-                AddPitchTrack
+                AddPitchTrack,
+                Freeze
             ]
         );
     }

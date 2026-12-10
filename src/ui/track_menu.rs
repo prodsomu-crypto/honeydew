@@ -271,8 +271,10 @@ mod tests {
     fn a_stale_freeze_can_be_removed_when_re_freezing_is_ineligible() {
         let mut song = song();
         let target = song.channels[1].id;
-        let mut send = crate::song::SendState::default();
-        send.target_channel_id = target;
+        let send = crate::song::SendState {
+            target_channel_id: target,
+            ..crate::song::SendState::default()
+        };
         song.channels[2].file.sends.push(send);
 
         song.channels[1].file.freeze = Some(crate::song::TrackFreeze {

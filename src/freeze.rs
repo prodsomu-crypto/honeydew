@@ -230,9 +230,11 @@ mod tests {
 
         let mut song = song_with_two_synths();
         let target = song.channels[2].id;
-        let mut send = SendState::default();
-        send.target_channel_id = target;
-        send.enabled = 0.0;
+        let send = SendState {
+            target_channel_id: target,
+            enabled: 0.0,
+            ..SendState::default()
+        };
         song.channels[1].file.sends.push(send);
 
         assert!(!has_incoming_audio(&song, target));
@@ -286,8 +288,10 @@ mod tests {
         sidechain.sidechain = Some(sidechain_id);
         song.channels[2].rack.modules.push(sidechain);
 
-        let mut send = SendState::default();
-        send.target_channel_id = sidechain_id;
+        let send = SendState {
+            target_channel_id: sidechain_id,
+            ..SendState::default()
+        };
         song.channels[3].file.sends.push(send);
 
         let before = fingerprint(&song, target_id);

@@ -46,7 +46,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@1.91.0
         with:
-          targets: aarch64-linux-android, armv7-linux-androideabi
+          targets: aarch64-linux-android
 
       - uses: actions/setup-java@v4
         with:
@@ -100,8 +100,8 @@ jobs:
           expected_code=$((major * 1000000 + minor * 1000 + patch))
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          mapfile -t full_apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm.apk' | sort)
-          mapfile -t base_apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm-base.apk' | sort)
+          mapfile -t full_apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm64.apk' | sort)
+          mapfile -t base_apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm64-base.apk' | sort)
           [[ ${#full_apks[@]} -eq 1 ]] || { echo "::error::Expected one full ARM APK, found ${#full_apks[@]}"; exit 1; }
           [[ ${#base_apks[@]} -eq 1 ]] || { echo "::error::Expected one base ARM APK, found ${#base_apks[@]}"; exit 1; }
           expected_cert=""
@@ -128,15 +128,15 @@ jobs:
       - name: Upload full ARM APK
         uses: actions/upload-artifact@v4
         with:
-          name: honeydew-android-arm-full-${{ github.sha }}
-          path: target/honeydew-android-*-arm.apk
+          name: honeydew-android-arm64-full-${{ github.sha }}
+          path: target/honeydew-android-*-arm64.apk
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload base ARM APK (no bundled sounds)
         uses: actions/upload-artifact@v4
         with:
-          name: honeydew-android-arm-base-${{ github.sha }}
-          path: target/honeydew-android-*-arm-base.apk
+          name: honeydew-android-arm64-base-${{ github.sha }}
+          path: target/honeydew-android-*-arm64-base.apk
           if-no-files-found: error
           retention-days: 14

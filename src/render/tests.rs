@@ -151,6 +151,67 @@ fn freeze_metadata_round_trips_in_the_project_file() {
 }
 
 #[test]
+fn plugin_instrument_and_effect_freeze_from_the_app_thread_on_a_worker() {
+    use honeydew_audio::sample::decode;
+    use std::fs;
+    use std::thread;
+
+    let mut song = note_song(0, 2.0);
+    let channel_id = song.channels[1].id;
+    let rack = &mut song.channels[1].rack;
+    rack.modules.clear();
+    crate::plugins::add(
+        rack,
+        channel_id,
+        "clap:org.openstudio.open-3x-osc",
+        0,
+    )
+    .unwrap();
+    crate::plugins::add(
+        rack,
+        channel_id,
+        "clap:org.openstudio.lemon-delay",
+        1,
+    )
+    .unwrap();
+
+    let path = std::env::temp_dir().join(format!(
+        "honeydew-plugin-freeze-{}-{}.wav",
+        std::process::id(),
+        std::thread::current().name().unwrap_or("render")
+    ));
+    let _ = fs::remove_file(&path);
+    let prepared = prepare_track_freeze(
+        &song,
+        &SampleCache::default(),
+        channel_id,
+        RATE,
+    )
+    .unwrap();
+    let worker_path = path.clone();
+    let mut finished = thread::spawn(move || {
+        write_prepared_track_freeze(
+            prepared,
+            "My Samples/Honeydew Freezes/plugin-test.wav".into(),
+            &worker_path,
+        )
+    })
+    .join()
+    .unwrap();
+
+    let result = finished.take_result();
+    // Drop plugin instances back on the app/test thread, not the worker.
+    drop(finished);
+    let freeze = result.unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let decoded = decode(&bytes).unwrap();
+    assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 24);
+    assert_eq!(decoded.frames() as u64, freeze.frames);
+    assert!(energy(&[decoded.left.clone(), decoded.right.unwrap()]) > 0.01);
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
 fn a_one_note_song_renders_sound() {
     let audio = render(&note_song(0, 2.0), spec(RenderRange::Full, Remainder::Cut)).unwrap();
     assert!(energy(&audio) > 0.01);

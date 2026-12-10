@@ -16,7 +16,7 @@ use crate::project_files::{MESSAGE_TAG, PresetSource};
 use crate::sample_cache::SampleKey;
 use crate::smf::{self, import::ImportOpts};
 use crate::song::{
-    Channel, ChannelKind, DrumGrid, DrumKit, Lane, LaneKind, PPQ, SamplerSlot, Song, TrackFreeze,
+    Channel, ChannelKind, DrumGrid, DrumKit, Lane, LaneKind, PPQ, SamplerSlot, Song,
 };
 use crate::ui::clips::{ClipRef, Emptied};
 use crate::ui::preview::ClipKey;
@@ -38,7 +38,7 @@ const LISTED: usize = 4;
 pub(super) struct FreezeJob {
     channel_id: i32,
     tick: u64,
-    receiver: Receiver<Result<TrackFreeze, String>>,
+    receiver: Receiver<crate::render::FinishedTrackFreeze>,
 }
 
 /// A question the track menu asked, until it is answered. The channel is named by its id, which no index shift
@@ -345,34 +345,52 @@ impl HoneydewApp {
         );
         let destination = user_dir.join(&relative_path);
         let temporary = destination.with_extension("wav.tmp");
+        let Some(parent) = destination.parent() else {
+            self.flash = Some(("Invalid freeze path".into(), self.now));
+            return;
+        };
+        if let Err(error) = std::fs::create_dir_all(parent) {
+            self.flash = Some((
+                format!("Could not create freeze folder: {error}"),
+                self.now,
+            ));
+            return;
+        }
+
+        // Build plugin instances on the app thread; the plugin host registry is thread-local.
+        // Only the prepared engine and audio-writing work move to the background worker.
+        let prepared = match crate::render::prepare_track_freeze(
+            &song,
+            &samples,
+            channel_id,
+            sample_rate,
+        ) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                self.flash = Some((format!("Track freeze failed: {error}"), self.now));
+                return;
+            }
+        };
+
         let (sender, receiver) = mpsc::channel();
         let worker_relative = relative_path.clone();
         let spawned = std::thread::Builder::new()
             .name(format!("freeze-track-{channel_id}"))
             .spawn(move || {
-                let result = (|| {
-                    let parent = destination
-                        .parent()
-                        .ok_or_else(|| "Invalid freeze path".to_owned())?;
-                    std::fs::create_dir_all(parent)
-                        .map_err(|error| format!("Could not create freeze folder: {error}"))?;
-                    let freeze = crate::render::freeze_track_to_file(
-                        &song,
-                        &samples,
-                        channel_id,
-                        sample_rate,
-                        worker_relative,
-                        &temporary,
-                    )?;
-                    if let Err(error) = std::fs::rename(&temporary, &destination) {
-                        return Err(format!("Could not store freeze file: {error}"));
-                    }
-                    Ok(freeze)
-                })();
-                if result.is_err() {
+                let mut finished = crate::render::write_prepared_track_freeze(
+                    prepared,
+                    worker_relative,
+                    &temporary,
+                );
+                if finished.succeeded()
+                    && let Err(error) = std::fs::rename(&temporary, &destination)
+                {
+                    finished.fail(format!("Could not store freeze file: {error}"));
+                }
+                if !finished.succeeded() {
                     let _ = std::fs::remove_file(&temporary);
                 }
-                let _ = sender.send(result);
+                let _ = sender.send(finished);
             });
         if let Err(error) = spawned {
             self.flash = Some((format!("Could not start track freeze: {error}"), self.now));
@@ -399,10 +417,13 @@ impl HoneydewApp {
                 self.freeze_job = None;
                 self.flash = Some(("Track freeze worker stopped unexpectedly".into(), self.now));
             }
-            Some(Ok(result)) => {
+            Some(Ok(mut finished)) => {
                 let Some(job) = self.freeze_job.take() else {
                     return;
                 };
+                let result = finished.take_result();
+                // Plugin instances are built from the app-thread registry and must be dropped there too.
+                drop(finished);
                 match result {
                     Ok(freeze)
                         if freeze.fingerprint

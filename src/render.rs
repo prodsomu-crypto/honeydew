@@ -400,16 +400,46 @@ fn progress(pass: &Pass, of: usize) -> f32 {
 /// Renders a single channel's post-rack, pre-mixer output to a streaming 24-bit PCM WAV.
 /// This is deliberately separate from stem export: it captures the channel buffer before its fader,
 /// pan, mute, sends and the master, preserving live mixer controls and sidechain feed levels.
-pub fn freeze_track_to_file(
+/// All state needed to render a freeze. Build this on the app thread so the plugin host's
+/// thread-local registry can supply live third-party plugin state before the engine moves to a worker.
+pub(crate) struct PreparedTrackFreeze {
+    engine: SongAudioEngine,
+    rate: u32,
+    range: usize,
+    fingerprint: u64,
+}
+
+/// The worker's result retains the offline engine until the app thread receives it, so plugin
+/// instances and their host resources are destroyed on the app thread.
+pub(crate) struct FinishedTrackFreeze {
+    result: Result<TrackFreeze, String>,
+    _engine: SongAudioEngine,
+}
+
+impl FinishedTrackFreeze {
+    pub(crate) fn succeeded(&self) -> bool {
+        self.result.is_ok()
+    }
+
+    pub(crate) fn fail(&mut self, error: String) {
+        if self.result.is_ok() {
+            self.result = Err(error);
+        }
+    }
+
+    pub(crate) fn take_result(&mut self) -> Result<TrackFreeze, String> {
+        std::mem::replace(&mut self.result, Err("freeze result already taken".into()))
+    }
+}
+
+/// Builds the offline engine and its plugin instances on the app thread. The expensive audio
+/// rendering and disk writes can then run off the UI and audio callback threads.
+pub(crate) fn prepare_track_freeze(
     song: &Song,
     samples: &SampleCache,
     channel_id: i32,
     rate: u32,
-    relative_path: String,
-    path: &Path,
-) -> Result<TrackFreeze, String> {
-    use std::fs::File;
-
+) -> Result<PreparedTrackFreeze, String> {
     if rate == 0 {
         return Err("Invalid freeze sample rate".into());
     }
@@ -418,6 +448,8 @@ pub fn freeze_track_to_file(
         .iter()
         .position(|channel| channel.id == channel_id)
         .ok_or_else(|| "Track no longer exists".to_owned())?;
+    // engine() wraps construction in plugins::rendering. This must stay on the app thread:
+    // the plugin host is thread-local, and only that thread has the scanned desktop plugin registry.
     let mut engine = engine(song, samples, rate, 0.0).map_err(|error| format!("{error:?}"))?;
     engine.set_capture_channel(Some(channel));
     let end_ticks = (song_length_beats(song) * f64::from(PPQ)).ceil() as u64;
@@ -425,81 +457,124 @@ pub fn freeze_track_to_file(
     if !range.is_finite() || range <= 0.0 || range > f64::from(MAX_SECS) * f64::from(rate) {
         return Err("Track is too long to freeze".into());
     }
-    let range = range as usize;
     engine.set_loop(None);
     engine.play_past_song_end();
     engine.play();
 
-    let file =
-        File::create(path).map_err(|error| format!("Could not create freeze file: {error}"))?;
-    let mut writer = Wav24Writer::new(file, rate, 2)
-        .map_err(|error| format!("Could not write freeze header: {error}"))?;
-    let mut block = vec![0.0_f32; 2 * BLOCK];
-    let mut interleaved = Vec::with_capacity(2 * BLOCK);
-    let mut captured_left = Vec::with_capacity(BLOCK);
-    let mut captured_right = Vec::with_capacity(BLOCK);
-    let mut done = 0usize;
-    while done < range {
-        let frames = (range - done).min(BLOCK);
-        engine.render(&mut block[..frames * 2], 2);
-        engine.take_capture(&mut captured_left, &mut captured_right);
-        if captured_left.len() != frames || captured_right.len() != frames {
-            return Err("Track capture returned an incomplete audio block".into());
-        }
-        interleaved.clear();
-        for (&left, &right) in captured_left.iter().zip(&captured_right) {
-            interleaved.extend_from_slice(&[left, right]);
-        }
-        writer
-            .write(&interleaved)
-            .map_err(|error| format!("Could not write frozen audio: {error}"))?;
-        done += frames;
-    }
-
-    // Release held notes and let track effects ring out. The tail is faded over 30 seconds and
-    // may finish after two seconds of near-silence, matching the project renderer's tail policy.
-    engine.halt();
-    let tail_limit = TAIL_SECS.saturating_mul(rate as usize);
-    let hush_limit = QUIET_SECS.saturating_mul(rate as usize);
-    let mut tail_done = 0usize;
-    let mut quiet = 0usize;
-    while tail_done < tail_limit && quiet < hush_limit {
-        let frames = (tail_limit - tail_done).min(BLOCK);
-        engine.render(&mut block[..frames * 2], 2);
-        engine.take_capture(&mut captured_left, &mut captured_right);
-        if captured_left.len() != frames || captured_right.len() != frames {
-            return Err("Track tail capture returned an incomplete audio block".into());
-        }
-        interleaved.clear();
-        for (index, (&left, &right)) in captured_left.iter().zip(&captured_right).enumerate() {
-            let gain = 1.0 - (tail_done + index) as f32 / tail_limit.max(1) as f32;
-            let l = left * gain;
-            let r = right * gain;
-            quiet = if l.abs() < SILENT && r.abs() < SILENT {
-                quiet + 1
-            } else {
-                0
-            };
-            interleaved.extend_from_slice(&[l, r]);
-        }
-        writer
-            .write(&interleaved)
-            .map_err(|error| format!("Could not write frozen effect tail: {error}"))?;
-        tail_done += frames;
-    }
-    let file = writer
-        .finish()
-        .map_err(|error| format!("Could not finish freeze file: {error}"))?;
-    file.sync_all()
-        .map_err(|error| format!("Could not flush freeze file: {error}"))?;
-    drop(file);
-
-    Ok(TrackFreeze {
-        relative_path,
-        sample_rate: rate,
-        frames: (done + tail_done) as u64,
+    Ok(PreparedTrackFreeze {
+        engine,
+        rate,
+        range: range as usize,
         fingerprint: crate::freeze::fingerprint(song, channel_id),
     })
+}
+
+/// Renders the prepared engine to a streaming 24-bit stereo WAV. The returned engine is deliberately
+/// kept alive for the app thread to drop, preserving the plugin host's thread-affinity rules.
+pub(crate) fn write_prepared_track_freeze(
+    prepared: PreparedTrackFreeze,
+    relative_path: String,
+    path: &Path,
+) -> FinishedTrackFreeze {
+    use std::fs::File;
+
+    let PreparedTrackFreeze {
+        mut engine,
+        rate,
+        range,
+        fingerprint,
+    } = prepared;
+
+    let result = (|| {
+        let file = File::create(path)
+            .map_err(|error| format!("Could not create freeze file: {error}"))?;
+        let mut writer = Wav24Writer::new(file, rate, 2)
+            .map_err(|error| format!("Could not write freeze header: {error}"))?;
+        let mut block = vec![0.0_f32; 2 * BLOCK];
+        let mut interleaved = Vec::with_capacity(2 * BLOCK);
+        let mut captured_left = Vec::with_capacity(BLOCK);
+        let mut captured_right = Vec::with_capacity(BLOCK);
+        let mut done = 0usize;
+        while done < range {
+            let frames = (range - done).min(BLOCK);
+            engine.render(&mut block[..frames * 2], 2);
+            engine.take_capture(&mut captured_left, &mut captured_right);
+            if captured_left.len() != frames || captured_right.len() != frames {
+                return Err("Track capture returned an incomplete audio block".into());
+            }
+            interleaved.clear();
+            for (&left, &right) in captured_left.iter().zip(&captured_right) {
+                interleaved.extend_from_slice(&[left, right]);
+            }
+            writer
+                .write(&interleaved)
+                .map_err(|error| format!("Could not write frozen audio: {error}"))?;
+            done += frames;
+        }
+
+        // Release held notes and let track effects ring out. The tail is faded over 30 seconds and
+        // may finish after two seconds of near-silence, matching the project renderer's tail policy.
+        engine.halt();
+        let tail_limit = TAIL_SECS.saturating_mul(rate as usize);
+        let hush_limit = QUIET_SECS.saturating_mul(rate as usize);
+        let mut tail_done = 0usize;
+        let mut quiet = 0usize;
+        while tail_done < tail_limit && quiet < hush_limit {
+            let frames = (tail_limit - tail_done).min(BLOCK);
+            engine.render(&mut block[..frames * 2], 2);
+            engine.take_capture(&mut captured_left, &mut captured_right);
+            if captured_left.len() != frames || captured_right.len() != frames {
+                return Err("Track tail capture returned an incomplete audio block".into());
+            }
+            interleaved.clear();
+            for (index, (&left, &right)) in captured_left.iter().zip(&captured_right).enumerate() {
+                let gain = 1.0 - (tail_done + index) as f32 / tail_limit.max(1) as f32;
+                let l = left * gain;
+                let r = right * gain;
+                quiet = if l.abs() < SILENT && r.abs() < SILENT {
+                    quiet + 1
+                } else {
+                    0
+                };
+                interleaved.extend_from_slice(&[l, r]);
+            }
+            writer
+                .write(&interleaved)
+                .map_err(|error| format!("Could not write frozen effect tail: {error}"))?;
+            tail_done += frames;
+        }
+        let file = writer
+            .finish()
+            .map_err(|error| format!("Could not finish freeze file: {error}"))?;
+        file.sync_all()
+            .map_err(|error| format!("Could not flush freeze file: {error}"))?;
+        drop(file);
+
+        Ok(TrackFreeze {
+            relative_path,
+            sample_rate: rate,
+            frames: (done + tail_done) as u64,
+            fingerprint,
+        })
+    })();
+
+    FinishedTrackFreeze { result, _engine: engine }
+}
+
+/// Synchronous wrapper for tests and callers already on the plugin host's app thread.
+pub fn freeze_track_to_file(
+    song: &Song,
+    samples: &SampleCache,
+    channel_id: i32,
+    rate: u32,
+    relative_path: String,
+    path: &Path,
+) -> Result<TrackFreeze, String> {
+    let prepared = prepare_track_freeze(song, samples, channel_id, rate)?;
+    let mut finished = write_prepared_track_freeze(prepared, relative_path, path);
+    let result = finished.take_result();
+    drop(finished);
+    result
 }
 
 /// The engine for `song` (the render's copy) at `rate` Hz, seeked to tick `start` and playing straight through: no

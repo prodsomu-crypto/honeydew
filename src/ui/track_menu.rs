@@ -33,6 +33,10 @@ pub enum TrackOp {
     AddCcTrack,
     /// `Add Pitch Bend track`: an automation lane of the channel's Pitch Bend (#59).
     AddPitchTrack,
+    /// Renders the track to 24-bit PCM while preserving its original MIDI and rack state.
+    Freeze,
+    /// Restores the original MIDI and rack after freezing.
+    Unfreeze,
     /// Disabled: resyncing the audio clips is not implemented.
     SyncAllSamples,
     /// `Hide track` / `Show track` (Honeydew's own): this track hidden ([`crate::song::Lane::hidden`]) or shown again.
@@ -100,9 +104,29 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
         (!master).then_some((DeleteChannel, "Delete Channel", true)),
     ];
     let generator = !matches!(ch.kind, ChannelKind::Master | ChannelKind::EffectTrack);
-    let kind_items: &[(TrackOp, &'static str, bool)] = match primary {
-        _ if !generator => &[],
-        LaneKind::Notes => &[
+    let freeze = ch.file.freeze.as_ref();
+    let current_freeze =
+        freeze.is_some_and(|f| f.fingerprint == crate::freeze::fingerprint(song, ch.id));
+    let has_live_input = song.channels.iter().any(|channel| {
+        channel.file.record_armed
+            || channel.file.input_monitoring
+            || channel.file.midi_input.device.is_some()
+            || channel.file.midi_input.channel.is_some()
+    });
+    // Drum pads with direct send targets bypass the channel buffer, so a single-channel freeze cannot capture them.
+    let has_routed_pads = ch
+        .drum_kit
+        .as_ref()
+        .is_some_and(|kit| kit.slots.iter().any(|slot| slot.file.send_target >= 0));
+    let has_incoming_audio = crate::freeze::has_incoming_audio(song, ch.id);
+    let can_freeze = generator
+        && !has_live_input
+        && !has_routed_pads
+        && !has_incoming_audio
+        && ch.file.modulations.is_empty();
+    let mut kind_items: Vec<(TrackOp, &'static str, bool)> = match primary {
+        _ if !generator => Vec::new(),
+        LaneKind::Notes => vec![
             (ImportMidi, "Import MIDI Tracks", true),
             (SaveMidi, "Save as MIDI", true),
             (BurnNotes, "Burn Notes to Track", true),
@@ -110,12 +134,12 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
             (AddCcTrack, "Add MIDI CC track…", true),
             (AddPitchTrack, "Add Pitch Bend track", true),
         ],
-        LaneKind::Audio => &[
+        LaneKind::Audio => vec![
             (AddTrack, "Add Track", true),
             (SyncAllSamples, "Sync All Samples", false),
             (AddPitchTrack, "Add Pitch Bend track", true),
         ],
-        LaneKind::Drums => &[
+        LaneKind::Drums => vec![
             (LoadDrumset, "Load Drumset", true),
             (SaveDrumset, "Save Drumset", true),
             (AddStepSeqTrack, "Add StepSeq Track", true),
@@ -124,8 +148,19 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
             (AddCcTrack, "Add MIDI CC track…", true),
             (AddPitchTrack, "Add Pitch Bend track", true),
         ],
-        LaneKind::Automation => &[],
+        LaneKind::Automation => Vec::new(),
     };
+    if current_freeze {
+        kind_items.push((Unfreeze, "Unfreeze Track", true));
+    } else if freeze.is_some() {
+        // A stale cache must always be removable even when a new freeze is currently ineligible.
+        kind_items.push((Unfreeze, "Unfreeze Track", true));
+        if can_freeze {
+            kind_items.push((Freeze, "Re-freeze Track", true));
+        }
+    } else if can_freeze {
+        kind_items.push((Freeze, "Freeze Track", true));
+    }
     let column = |col: usize, items: Vec<(TrackOp, &'static str, bool)>| {
         items
             .into_iter()
@@ -136,7 +171,7 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
             })
     };
     column(0, channel_items.into_iter().flatten().collect())
-        .chain(column(1, kind_items.to_vec()))
+        .chain(column(1, kind_items))
         .collect()
 }
 
@@ -208,6 +243,7 @@ mod tests {
                     (1, "Add Track", true),
                     (1, "Add MIDI CC track…", true),
                     (1, "Add Pitch Bend track", true),
+                    (1, "Freeze Track", true),
                 ])
                 .collect();
             assert_eq!(menu(&song, channel, 0), want, "{channel}");
@@ -225,24 +261,116 @@ mod tests {
                 (1, "Save as MIDI", true),
                 (1, "Add MIDI CC track…", true),
                 (1, "Add Pitch Bend track", true),
+                (1, "Freeze Track", true),
             ])
             .collect();
         assert_eq!(menu(&song(), 2, 0), want);
     }
 
     #[test]
+    fn a_stale_freeze_can_be_removed_when_re_freezing_is_ineligible() {
+        let mut song = song();
+        let target = song.channels[1].id;
+        let send = crate::song::SendState {
+            target_channel_id: target,
+            ..crate::song::SendState::default()
+        };
+        song.channels[2].file.sends.push(send);
+
+        song.channels[1].file.freeze = Some(crate::song::TrackFreeze {
+            relative_path: "My Samples/Honeydew Freezes/stale.wav".into(),
+            sample_rate: 44_100,
+            frames: 1,
+            fingerprint: crate::freeze::fingerprint(&song, target).wrapping_add(1),
+        });
+
+        let items = menu(&song, 1, 0);
+        assert!(
+            items
+                .iter()
+                .any(|(_, label, enabled)| { *label == "Unfreeze Track" && *enabled })
+        );
+        assert!(
+            items
+                .iter()
+                .all(|(_, label, _)| *label != "Re-freeze Track"),
+            "incoming audio makes a replacement freeze unsafe"
+        );
+    }
+
+    #[test]
+    fn a_track_with_incoming_mixer_sends_cannot_be_frozen() {
+        let mut song = song();
+        let target = song.channels[2].id;
+        song.channels[1].file.sends.push(crate::song::SendState {
+            target_channel_id: target,
+            enabled: 1.0,
+            linear_gain: 1.0,
+            enabled_init: 1.0,
+            level_init: 0.8531,
+            level: 0.8531,
+            extra: Vec::new(),
+        });
+        assert!(
+            menu(&song, 2, 0)
+                .iter()
+                .all(|(_, label, _)| *label != "Freeze Track"),
+            "incoming sends are already present in the captured pre-rack buffer"
+        );
+    }
+
+    #[test]
+    fn a_track_receiving_a_drum_pad_send_cannot_be_frozen() {
+        let mut song = song();
+        let target = song.channels[1].id;
+        song.channels[2].drum_kit = Some(crate::song::DrumKit::default_kit());
+        song.channels[2].drum_kit.as_mut().unwrap().slots[0]
+            .file
+            .send_target = target;
+        assert!(
+            menu(&song, 1, 0)
+                .iter()
+                .all(|(_, label, _)| *label != "Freeze Track"),
+            "incoming pad audio would otherwise be present twice"
+        );
+    }
+
+    #[test]
+    fn drum_tracks_with_direct_pad_sends_cannot_be_frozen() {
+        let mut song = song();
+        song.channels[2].drum_kit = Some(crate::song::DrumKit::default_kit());
+        song.channels[2].drum_kit.as_mut().unwrap().slots[0]
+            .file
+            .send_target = song.channels[1].id;
+        assert!(
+            menu(&song, 2, 0)
+                .iter()
+                .all(|(_, label, _)| *label != "Freeze Track"),
+            "pad sends bypass the drum track's captured channel buffer"
+        );
+    }
+
+    #[test]
     fn an_audio_channel_adds_add_track_and_a_disabled_sync_all_samples() {
         let song = song();
-        for channel in [3, 6] {
-            let want: Vec<_> = (CHANNEL.iter().copied())
-                .chain([
-                    (1, "Add Track", true),
-                    (1, "Sync All Samples", false),
-                    (1, "Add Pitch Bend track", true),
-                ])
-                .collect();
-            assert_eq!(menu(&song, channel, 0), want, "{channel}");
-        }
+        let want_clip: Vec<_> = (CHANNEL.iter().copied())
+            .chain([
+                (1, "Add Track", true),
+                (1, "Sync All Samples", false),
+                (1, "Add Pitch Bend track", true),
+                (1, "Freeze Track", true),
+            ])
+            .collect();
+        assert_eq!(menu(&song, 3, 0), want_clip, "audio clips");
+        let want_record: Vec<_> = (CHANNEL.iter().copied())
+            .chain([
+                (1, "Add Track", true),
+                (1, "Sync All Samples", false),
+                (1, "Add Pitch Bend track", true),
+                (1, "Freeze Track", true),
+            ])
+            .collect();
+        assert_eq!(menu(&song, 6, 0), want_record, "live audio record");
     }
 
     #[test]
@@ -340,7 +468,8 @@ mod tests {
                 AddNotesTrack,
                 SaveMidi,
                 AddCcTrack,
-                AddPitchTrack
+                AddPitchTrack,
+                Freeze
             ]
         );
     }

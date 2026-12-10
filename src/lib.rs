@@ -13,6 +13,7 @@ pub mod content;
 pub mod flm;
 pub mod flp;
 pub mod fonts;
+pub mod freeze;
 pub mod history;
 pub mod icons;
 #[cfg(target_os = "ios")]

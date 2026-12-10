@@ -17,6 +17,7 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::mem::size_of;
+use std::path::Path;
 
 use super::chunk::{
     Chunk, ChunkIter, ContentPath, ContentRoot, Cursor, FlmError, FlmErrorKind, MAGIC_CH01,
@@ -936,6 +937,38 @@ impl Reader {
                 b"TRKH" | b"HDTk" => {
                     if let Some(lane) = self.lane(&child, &mut next_slot)? {
                         channel.lanes.push(lane);
+                    }
+                }
+                // Honeydew's own non-destructive track freeze. Unsafe paths are ignored and retained as unknown data.
+                b"HDFr" => {
+                    let mut reader = child.reader();
+                    let relative = reader.vstr32().ok().map(text);
+                    let sample_rate = reader.u32_or(0);
+                    let frames = reader.u64_or(0);
+                    let fingerprint = reader.u64_or(0);
+                    let safe = relative.as_deref().is_some_and(|path| {
+                        path.starts_with("My Samples/Honeydew Freezes/")
+                            && !Path::new(path).is_absolute()
+                            && !path.contains('\\')
+                            && path.ends_with(".wav")
+                            && path
+                                .split('/')
+                                .all(|part| !part.is_empty() && part != "." && part != "..")
+                    });
+                    if safe && sample_rate > 0 && frames > 0 {
+                        let relative = relative.unwrap();
+                        self.charge(
+                            size_of::<crate::song::TrackFreeze>() + relative.len(),
+                            &child.path,
+                        )?;
+                        channel.file.freeze = Some(crate::song::TrackFreeze {
+                            relative_path: relative,
+                            sample_rate,
+                            frames,
+                            fingerprint,
+                        });
+                    } else {
+                        self.unknown(&child, &mut channel.file.channel_unknown_chunks)?;
                     }
                 }
                 // Honeydew's own MIDI input (`flm::write`); what does not read is All.

@@ -487,6 +487,14 @@ fn write_channel(writer: &mut ChunkWriter, channel: &Channel, row: usize) -> Res
             Ok(())
         })?;
     }
+    if let Some(freeze) = &channel.file.freeze {
+        writer.chunk(*b"HDFr", |writer| {
+            writer.vstr32(freeze.relative_path.as_bytes())?;
+            writer.u32(freeze.sample_rate)?;
+            writer.u64(freeze.frames)?;
+            writer.u64(freeze.fingerprint)
+        })?;
+    }
     write_raw(writer, &channel.file.channel_unknown_chunks)
 }
 

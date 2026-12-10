@@ -2,6 +2,7 @@ mod audio_clips;
 
 pub use audio_clips::{fit_audio_clip, source_beats};
 mod drums;
+mod frozen;
 mod generators;
 mod input;
 mod live;
@@ -25,7 +26,8 @@ pub(crate) use prepare::{burned_hits, burned_notes};
 use std::sync::Arc;
 
 use crate::audio_bridge::{SongAudioBridge, SongAudioError};
-use crate::sample_cache::SampleCache;
+use crate::flm::chunk::{ContentPath, ContentRoot};
+use crate::sample_cache::{SampleCache, SampleKey};
 use crate::settings::Settings;
 use crate::song::{PPQ, Song, TEMPO_PARAM, automated_tempo, tempo_value};
 use honeydew_audio::analysis;
@@ -128,6 +130,12 @@ pub struct SongAudioEngine {
     /// The live notes one channel sends at a time.
     live_out: Vec<LiveNoteEvent>,
     buffers: Vec<OwnedStereoBuffer>,
+    /// Per-channel offline audio replacements; their rack modules are not instantiated.
+    frozen: Vec<Option<frozen::FrozenTrack>>,
+    /// Offline-only channel output capture, before mixer strips and sends.
+    capture_channel: Option<usize>,
+    capture_left: Vec<f32>,
+    capture_right: Vec<f32>,
     actions: Vec<ScheduledAction>,
     /// Each param's value before automation, the saved one or the last sent live ([`AudioRenderer::set_param`]), by
     /// param.
@@ -236,6 +244,23 @@ pub struct SongAudioEngine {
 }
 
 impl SongAudioEngine {
+    /// Enables pre-mixer capture for one channel. Used only by offline track freezing.
+    pub(crate) fn set_capture_channel(&mut self, channel: Option<usize>) {
+        self.capture_channel = channel;
+        self.capture_left.clear();
+        self.capture_right.clear();
+    }
+
+    /// Copies captured channel samples into reusable worker buffers, retaining both sides' capacity.
+    pub(crate) fn take_capture(&mut self, left: &mut Vec<f32>, right: &mut Vec<f32>) {
+        left.clear();
+        right.clear();
+        left.extend_from_slice(&self.capture_left);
+        right.extend_from_slice(&self.capture_right);
+        self.capture_left.clear();
+        self.capture_right.clear();
+    }
+
     /// The engine for `song` with no samples: every sample is missing (silent).
     pub fn new(song: &Song, sample_rate: f32) -> Result<Self, EngineError> {
         Self::with_samples(song, sample_rate, &SampleCache::default())
@@ -251,6 +276,15 @@ impl SongAudioEngine {
         Self::with_input(song, sample_rate, samples, None)
     }
 
+    /// An offline engine: frozen sources read their disk rings synchronously rather than registering with the live streamer.
+    pub(crate) fn with_samples_offline(
+        song: &Song,
+        sample_rate: f32,
+        samples: &SampleCache,
+    ) -> Result<Self, EngineError> {
+        Self::with_input_mode(song, sample_rate, samples, None, false)
+    }
+
     /// [`Self::with_samples`], monitoring `input` on `song`'s Audio Record channels that have monitoring on. A ring
     /// at another rate is not monitored.
     pub fn with_input(
@@ -258,6 +292,16 @@ impl SongAudioEngine {
         sample_rate: f32,
         samples: &SampleCache,
         input: Option<&LiveInput>,
+    ) -> Result<Self, EngineError> {
+        Self::with_input_mode(song, sample_rate, samples, input, true)
+    }
+
+    fn with_input_mode(
+        song: &Song,
+        sample_rate: f32,
+        samples: &SampleCache,
+        input: Option<&LiveInput>,
+        live_frozen: bool,
     ) -> Result<Self, EngineError> {
         let tempo_bpm = song.tempo_bpm as f32;
         if !sample_rate.is_finite()
@@ -267,7 +311,39 @@ impl SongAudioEngine {
         {
             return Err(EngineError::InvalidTiming);
         }
-        let mut bridge = SongAudioBridge::new(song, sample_rate).map_err(EngineError::Song)?;
+        let frozen_tracks: Vec<Option<frozen::FrozenTrack>> = song
+            .channels
+            .iter()
+            .map(|channel| {
+                let freeze_fingerprint = crate::freeze::fingerprint(song, channel.id);
+                let metadata = channel
+                    .file
+                    .freeze
+                    .as_ref()
+                    .filter(|freeze| freeze.fingerprint == freeze_fingerprint)?;
+                let path = ContentPath::Shorthand {
+                    root: ContentRoot::User,
+                    relative: metadata.relative_path.clone(),
+                };
+                let pcm = samples.pcm(&SampleKey::File(path))?;
+                frozen::FrozenTrack::new(
+                    pcm,
+                    metadata.frames,
+                    metadata.sample_rate,
+                    live_frozen,
+                    samples,
+                )
+            })
+            .collect();
+        // A frozen channel keeps its mixer position and routing, but its instrument/effect rack is not built at all.
+        let mut engine_song = song.clone();
+        for (channel, frozen) in engine_song.channels.iter_mut().zip(&frozen_tracks) {
+            if frozen.is_some() {
+                channel.rack.modules.clear();
+            }
+        }
+        let mut bridge =
+            SongAudioBridge::new(&engine_song, sample_rate).map_err(EngineError::Song)?;
         for channel in 0..song.channels.len() {
             bridge
                 .audio
@@ -311,6 +387,7 @@ impl SongAudioEngine {
             })
             .collect();
         for (channel_index, channel) in song.channels.iter().enumerate() {
+            let engine_channel = &engine_song.channels[channel_index];
             meter_keys.push(ModuleKey {
                 channel: channel_index,
                 instance_id: 0,
@@ -318,7 +395,11 @@ impl SongAudioEngine {
             for (index, value) in channel.params.0.iter().copied().enumerate() {
                 initial.push((channel_index, 0, index as i32, value));
             }
-            let kit = drums::build(song, channel_index, sample_rate, samples);
+            let kit = if frozen_tracks[channel_index].is_some() {
+                None
+            } else {
+                drums::build(song, channel_index, sample_rate, samples)
+            };
             // Slot params live at instance −id, restored on seek like any other; so do the slots' meters.
             let slots = channel.drum_kit.iter().flat_map(|kit| &kit.slots);
             for slot in slots.filter(|slot| kit.is_some() && slot.file.id > 0) {
@@ -332,13 +413,11 @@ impl SongAudioEngine {
                 }
             }
             kits.push(kit);
-            clips.push(audio_clips::build(
-                song,
-                channel_index,
-                sample_rate,
-                tempo_bpm,
-                samples,
-            )?);
+            clips.push(if frozen_tracks[channel_index].is_some() {
+                None
+            } else {
+                audio_clips::build(song, channel_index, sample_rate, tempo_bpm, samples)?
+            });
             // A CC lane's or Modulator's target rests at 0 before its first point: the song stores no value for it. The
             // master's tempo rests at the song's.
             let modulated = wires.iter().filter(|w| w.channel == channel_index);
@@ -356,7 +435,7 @@ impl SongAudioEngine {
                 }
             }
             let mut modules = generators::build(
-                channel,
+                engine_channel,
                 sample_rate,
                 tempo_bpm,
                 BLOCK_FRAMES,
@@ -373,7 +452,7 @@ impl SongAudioEngine {
                     instrument.effects_above = effects;
                 }
             }
-            for module in &channel.rack.modules {
+            for module in &engine_channel.rack.modules {
                 let id = module.instance_id;
                 // An Arpeggiator's or a Note Echo's panel shows its live state too; it has no params here.
                 let traced = matches!(module.type_id, 47 | 51);
@@ -471,6 +550,10 @@ impl SongAudioEngine {
                     right: vec![0.0; BLOCK_FRAMES],
                 })
                 .collect(),
+            frozen: frozen_tracks,
+            capture_channel: None,
+            capture_left: Vec::new(),
+            capture_right: Vec::new(),
             actions,
             // None set yet: the build's `restore_params` sets every one.
             applied: vec![f32::NAN; initial.len()],
@@ -830,6 +913,25 @@ impl SongAudioEngine {
             start_beat: self.beat(),
             playing: self.rolling(),
         };
+        // Frozen audio occupies the same channel buffer as live instrument output, before sidechain taps and mixer routing.
+        let transport_frame = self.frame;
+        let engine_rate = self.sample_rate;
+        let is_playing = self.rolling();
+        let continue_offline_tail = self.song_beats.is_none() && !is_playing;
+        let (frozen, buffers) = (&mut self.frozen, &mut self.buffers);
+        for (freeze, buffer) in frozen.iter_mut().zip(buffers.iter_mut()) {
+            if (is_playing || continue_offline_tail)
+                && let Some(freeze) = freeze
+            {
+                freeze.render(
+                    transport_frame,
+                    engine_rate,
+                    continue_offline_tail,
+                    &mut buffer.left[..frames],
+                    &mut buffer.right[..frames],
+                );
+            }
+        }
         // Pads, clips and input first, into their channel's (or a pad's send target's) buffer; then each channel's rack
         // runs on it in order, in place, every instrument adding at its own position.
         for kit in self.kits.iter_mut().flatten() {
@@ -955,6 +1057,10 @@ impl SongAudioEngine {
             .is_err()
             {
                 return false;
+            }
+            if self.capture_channel == Some(index) {
+                self.capture_left.extend_from_slice(&left[..frames]);
+                self.capture_right.extend_from_slice(&right[..frames]);
             }
             tap_keys(&self.mixer, audio, buffers, index);
             self.mixer.route_channel(buffers, index);
@@ -3323,5 +3429,53 @@ mod tests {
             let bend = engine.audio.channel_parameter(1, 4).unwrap();
             assert!((bend - line).abs() < 0.0015, "{block}: {bend}, not {line}");
         }
+    }
+}
+
+#[cfg(test)]
+mod freeze_playback_tests {
+    use super::*;
+    use crate::song::{ChannelKind, SynthKind, TrackFreeze};
+    use honeydew_audio::device::AudioRenderer;
+    use honeydew_audio::sample::{SampleData, SampleMeta};
+    use std::sync::Arc;
+
+    #[test]
+    fn valid_frozen_track_bypasses_its_instrument_and_plays_the_cached_pcm() {
+        let mut song = Song::default();
+        song.add_channel(ChannelKind::Synth(SynthKind::MiniSynth));
+        let relative = "My Samples/Honeydew Freezes/in-memory.wav".to_owned();
+        let fingerprint = crate::freeze::fingerprint(&song, song.channels[1].id);
+        song.channels[1].file.freeze = Some(TrackFreeze {
+            relative_path: relative.clone(),
+            sample_rate: 44_100,
+            frames: 4_096,
+            fingerprint,
+        });
+
+        let key = SampleKey::File(ContentPath::Shorthand {
+            root: ContentRoot::User,
+            relative,
+        });
+        let sample = Arc::new(SampleData {
+            sample_rate: 44_100,
+            left: vec![0.25; 4_096].into(),
+            right: Some(vec![-0.25; 4_096].into()),
+            meta: SampleMeta::default(),
+        });
+        let mut samples = SampleCache::default();
+        samples.put(key, Some(sample));
+
+        let mut engine = SongAudioEngine::with_samples(&song, 44_100.0, &samples).unwrap();
+        assert!(engine.frozen[1].is_some());
+        assert!(
+            engine.instruments[1].is_empty(),
+            "frozen instruments must not be instantiated"
+        );
+
+        engine.play();
+        let mut output = vec![0.0; 512 * 2];
+        AudioRenderer::render(&mut engine, &mut output, 2);
+        assert!(output.iter().any(|sample| sample.abs() > 0.01));
     }
 }

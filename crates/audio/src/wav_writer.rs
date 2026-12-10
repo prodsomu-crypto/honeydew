@@ -111,6 +111,66 @@ impl<W: Write + Seek> WavWriter<W> {
     }
 }
 
+/// A streaming 24-bit integer PCM WAV writer. Samples are rounded to signed 24-bit little-endian PCM.
+pub struct Wav24Writer<W: Write + Seek> {
+    out: W,
+    start: u64,
+    channels: u16,
+    rate: u32,
+    data_len: u64,
+    buf: Vec<u8>,
+}
+
+impl<W: Write + Seek> Wav24Writer<W> {
+    /// Writes an untagged 24-bit PCM WAV header at the output's current position.
+    pub fn new(mut out: W, rate: u32, channels: u16) -> io::Result<Self> {
+        let start = out.stream_position()?;
+        out.write_all(&header(1, channels, rate, 24, u64::MAX, &[]))?;
+        Ok(Self {
+            out,
+            start,
+            channels,
+            rate,
+            data_len: 0,
+            buf: Vec::new(),
+        })
+    }
+
+    /// Appends interleaved samples in whole frames.
+    pub fn write(&mut self, interleaved: &[f32]) -> io::Result<()> {
+        if !interleaved
+            .len()
+            .is_multiple_of(usize::from(self.channels.max(1)))
+        {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "partial frame"));
+        }
+        self.buf.clear();
+        self.buf.reserve(interleaved.len().saturating_mul(3));
+        for &sample in interleaved {
+            let value = if sample.is_finite() { sample } else { 0.0 };
+            let pcm = (f64::from(value) * 8_388_608.0)
+                .round()
+                .clamp(-8_388_608.0, 8_388_607.0) as i32;
+            self.buf.extend_from_slice(&pcm.to_le_bytes()[..3]);
+        }
+        self.out.write_all(&self.buf)?;
+        self.data_len = self.data_len.saturating_add(self.buf.len() as u64);
+        Ok(())
+    }
+
+    /// Patches the WAV and data lengths, flushes and returns the output.
+    pub fn finish(mut self) -> io::Result<W> {
+        self.out.seek(SeekFrom::Start(self.start))?;
+        let header = header(1, self.channels, self.rate, 24, self.data_len, &[]);
+        self.out.write_all(&header)?;
+        self.out.seek(SeekFrom::Start(
+            self.start + header.len() as u64 + self.data_len,
+        ))?;
+        self.out.flush()?;
+        Ok(self.out)
+    }
+}
+
 /// A 32-bit float WAV (format 3) of `channels`, which hold equal-length frames; extra frames in a longer channel are
 /// dropped. No `fact` chunk.
 pub fn float32_wav<C: AsRef<[f32]>>(rate: u32, channels: &[C]) -> Vec<u8> {
@@ -152,4 +212,36 @@ pub fn info_chunk(tags: &[(&str, &str)]) -> Vec<u8> {
         return Vec::new();
     }
     [&b"LIST"[..], &(info.len() as u32).to_le_bytes(), &info].concat()
+}
+
+#[cfg(test)]
+mod pcm24_tests {
+    use super::Wav24Writer;
+    use std::io::Cursor;
+
+    #[test]
+    fn streams_stereo_24_bit_pcm_with_correct_lengths() {
+        let output = Cursor::new(Vec::new());
+        let mut writer = Wav24Writer::new(output, 44_100, 2).unwrap();
+        writer.write(&[0.0, 0.5, -0.5, 1.0]).unwrap();
+        let output = writer.finish().unwrap().into_inner();
+        assert_eq!(&output[0..4], b"RIFF");
+        assert_eq!(&output[8..12], b"WAVE");
+        assert_eq!(u16::from_le_bytes([output[34], output[35]]), 24);
+        assert_eq!(u32::from_le_bytes(output[42..46].try_into().unwrap()), 12);
+        assert_eq!(output.len(), 46 + 12);
+        assert_eq!(&output[46..49], &[0x00, 0x00, 0x00]);
+        assert_eq!(&output[49..52], &[0x00, 0x00, 0x40]);
+        assert_eq!(&output[52..55], &[0x00, 0x00, 0xC0]);
+        assert_eq!(&output[55..58], &[0xFF, 0xFF, 0x7F]);
+    }
+
+    #[test]
+    fn rejects_partial_stereo_frames_without_writing_them() {
+        let output = Cursor::new(Vec::new());
+        let mut writer = Wav24Writer::new(output, 48_000, 2).unwrap();
+        assert!(writer.write(&[0.25]).is_err());
+        let output = writer.finish().unwrap().into_inner();
+        assert_eq!(u32::from_le_bytes(output[42..46].try_into().unwrap()), 0);
+    }
 }

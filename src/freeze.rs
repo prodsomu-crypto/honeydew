@@ -51,7 +51,6 @@ pub fn fingerprint(song: &Song, channel_id: i32) -> u64 {
                     .iter()
                     .any(|modulation| modulation.channel == id);
                 let sends_audio_here = id != 0
-                    && id != channel_id
                     && upstream.id != 0
                     && upstream.id != id
                     && (upstream

@@ -150,15 +150,16 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
         ],
         LaneKind::Automation => Vec::new(),
     };
-    if can_freeze || freeze.is_some() {
-        let item = if current_freeze {
-            (Unfreeze, "Unfreeze Track", true)
-        } else if freeze.is_some() {
-            (Freeze, "Re-freeze Track", can_freeze)
-        } else {
-            (Freeze, "Freeze Track", can_freeze)
-        };
-        kind_items.push(item);
+    if current_freeze {
+        kind_items.push((Unfreeze, "Unfreeze Track", true));
+    } else if freeze.is_some() {
+        // A stale cache must always be removable even when a new freeze is currently ineligible.
+        kind_items.push((Unfreeze, "Unfreeze Track", true));
+        if can_freeze {
+            kind_items.push((Freeze, "Re-freeze Track", true));
+        }
+    } else if can_freeze {
+        kind_items.push((Freeze, "Freeze Track", true));
     }
     let column = |col: usize, items: Vec<(TrackOp, &'static str, bool)>| {
         items
@@ -264,6 +265,33 @@ mod tests {
             ])
             .collect();
         assert_eq!(menu(&song(), 2, 0), want);
+    }
+
+    #[test]
+    fn a_stale_freeze_can_be_removed_when_re_freezing_is_ineligible() {
+        let mut song = song();
+        let target = song.channels[1].id;
+        let mut send = crate::song::SendState::default();
+        send.target_channel_id = target;
+        song.channels[2].file.sends.push(send);
+
+        song.channels[1].file.freeze = Some(crate::song::TrackFreeze {
+            relative_path: "My Samples/Honeydew Freezes/stale.wav".into(),
+            sample_rate: 44_100,
+            frames: 1,
+            fingerprint: crate::freeze::fingerprint(&song, target).wrapping_add(1),
+        });
+
+        let items = menu(&song, 1, 0);
+        assert!(
+            items.iter().any(|(_, label, enabled)| {
+                *label == "Unfreeze Track" && *enabled
+            })
+        );
+        assert!(
+            items.iter().all(|(_, label, _)| *label != "Re-freeze Track"),
+            "incoming audio makes a replacement freeze unsafe"
+        );
     }
 
     #[test]

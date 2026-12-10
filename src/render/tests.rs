@@ -207,7 +207,7 @@ fn plugin_instrument_and_effect_freeze_from_the_app_thread_on_a_worker() {
     let decoded = decode(&bytes).unwrap();
     assert_eq!(u16::from_le_bytes([bytes[34], bytes[35]]), 24);
     assert_eq!(decoded.frames() as u64, freeze.frames);
-    assert!(energy(&[decoded.left.clone(), decoded.right.unwrap()]) > 0.01);
+    assert!(energy(&[decoded.left.to_vec(), decoded.right.unwrap().to_vec()]) > 0.01);
     fs::remove_file(path).unwrap();
 }
 

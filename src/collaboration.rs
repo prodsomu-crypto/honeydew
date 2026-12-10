@@ -118,7 +118,7 @@ fn views(song: &mut Song, local: Option<&Song>) {
             name, kind, id, hue, params, bus_id, output_bus, rack, lanes, drum_kit, file);
         let to = &mut channel.file;
         let from = &from.file;
-        local_fields!(ChannelFileState, to, from; view, input_monitoring, record_armed, midi_input;
+        local_fields!(ChannelFileState, to, from; view, input_monitoring, record_armed, midi_input, freeze;
             guid, preset_name, sends, names, rack_order, cc_links, rack_header_extra,
             params_extra, rack_unknown_chunks, channel_unknown_chunks, header_extra, midi_sends,
             modulations);

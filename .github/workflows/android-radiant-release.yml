@@ -3,7 +3,7 @@ name: Android Radiant release APKs
 on:
   push:
     branches:
-      - feature/radiant-effects-stage-1-audio-host
+      - integration/radiant-effects-track-freeze
     paths:
       - 'crates/audio/**'
       - 'vendor/radiant-adapter/**'
@@ -17,6 +17,14 @@ on:
       - 'src/app/updates.rs'
       - 'src/update.rs'
       - 'src/android.rs'
+      - 'src/audio_engine/**'
+      - 'src/app/tracks.rs'
+      - 'src/freeze.rs'
+      - 'src/render.rs'
+      - 'src/render/**'
+      - 'src/song/**'
+      - 'src/ui/track_menu.rs'
+      - 'src/flm/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'android/**'
@@ -75,6 +83,7 @@ jobs:
             echo "ANDROID_KEY_ALIAS=$alias"
             echo "ANDROID_KEY_PASSWORD=$keypass"
           } >> "$GITHUB_ENV"
+
       - name: Build signed release APKs
         run: |
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.0.13004108"
@@ -85,15 +94,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version=$(sed -n 's/^version = "\([^\"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          [[ -n "$version" ]] || { echo "::error::Could not read app version from Cargo.toml"; exit 1; }
           IFS=. read -r major minor patch <<< "$version"
           expected_code=$((major * 1000000 + minor * 1000 + patch))
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
           apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          mapfile -t full_apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm64.apk' | sort)
+          mapfile -t base_apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm64-base.apk' | sort)
+          [[ ${#full_apks[@]} -eq 1 ]] || { echo "::error::Expected one full ARM APK, found ${#full_apks[@]}"; exit 1; }
+          [[ ${#base_apks[@]} -eq 1 ]] || { echo "::error::Expected one base ARM APK, found ${#base_apks[@]}"; exit 1; }
           expected_cert=""
-          mapfile -t apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm64*.apk' | sort)
-          [[ ${#apks[@]} -eq 2 ]] || { echo "::error::Expected full and base ARM64 APKs, found ${#apks[@]}"; exit 1; }
-          for apk in "${apks[@]}"; do
+          for apk in "${full_apks[0]}" "${base_apks[0]}"; do
             badging=$("$aapt" dump badging "$apk")
             grep -F "package: name='dev.daijro.honeydew'" <<< "$badging"
             grep -F "versionCode='$expected_code'" <<< "$badging"
@@ -108,11 +120,12 @@ jobs:
             fi
             echo "Verified $apk with SHA-256 signer $cert"
           done
+
       - name: Remove temporary signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/honeydew-temporary-release.jks"
 
-      - name: Upload full ARM64 APK
+      - name: Upload full ARM APK
         uses: actions/upload-artifact@v4
         with:
           name: honeydew-android-arm64-full-${{ github.sha }}
@@ -120,7 +133,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Upload base ARM64 APK (no bundled sounds)
+      - name: Upload base ARM APK (no bundled sounds)
         uses: actions/upload-artifact@v4
         with:
           name: honeydew-android-arm64-base-${{ github.sha }}

@@ -332,6 +332,33 @@ fn rows_are_module_fill_and_sub_tracks_control_fill_never_the_channel_colour() {
 }
 
 #[test]
+fn a_frozen_track_dims_its_header_icon_and_unfreezing_restores_its_colour() {
+    let mut rig = Rig::new(false);
+    let normal = rig.ink(1);
+    let metadata = crate::song::TrackFreeze {
+        relative_path: "My Samples/Honeydew Freezes/test.wav".into(),
+        sample_rate: 44_100,
+        frames: 44_100,
+        fingerprint: crate::freeze::fingerprint(&rig.song, rig.song.channels[1].id),
+    };
+
+    rig.song.channels[1].file.freeze = Some(metadata);
+    rig.frame(vec![]);
+    let dimmed = normal.gamma_multiply(0.5);
+    assert!(
+        rig.rects().contains(&(row(1, 1.5 * U), dimmed)),
+        "frozen current-track icon backing should be dimmed by 50%"
+    );
+
+    rig.song.channels[1].file.freeze = None;
+    rig.frame(vec![]);
+    assert!(
+        rig.rects().contains(&(row(1, 1.5 * U), normal)),
+        "unfreezing should restore the original channel colour"
+    );
+}
+
+#[test]
 fn only_the_current_channels_cell_is_filled_with_its_colour_and_its_icon_drawn_in_module_fill() {
     for expanded in [false, true] {
         let rig = Rig::new(expanded);

@@ -30,6 +30,15 @@ fn configured(rate: u32) -> Stretch {
     Stretch::new(2, block_length, (block_length / 4).max(1))
 }
 
+/// Whole-buffer rendering is offline, so use the next larger radix-2 window for better tonal resolution.
+/// Realtime streams retain the shorter window in [`configured`] to keep their latency and CPU cost down.
+fn configured_whole(rate: u32) -> Stretch {
+    let rate = rate.clamp(8_000, 384_000) as usize;
+    let target = (rate * 12 / 100).max(64);
+    let block_length = target.next_power_of_two();
+    Stretch::new(2, block_length, (block_length / 4).max(1))
+}
+
 /// Stretches the stereo buffer `left` / `right` (`rate` Hz) to `frames` frames with its pitch multiplied by
 /// `transpose`. The result starts where the input starts: the stretcher's latency is taken out.
 pub fn whole(left: &[f32], right: &[f32], rate: u32, frames: usize, transpose: f64) -> (Vec<f32>, Vec<f32>) {
@@ -43,7 +52,7 @@ pub fn whole_formant(left: &[f32], right: &[f32], rate: u32, frames: usize, tran
     if frames == 0 || n == 0 {
         return (vec![0.0; frames], vec![0.0; frames]);
     }
-    let mut st = configured(rate);
+    let mut st = configured_whole(rate);
     st.set_transpose_factor(transpose as f32, None);
     if let Some(f) = formant {
         st.set_formant_factor(f as f32, true);

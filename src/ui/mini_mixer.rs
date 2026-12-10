@@ -199,6 +199,13 @@ pub fn show(
         );
         let kind = RowKind::of(song, &row);
         let ink = channel_color(song.channels[row.channel].hue, cx.theme).to_color32();
+        // Frozen channels keep their mixer controls and labels at full contrast; only the track icon
+        // (or its current-row backing) is dimmed so the cached state is visible without harming readability.
+        let icon_tint = if song.channels[row.channel].file.freeze.is_some() {
+            ink.gamma_multiply(0.5)
+        } else {
+            ink
+        };
         let painter = ui.painter().clone();
         let fill = match kind {
             RowKind::Sub => c.control_fill,
@@ -218,10 +225,10 @@ pub fn show(
             let cell = rect.with_max_x(rect.left() + m.u(CELL_W));
             let icon_ink = if is_current {
                 let grown = vec2(cell.width(), cell.height() * col.press);
-                painter.rect_filled(Rect::from_center_size(cell.center(), grown), 0.0, ink);
+                painter.rect_filled(Rect::from_center_size(cell.center(), grown), 0.0, icon_tint);
                 c.module_fill.to_color32()
             } else {
-                ink
+                icon_tint
             };
             // Smaller on a collapsed track's thin row (#83).
             let scale = (cell.height() / icon_edge(1.0, m)).min(1.0);

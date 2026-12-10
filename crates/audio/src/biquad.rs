@@ -8,6 +8,155 @@ pub(crate) fn flush(x: f32) -> f32 {
     if x.abs() < SILENCE { 0.0 } else { x }
 }
 
+/// Temporarily enables the CPU's flush-to-zero mode while a processor runs.
+///
+/// Recursive-safe: each scope saves and restores the exact previous control register.
+/// This prevents denormal arithmetic from slowing the real-time thread and keeps tiny
+/// feedback/filter tails from circulating indefinitely.
+pub(crate) struct DenormalGuard {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64", target_arch = "arm"))]
+    previous: u32,
+    #[cfg(target_arch = "aarch64")]
+    previous: u64,
+}
+
+impl DenormalGuard {
+    #[inline]
+    pub(crate) fn new() -> Self {
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        {
+            let mut previous = core::mem::MaybeUninit::<u32>::uninit();
+            // STMXCSR writes its 32-bit result through the pointer; read it only after the instruction completes.
+            let previous = unsafe {
+                core::arch::asm!(
+                    "stmxcsr [{address}]",
+                    address = in(reg) previous.as_mut_ptr(),
+                    options(nostack)
+                );
+                previous.assume_init()
+            };
+            let enabled = previous | (1 << 15) | (1 << 6);
+            unsafe {
+                core::arch::asm!(
+                    "ldmxcsr [{address}]",
+                    address = in(reg) &enabled,
+                    options(nostack)
+                );
+            }
+            Self { previous }
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            let previous: u64;
+            unsafe {
+                core::arch::asm!(
+                    "mrs {value}, fpcr",
+                    value = out(reg) previous,
+                    options(nomem, nostack, preserves_flags)
+                );
+                core::arch::asm!(
+                    "msr fpcr, {value}",
+                    value = in(reg) (previous | (1 << 24)),
+                    options(nomem, nostack, preserves_flags)
+                );
+            }
+            Self { previous }
+        }
+        #[cfg(target_arch = "arm")]
+        {
+            let previous: u32;
+            unsafe {
+                core::arch::asm!(
+                    "vmrs {value}, fpscr",
+                    value = out(reg) previous,
+                    options(nomem, nostack)
+                );
+                core::arch::asm!(
+                    "vmsr fpscr, {value}",
+                    value = in(reg) (previous | (1 << 24)),
+                    options(nomem, nostack)
+                );
+            }
+            Self { previous }
+        }
+        #[cfg(not(any(
+            target_arch = "x86",
+            target_arch = "x86_64",
+            target_arch = "arm",
+            target_arch = "aarch64"
+        )))]
+        {
+            Self {}
+        }
+    }
+}
+
+impl Drop for DenormalGuard {
+    #[inline]
+    fn drop(&mut self) {
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        unsafe {
+            core::arch::asm!(
+                "ldmxcsr [{address}]",
+                address = in(reg) &self.previous,
+                options(nostack, preserves_flags)
+            );
+        }
+        #[cfg(target_arch = "aarch64")]
+        unsafe {
+            core::arch::asm!(
+                "msr fpcr, {value}",
+                value = in(reg) self.previous,
+                options(nomem, nostack, preserves_flags)
+            );
+        }
+        #[cfg(target_arch = "arm")]
+        unsafe {
+            core::arch::asm!(
+                "vmsr fpscr, {value}",
+                value = in(reg) self.previous,
+                options(nomem, nostack)
+            );
+        }
+    }
+}
+
+/// Remove inaudible denormal output values at an effect boundary.
+#[inline]
+pub(crate) fn flush_block(left: &mut [f32], right: &mut [f32]) {
+    for sample in left.iter_mut().chain(right.iter_mut()) {
+        *sample = flush(*sample);
+    }
+}
+
+#[cfg(all(
+    test,
+    any(
+        target_arch = "x86",
+        target_arch = "x86_64",
+        target_arch = "arm",
+        target_arch = "aarch64"
+    )
+))]
+mod denormal_tests {
+    use super::DenormalGuard;
+
+    #[test]
+    fn processor_scope_flushes_subnormal_arithmetic() {
+        let tiny = std::hint::black_box(f32::from_bits(1));
+        let half = std::hint::black_box(0.5_f32);
+        let result = {
+            let _guard = DenormalGuard::new();
+            std::hint::black_box(tiny * half)
+        };
+        assert_eq!(
+            result.to_bits(),
+            0,
+            "subnormal arithmetic must flush to zero"
+        );
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Response {
     LowPass,

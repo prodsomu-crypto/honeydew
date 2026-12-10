@@ -360,12 +360,12 @@ impl HoneydewApp {
         // Only the prepared engine and audio-writing work move to the background worker.
         let prepared =
             match crate::render::prepare_track_freeze(&song, &samples, channel_id, sample_rate) {
-            Ok(prepared) => prepared,
-            Err(error) => {
-                self.flash = Some((format!("Track freeze failed: {error}"), self.now));
-                return;
-            }
-        };
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    self.flash = Some((format!("Track freeze failed: {error}"), self.now));
+                    return;
+                }
+            };
 
         let (sender, receiver) = mpsc::channel();
         let worker_relative = relative_path.clone();

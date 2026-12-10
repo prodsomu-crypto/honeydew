@@ -25,19 +25,22 @@ impl DenormalGuard {
     pub(crate) fn new() -> Self {
         #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
-            let previous: u32;
-            unsafe {
-                // Rust deprecated the MXCSR intrinsics; STMXCSR/LDMXCSR are the documented replacement.
+            let mut previous = core::mem::MaybeUninit::<u32>::uninit();
+            // STMXCSR writes its 32-bit result through the pointer; read it only after the instruction completes.
+            let previous = unsafe {
                 core::arch::asm!(
                     "stmxcsr [{address}]",
-                    address = in(reg) &mut previous,
-                    options(nostack, preserves_flags)
+                    address = in(reg) previous.as_mut_ptr(),
+                    options(nostack)
                 );
-                let enabled = previous | (1 << 15) | (1 << 6);
+                previous.assume_init()
+            };
+            let enabled = previous | (1 << 15) | (1 << 6);
+            unsafe {
                 core::arch::asm!(
                     "ldmxcsr [{address}]",
                     address = in(reg) &enabled,
-                    options(nostack, preserves_flags)
+                    options(nostack)
                 );
             }
             Self { previous }

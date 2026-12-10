@@ -198,3 +198,21 @@ mod tests {
         assert_ne!(before, fingerprint(&song, id));
     }
 }
+
+
+/// Whether channel audio is routed into this channel before its rack runs. A freeze captures that
+/// input along with the channel's own source, while the original sends would remain live afterward.
+pub fn has_incoming_audio(song: &Song, channel_id: i32) -> bool {
+    song.channels.iter().any(|source| {
+        source.id != 0
+            && source.id != channel_id
+            && (source
+                .file
+                .sends
+                .iter()
+                .any(|send| send.target_channel_id == channel_id)
+                || source.drum_kit.iter().flat_map(|kit| &kit.slots).any(|slot| {
+                    slot.file.send_target == channel_id
+                }))
+    })
+}

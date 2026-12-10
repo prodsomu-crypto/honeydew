@@ -118,8 +118,12 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
         .drum_kit
         .as_ref()
         .is_some_and(|kit| kit.slots.iter().any(|slot| slot.file.send_target >= 0));
-    let can_freeze =
-        generator && !has_live_input && !has_routed_pads && ch.file.modulations.is_empty();
+    let has_incoming_audio = crate::freeze::has_incoming_audio(song, ch.id);
+    let can_freeze = generator
+        && !has_live_input
+        && !has_routed_pads
+        && !has_incoming_audio
+        && ch.file.modulations.is_empty();
     let mut kind_items: Vec<(TrackOp, &'static str, bool)> = match primary {
         _ if !generator => Vec::new(),
         LaneKind::Notes => vec![
@@ -260,6 +264,27 @@ mod tests {
             ])
             .collect();
         assert_eq!(menu(&song(), 2, 0), want);
+    }
+
+    #[test]
+    fn a_track_with_incoming_mixer_sends_cannot_be_frozen() {
+        let mut song = song();
+        let target = song.channels[2].id;
+        song.channels[1].file.sends.push(crate::song::SendState {
+            target_channel_id: target,
+            enabled: 1.0,
+            linear_gain: 1.0,
+            enabled_init: 1.0,
+            level_init: 0.8531,
+            level: 0.8531,
+            extra: Vec::new(),
+        });
+        assert!(
+            menu(&song, 2, 0)
+                .iter()
+                .all(|(_, label, _)| *label != "Freeze Track"),
+            "incoming sends are already present in the captured pre-rack buffer"
+        );
     }
 
     #[test]

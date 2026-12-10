@@ -304,14 +304,16 @@ impl HoneydewApp {
             .drum_kit
             .as_ref()
             .is_some_and(|kit| kit.slots.iter().any(|slot| slot.file.send_target >= 0));
+        let has_incoming_audio = crate::freeze::has_incoming_audio(&self.song, channel.id);
         if channel.kind == ChannelKind::Master
             || channel.kind == ChannelKind::EffectTrack
             || has_live_input
             || has_routed_pads
+            || has_incoming_audio
             || !channel.file.modulations.is_empty()
         {
             self.flash = Some((
-                "This track depends on live input, external modulation, or routed drum pads and cannot be frozen"
+                "This track depends on live input, routed audio, external modulation, or routed drum pads and cannot be frozen"
                     .into(),
                 self.now,
             ));

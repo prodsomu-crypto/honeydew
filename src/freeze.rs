@@ -36,20 +36,35 @@ pub fn fingerprint(song: &Song, channel_id: i32) -> u64 {
                 }
             }
 
-            // Other channels can send MIDI notes/CCs or modulation values into this channel.
-            for source in &song.channels {
-                let sends_midi_here = source
+            // Dependencies can receive MIDI/control from other channels, and sidechain sources
+            // can also receive audio through mixer or drum-pad sends. Keep those upstream channels
+            // transitively so an offline sidechain hears the same signal as live playback.
+            for upstream in &song.channels {
+                let sends_midi_here = upstream
                     .file
                     .midi_sends
                     .iter()
                     .any(|send| send.enabled && send.target_channel_id == id);
-                let modulates_here = source
+                let modulates_here = upstream
                     .file
                     .modulations
                     .iter()
                     .any(|modulation| modulation.channel == id);
-                if sends_midi_here || modulates_here {
-                    included.insert(source.id);
+                let sends_audio_here = id != channel_id
+                    && upstream.id != 0
+                    && upstream.id != id
+                    && (upstream
+                        .file
+                        .sends
+                        .iter()
+                        .any(|send| send.target_channel_id == id)
+                        || upstream
+                            .drum_kit
+                            .iter()
+                            .flat_map(|kit| &kit.slots)
+                            .any(|slot| slot.file.send_target == id));
+                if sends_midi_here || modulates_here || sends_audio_here {
+                    included.insert(upstream.id);
                 }
             }
         }
@@ -75,15 +90,14 @@ pub fn fingerprint(song: &Song, channel_id: i32) -> u64 {
         channel.name.clear();
         channel.zipped = false;
         channel.hue = 0.0;
-        // Volume, pan, mute and solo are downstream of the freeze point.
-        channel.params.0[..4].fill(0.0);
-        channel.bus_id = -1;
-        channel.output_bus = -1;
-        // Mixer sends are downstream of the freeze point.
-        channel.file.sends.clear();
-        // A track's outgoing MIDI sends do not change its own rendered audio. Keep them on dependency
-        // channels because they can be the route by which MIDI reaches the frozen target.
+        // The selected channel's mixer strip and sends are downstream of the freeze point.
+        // Dependency channels keep their mixer controls and sends: they may feed a sidechain source.
         if channel.id == channel_id {
+            channel.params.0[..4].fill(0.0);
+            channel.bus_id = -1;
+            channel.output_bus = -1;
+            channel.file.sends.clear();
+            // Outgoing MIDI does not change this channel's rendered audio.
             channel.file.midi_sends.clear();
         }
         channel.file.view = [0.0; 2];
@@ -205,6 +219,34 @@ mod tests {
         song.channels[1].file.midi_sends[0].enabled = false;
         assert_ne!(with_send, fingerprint(&song, target));
         assert_eq!(before, fingerprint(&song, target));
+    }
+
+    #[test]
+    fn audio_sends_into_a_sidechain_source_are_fingerprint_dependencies() {
+        use crate::song::{ModuleInstance, SendState};
+
+        let mut song = Song::default();
+        song.add_channel(ChannelKind::Synth(SynthKind::MiniSynth)); // sidechain source
+        song.add_channel(ChannelKind::Synth(SynthKind::MiniSynth)); // frozen target
+        song.add_channel(ChannelKind::Synth(SynthKind::MiniSynth)); // audio sender
+        let sidechain_id = song.channels[1].id;
+        let target_id = song.channels[2].id;
+
+        let mut sidechain = ModuleInstance::new(8, 2);
+        sidechain.sidechain = Some(sidechain_id);
+        song.channels[2].rack.modules.push(sidechain);
+
+        let mut send = SendState::default();
+        send.target_channel_id = sidechain_id;
+        song.channels[3].file.sends.push(send);
+
+        let before = fingerprint(&song, target_id);
+        song.channels[3].file.sends[0].level += 0.05;
+        assert_ne!(
+            before,
+            fingerprint(&song, target_id),
+            "the sidechain's incoming mixer-send level changes its detector input"
+        );
     }
 
     #[test]

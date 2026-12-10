@@ -352,21 +352,14 @@ impl HoneydewApp {
             return;
         };
         if let Err(error) = std::fs::create_dir_all(parent) {
-            self.flash = Some((
-                format!("Could not create freeze folder: {error}"),
-                self.now,
-            ));
+            self.flash = Some((format!("Could not create freeze folder: {error}"), self.now));
             return;
         }
 
         // Build plugin instances on the app thread; the plugin host registry is thread-local.
         // Only the prepared engine and audio-writing work move to the background worker.
-        let prepared = match crate::render::prepare_track_freeze(
-            &song,
-            &samples,
-            channel_id,
-            sample_rate,
-        ) {
+        let prepared =
+            match crate::render::prepare_track_freeze(&song, &samples, channel_id, sample_rate) {
             Ok(prepared) => prepared,
             Err(error) => {
                 self.flash = Some((format!("Track freeze failed: {error}"), self.now));

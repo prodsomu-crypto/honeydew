@@ -160,20 +160,8 @@ fn plugin_instrument_and_effect_freeze_from_the_app_thread_on_a_worker() {
     let channel_id = song.channels[1].id;
     let rack = &mut song.channels[1].rack;
     rack.modules.clear();
-    crate::plugins::add(
-        rack,
-        channel_id,
-        "clap:org.openstudio.open-3x-osc",
-        0,
-    )
-    .unwrap();
-    crate::plugins::add(
-        rack,
-        channel_id,
-        "clap:org.openstudio.lemon-delay",
-        1,
-    )
-    .unwrap();
+    crate::plugins::add(rack, channel_id, "clap:org.openstudio.open-3x-osc", 0).unwrap();
+    crate::plugins::add(rack, channel_id, "clap:org.openstudio.lemon-delay", 1).unwrap();
 
     let path = std::env::temp_dir().join(format!(
         "honeydew-plugin-freeze-{}-{}.wav",
@@ -181,13 +169,7 @@ fn plugin_instrument_and_effect_freeze_from_the_app_thread_on_a_worker() {
         std::thread::current().name().unwrap_or("render")
     ));
     let _ = fs::remove_file(&path);
-    let prepared = prepare_track_freeze(
-        &song,
-        &SampleCache::default(),
-        channel_id,
-        RATE,
-    )
-    .unwrap();
+    let prepared = prepare_track_freeze(&song, &SampleCache::default(), channel_id, RATE).unwrap();
     let worker_path = path.clone();
     let mut finished = thread::spawn(move || {
         write_prepared_track_freeze(

@@ -486,8 +486,8 @@ pub(crate) fn write_prepared_track_freeze(
     } = prepared;
 
     let result = (|| {
-        let file = File::create(path)
-            .map_err(|error| format!("Could not create freeze file: {error}"))?;
+        let file =
+            File::create(path).map_err(|error| format!("Could not create freeze file: {error}"))?;
         let mut writer = Wav24Writer::new(file, rate, 2)
             .map_err(|error| format!("Could not write freeze header: {error}"))?;
         let mut block = vec![0.0_f32; 2 * BLOCK];
@@ -558,7 +558,10 @@ pub(crate) fn write_prepared_track_freeze(
         })
     })();
 
-    FinishedTrackFreeze { result, _engine: engine }
+    FinishedTrackFreeze {
+        result,
+        _engine: engine,
+    }
 }
 
 /// Synchronous wrapper for tests and callers already on the plugin host's app thread.

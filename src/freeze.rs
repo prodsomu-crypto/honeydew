@@ -131,12 +131,13 @@ pub fn has_incoming_audio(song: &Song, channel_id: i32) -> bool {
                 .sends
                 .iter()
                 .any(|send| send.target_channel_id == channel_id)
-                || source.drum_kit.iter().flat_map(|kit| &kit.slots).any(|slot| {
-                    slot.file.send_target == channel_id
-                }))
+                || source
+                    .drum_kit
+                    .iter()
+                    .flat_map(|kit| &kit.slots)
+                    .any(|slot| slot.file.send_target == channel_id))
     })
 }
-
 
 #[cfg(test)]
 mod tests {

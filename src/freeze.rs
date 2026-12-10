@@ -50,14 +50,15 @@ pub fn fingerprint(song: &Song, channel_id: i32) -> u64 {
                     .modulations
                     .iter()
                     .any(|modulation| modulation.channel == id);
-                let sends_audio_here = id != channel_id
+                let sends_audio_here = id != 0
+                    && id != channel_id
                     && upstream.id != 0
                     && upstream.id != id
                     && (upstream
                         .file
                         .sends
                         .iter()
-                        .any(|send| send.target_channel_id == id)
+                        .any(|send| send.target_channel_id == id && send.enabled > 0.0)
                         || upstream
                             .drum_kit
                             .iter()
@@ -147,7 +148,7 @@ pub fn has_incoming_audio(song: &Song, channel_id: i32) -> bool {
                 .file
                 .sends
                 .iter()
-                .any(|send| send.target_channel_id == channel_id)
+                .any(|send| send.target_channel_id == channel_id && send.enabled > 0.0)
                 || source
                     .drum_kit
                     .iter()

@@ -801,15 +801,26 @@ impl Rings {
     /// [`STREAM_VOICES`] rings over `samples` (`None` where one plays from memory); `None` when none streams. App
     /// thread: it allocates the rings.
     pub fn new(samples: Vec<Option<Arc<Streamed>>>) -> Option<Arc<Self>> {
-        samples.iter().any(Option::is_some).then(|| {
-            Arc::new(Self {
-                samples: samples.into(),
-                rings: (0..STREAM_VOICES).map(|_| Ring::new()).collect(),
-                fillers: Mutex::new((0..STREAM_VOICES).map(|_| Filler::default()).collect()),
-                live: AtomicBool::new(false),
-                underruns: AtomicU64::new(0),
-            })
-        })
+        Self::with_voices(samples, STREAM_VOICES)
+    }
+
+    /// A single ring for a single streamed source, such as a frozen track. This avoids allocating
+    /// a polyphonic ring bank when only one playback head can ever read the source.
+    pub fn new_single(samples: Vec<Option<Arc<Streamed>>>) -> Option<Arc<Self>> {
+        Self::with_voices(samples, 1)
+    }
+
+    fn with_voices(samples: Vec<Option<Arc<Streamed>>>, voices: usize) -> Option<Arc<Self>> {
+        if voices == 0 || !samples.iter().any(Option::is_some) {
+            return None;
+        }
+        Some(Arc::new(Self {
+            samples: samples.into(),
+            rings: (0..voices).map(|_| Ring::new()).collect(),
+            fillers: Mutex::new((0..voices).map(|_| Filler::default()).collect()),
+            live: AtomicBool::new(false),
+            underruns: AtomicU64::new(0),
+        }))
     }
 
     /// The voices it keeps a ring for: the first [`STREAM_VOICES`].

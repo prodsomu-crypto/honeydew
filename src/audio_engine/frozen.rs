@@ -31,7 +31,7 @@ impl FrozenTrack {
         }
         let rings = pcm
             .disk()
-            .and_then(|streamed| Rings::new(vec![Some(streamed)]));
+            .and_then(|streamed| Rings::new_single(vec![Some(streamed)]));
         if let Some(rings) = &rings {
             // Prime the first segment before registering it with the live streamer, avoiding a silent first block.
             rings.start(0, 0, 0, false);
@@ -175,6 +175,7 @@ mod tests {
         let pcm = Pcm::Disk(streamed);
         let samples = SampleCache::default();
         let mut frozen = FrozenTrack::new(pcm, FRAMES as u64, RATE, false, &samples).unwrap();
+        assert_eq!(frozen.rings.as_ref().unwrap().voices(), 1);
         let mut left = vec![0.0; BLOCK];
         let mut right = vec![0.0; BLOCK];
         let mut late_peak = 0.0_f32;

@@ -23,16 +23,23 @@ pub(crate) struct DenormalGuard {
 impl DenormalGuard {
     #[inline]
     pub(crate) fn new() -> Self {
-        #[cfg(target_arch = "x86")]
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         {
-            let previous = unsafe { std::arch::x86::_mm_getcsr() };
-            unsafe { std::arch::x86::_mm_setcsr(previous | (1 << 15) | (1 << 6)) };
-            Self { previous }
-        }
-        #[cfg(target_arch = "x86_64")]
-        {
-            let previous = unsafe { std::arch::x86_64::_mm_getcsr() };
-            unsafe { std::arch::x86_64::_mm_setcsr(previous | (1 << 15) | (1 << 6)) };
+            let previous: u32;
+            unsafe {
+                // Rust deprecated the MXCSR intrinsics; STMXCSR/LDMXCSR are the documented replacement.
+                core::arch::asm!(
+                    "stmxcsr [{address}]",
+                    address = in(reg) &mut previous,
+                    options(nostack, preserves_flags)
+                );
+                let enabled = previous | (1 << 15) | (1 << 6);
+                core::arch::asm!(
+                    "ldmxcsr [{address}]",
+                    address = in(reg) &enabled,
+                    options(nostack, preserves_flags)
+                );
+            }
             Self { previous }
         }
         #[cfg(target_arch = "aarch64")]
@@ -84,13 +91,13 @@ impl DenormalGuard {
 impl Drop for DenormalGuard {
     #[inline]
     fn drop(&mut self) {
-        #[cfg(target_arch = "x86")]
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
         unsafe {
-            std::arch::x86::_mm_setcsr(self.previous);
-        }
-        #[cfg(target_arch = "x86_64")]
-        unsafe {
-            std::arch::x86_64::_mm_setcsr(self.previous);
+            core::arch::asm!(
+                "ldmxcsr [{address}]",
+                address = in(reg) &self.previous,
+                options(nostack, preserves_flags)
+            );
         }
         #[cfg(target_arch = "aarch64")]
         unsafe {

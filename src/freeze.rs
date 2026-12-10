@@ -222,6 +222,28 @@ mod tests {
     }
 
     #[test]
+    fn enabling_a_disabled_incoming_audio_send_invalidates_a_freeze() {
+        use crate::song::SendState;
+
+        let mut song = song_with_two_synths();
+        let target = song.channels[2].id;
+        let mut send = SendState::default();
+        send.target_channel_id = target;
+        send.enabled = 0.0;
+        song.channels[1].file.sends.push(send);
+
+        assert!(!has_incoming_audio(&song, target));
+        let before = fingerprint(&song, target);
+        song.channels[1].file.sends[0].enabled = 1.0;
+        assert!(has_incoming_audio(&song, target));
+        assert_ne!(
+            before,
+            fingerprint(&song, target),
+            "turning on a live input must invalidate the cached render"
+        );
+    }
+
+    #[test]
     fn audio_sends_into_a_sidechain_source_are_fingerprint_dependencies() {
         use crate::song::{ModuleInstance, SendState};
 

@@ -139,7 +139,11 @@ mod denormal_tests {
             let _guard = DenormalGuard::new();
             std::hint::black_box(tiny * half)
         };
-        assert_eq!(result.to_bits(), 0, "subnormal arithmetic must flush to zero");
+        assert_eq!(
+            result.to_bits(),
+            0,
+            "subnormal arithmetic must flush to zero"
+        );
     }
 }
 

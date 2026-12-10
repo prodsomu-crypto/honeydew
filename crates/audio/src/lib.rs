@@ -51,7 +51,7 @@ pub mod voice;
 pub mod wav_writer;
 pub mod waveshaper;
 
-use biquad::{Biquad, Response, flush};
+use biquad::{Biquad, DenormalGuard, Response, flush, flush_block};
 use comb::CombState;
 use multiband::MultibandState;
 use multifx::MultiFxState;
@@ -949,11 +949,14 @@ impl AudioEffect {
         if context.sample_rate != self.sample_rate {
             return Err(EffectError::InvalidSampleRate);
         }
+        // Keep filter and feedback arithmetic in hardware flush-to-zero mode for the whole DSP block.
+        let _denormal_guard = DenormalGuard::new();
         // A block has run: from now on a change glides, bypassed or not.
         self.common.fresh = false;
         let runs = self.common.runs(self.params[0] >= 0.5);
         if let Some(external) = &mut self.external {
             self.meter = external.process(&mut self.common, runs, left, right, key, context);
+            flush_block(left, right);
             return Ok(());
         }
         let quiet = block_silent(left)
@@ -967,6 +970,7 @@ impl AudioEffect {
             if let Processor::TapeStop(state) = &mut self.processor {
                 state.prepare_block(context.tempo_bpm);
             }
+            flush_block(left, right);
             self.meter = MeterSnapshot::default();
             return Ok(());
         }
@@ -985,6 +989,8 @@ impl AudioEffect {
                 let wet = self.processor.process_frame_keyed(*l, *r, key);
                 (*l, *r) = self.common.frame((*l, *r), wet);
             }
+            *l = flush(*l);
+            *r = flush(*r);
             peak.peak_left = peak.peak_left.max(l.abs());
             peak.peak_right = peak.peak_right.max(r.abs());
             peak.input_peak = peak.input_peak.max(input.0.abs()).max(input.1.abs());

@@ -232,3 +232,33 @@ jobs:
             echo "::error::One or more CI checks failed. See the per-job logs and summary table."
             exit 1
           fi
+
+  aggregate-validation:
+    name: Aggregate diagnostics (continue after failures)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
+
+      - name: Run all validation groups and collect every failure
+        shell: bash
+        run: bash tools/ci/aggregate-tests.sh
+
+      - name: Upload complete diagnostic logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aggregate-validation-logs-${{ github.sha }}
+          path: ${{ runner.temp }}/honeydew-aggregate/*.log
+          if-no-files-found: warn
+          retention-days: 14

@@ -2246,4 +2246,3 @@ fn decodes_aiff_pcm_mono() {
     assert!(decoded.left[1] > 0.0);
     assert!(decoded.left[2] < 0.0);
 }
-

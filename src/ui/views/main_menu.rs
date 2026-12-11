@@ -322,16 +322,18 @@ pub fn show(
         &mut *app.files,
         info,
         (&mut *settings, app.settings),
-        |ui, files| honeydew_sounds::show_in_panel(
-            sounds,
-            ui,
-            app_cx,
-            files,
-            audio,
-            project_tempo_bpm,
-            project_key_root,
-            project_key_scale,
-        ),
+        |ui, files| {
+            honeydew_sounds::show_in_panel(
+                sounds,
+                ui,
+                app_cx,
+                files,
+                audio,
+                project_tempo_bpm,
+                project_key_root,
+                project_key_scale,
+            )
+        },
     );
     app.midi_rescan |= settings.take_midi_rescan();
     if settings.take_credits() {

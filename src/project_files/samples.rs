@@ -171,7 +171,10 @@ impl ProjectFiles {
         attribution: &str,
     ) -> io::Result<PathBuf> {
         let extension = extension.to_ascii_lowercase();
-        if !matches!(extension.as_str(), "ogg" | "mp3" | "wav" | "flac" | "aif" | "aiff") {
+        if !matches!(
+            extension.as_str(),
+            "ogg" | "mp3" | "wav" | "flac" | "aif" | "aiff"
+        ) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Unsupported sample format",

@@ -155,20 +155,26 @@ fn sounds_oauth_token_path() -> Option<std::path::PathBuf> {
     Some(crate::android::data_dir()?.join("freesound-oauth-token"))
 }
 #[cfg(not(any(desktop, target_os = "android")))]
-fn sounds_oauth_token_path() -> Option<std::path::PathBuf> { None }
+fn sounds_oauth_token_path() -> Option<std::path::PathBuf> {
+    None
+}
 
 /// Loads the locally stored Freesound OAuth access token.
 pub fn load_sounds_oauth_token() -> Option<String> {
     let token = std::fs::read_to_string(sounds_oauth_token_path()?).ok()?;
     let token = token.trim().to_owned();
-    (!token.is_empty() && token.len() <= 4096
-        && !token.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace()))
-        .then_some(token)
+    (!token.is_empty()
+        && token.len() <= 4096
+        && !token
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace()))
+    .then_some(token)
 }
 
 /// Saves an already-issued Freesound OAuth token privately. An empty value removes it.
 pub fn save_sounds_oauth_token(token: &str) -> std::io::Result<()> {
-    let path = sounds_oauth_token_path().ok_or_else(|| std::io::Error::other("Private OAuth-token storage is unavailable"))?;
+    let path = sounds_oauth_token_path()
+        .ok_or_else(|| std::io::Error::other("Private OAuth-token storage is unavailable"))?;
     let token = token.trim();
     if token.is_empty() {
         return match std::fs::remove_file(path) {
@@ -177,10 +183,19 @@ pub fn save_sounds_oauth_token(token: &str) -> std::io::Result<()> {
             Err(err) => Err(err),
         };
     }
-    if token.len() > 4096 || token.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace()) {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "The OAuth token contains invalid characters."));
+    if token.len() > 4096
+        || token
+            .bytes()
+            .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "The OAuth token contains invalid characters.",
+        ));
     }
-    let parent = path.parent().ok_or_else(|| std::io::Error::other("No private data folder"))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| std::io::Error::other("No private data folder"))?;
     std::fs::create_dir_all(parent)?;
     let temporary = path.with_extension("tmp");
     std::fs::write(&temporary, token.as_bytes())?;

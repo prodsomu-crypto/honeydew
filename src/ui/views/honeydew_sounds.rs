@@ -137,11 +137,18 @@ impl State {
     }
 
     fn poll_local(&mut self, _files: &mut ProjectFiles, audio: &mut AudioLink) {
-        let local_result = self.local_loading.as_ref().map(|(_, decoding)| decoding.done());
+        let local_result = self
+            .local_loading
+            .as_ref()
+            .map(|(_, decoding)| decoding.done());
         if let Some(result) = local_result {
             match result {
                 Ok(decoded) => {
-                    let path = self.local_loading.as_ref().map(|(path, _)| path.clone()).unwrap_or_default();
+                    let path = self
+                        .local_loading
+                        .as_ref()
+                        .map(|(path, _)| path.clone())
+                        .unwrap_or_default();
                     self.local_loading = None;
                     let wave = decoded.wave;
                     if let (Some(picker), Some(wave)) = (&mut self.local_picker, wave) {
@@ -170,7 +177,9 @@ impl State {
             return;
         }
         if self.provider == Provider::Freesound && self.api_key.trim().is_empty() {
-            self.status = "Add your Freesound API key, or switch to Openverse for free anonymous search.".into();
+            self.status =
+                "Add your Freesound API key, or switch to Openverse for free anonymous search."
+                    .into();
             return;
         }
         if self.page <= 1 {
@@ -205,7 +214,10 @@ impl State {
         self.cached_download = None;
         self.download = Some((id, rx));
         self.status = if original {
-            format!("Downloading original audio from {}…", provider_label(&asset))
+            format!(
+                "Downloading original audio from {}…",
+                provider_label(&asset)
+            )
         } else {
             format!("Loading preview from {}…", provider_label(&asset))
         };
@@ -232,9 +244,14 @@ impl State {
                     self.status = if scanned == 0 {
                         format!("{} returned no sounds for that search.", provider.label())
                     } else if accepted == 0 {
-                        format!("{} returned {scanned} results, but none passed Honeydew's supported licence and secure-audio checks.", provider.label())
+                        format!(
+                            "{} returned {scanned} results, but none passed Honeydew's supported licence and secure-audio checks.",
+                            provider.label()
+                        )
                     } else {
-                        format!("Showing {accepted} reusable sounds · {scanned} checked on this page.")
+                        format!(
+                            "Showing {accepted} reusable sounds · {scanned} checked on this page."
+                        )
                     };
                 }
                 Ok(Err(err)) => {
@@ -251,11 +268,17 @@ impl State {
             }
         }
 
-        let ready = self.download.as_ref().and_then(|(id, rx)| match rx.try_recv() {
-            Ok(result) => Some((id.clone(), result)),
-            Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some((id.clone(), Err("Audio download worker stopped unexpectedly.".into()))),
-        });
+        let ready = self
+            .download
+            .as_ref()
+            .and_then(|(id, rx)| match rx.try_recv() {
+                Ok(result) => Some((id.clone(), result)),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some((
+                    id.clone(),
+                    Err("Audio download worker stopped unexpectedly.".into()),
+                )),
+            });
         if let Some((id, result)) = ready {
             self.download = None;
             match result {
@@ -293,14 +316,16 @@ fn fetch_search(provider: Provider, query: &str, key: &str, page: u32) -> Search
     let path = temporary_file("search");
     let downloaded = match provider {
         Provider::Freesound => {
-            let authorization = crate::content::freesound::authorization_value(key).map_err(|err| err.to_string());
+            let authorization =
+                crate::content::freesound::authorization_value(key).map_err(|err| err.to_string());
             match authorization {
                 Ok(authorization) => update::get_with_header(
                     &crate::content::freesound::search_url(query, page, SEARCH_PAGE_SIZE),
                     &path,
                     &authorization,
                     &|_| (),
-                ).map_err(|err| err.to_string()),
+                )
+                .map_err(|err| err.to_string()),
                 Err(err) => Err(err),
             }
         }
@@ -309,27 +334,40 @@ fn fetch_search(provider: Provider, query: &str, key: &str, page: u32) -> Search
             &path,
             4 * 1024 * 1024,
             &|_| (),
-        ).map_err(|err| err.to_string()),
+        )
+        .map_err(|err| err.to_string()),
     };
     let result = downloaded.and_then(|_| {
-        let size = std::fs::metadata(&path).map_err(|err| err.to_string())?.len();
+        let size = std::fs::metadata(&path)
+            .map_err(|err| err.to_string())?
+            .len();
         if size == 0 || size > 4 * 1024 * 1024 {
             return Err("Provider returned an empty or oversized catalogue response.".into());
         }
         let bytes = std::fs::read(&path).map_err(|err| err.to_string())?;
         match provider {
             Provider::Freesound => {
-                let response: crate::content::freesound::SearchResponse = serde_json::from_slice(&bytes)
-                    .map_err(|err| format!("Could not read Freesound results: {err}"))?;
+                let response: crate::content::freesound::SearchResponse =
+                    serde_json::from_slice(&bytes)
+                        .map_err(|err| format!("Could not read Freesound results: {err}"))?;
                 let scanned = response.results.len();
-                let assets = response.results.into_iter().filter_map(|result| result.into_asset()).collect();
+                let assets = response
+                    .results
+                    .into_iter()
+                    .filter_map(|result| result.into_asset())
+                    .collect();
                 Ok((response.count, scanned, assets))
             }
             Provider::Openverse => {
-                let response: crate::content::openverse::SearchResponse = serde_json::from_slice(&bytes)
-                    .map_err(|err| format!("Could not read Openverse results: {err}"))?;
+                let response: crate::content::openverse::SearchResponse =
+                    serde_json::from_slice(&bytes)
+                        .map_err(|err| format!("Could not read Openverse results: {err}"))?;
                 let scanned = response.results.len();
-                let assets = response.results.into_iter().filter_map(|result| result.into_asset()).collect();
+                let assets = response
+                    .results
+                    .into_iter()
+                    .filter_map(|result| result.into_asset())
+                    .collect();
                 Ok((response.result_count, scanned, assets))
             }
         }
@@ -343,29 +381,40 @@ fn fetch_download(asset: &SoundAsset, original: bool, oauth_token: &str) -> Down
     use crate::update;
     let path = temporary_file("audio");
     let freesound_id = asset.id.strip_prefix("freesound:");
-    let limit = if original { MAX_ORIGINAL_BYTES } else { MAX_PREVIEW_BYTES };
+    let limit = if original {
+        MAX_ORIGINAL_BYTES
+    } else {
+        MAX_PREVIEW_BYTES
+    };
     let downloaded = if original && let Some(id) = freesound_id {
         let url = format!("https://freesound.org/apiv2/sounds/{id}/download/");
-        update::get_freesound_original(&url, &path, oauth_token, &|_| ()).map_err(|err| err.to_string())
+        update::get_freesound_original(&url, &path, oauth_token, &|_| ())
+            .map_err(|err| err.to_string())
     } else {
         update::get_with_limit(&asset.download_url, &path, limit, &|_| ())
             .map_err(|err| err.to_string())
     };
     let result = downloaded.and_then(|_| {
-        let size = std::fs::metadata(&path).map_err(|err| err.to_string())?.len();
+        let size = std::fs::metadata(&path)
+            .map_err(|err| err.to_string())?
+            .len();
         if size == 0 || size > limit {
-            return Err(format!("Audio file is empty or larger than {} MiB.", limit / (1024 * 1024)));
+            return Err(format!(
+                "Audio file is empty or larger than {} MiB.",
+                limit / (1024 * 1024)
+            ));
         }
         let bytes = std::fs::read(&path).map_err(|err| err.to_string())?;
-        let extension = audio_extension(&bytes, &asset.download_url)
-            .ok_or_else(|| "The source audio format is not supported. Use WAV, AIFF, FLAC, OGG or MP3.".to_owned())?;
+        let extension = audio_extension(&bytes, &asset.download_url).ok_or_else(|| {
+            "The source audio format is not supported. Use WAV, AIFF, FLAC, OGG or MP3.".to_owned()
+        })?;
         let sample = honeydew_audio::sample::decode(&bytes)
             .map_err(|err| format!("Honeydew could not decode this audio file: {err:?}"))?;
         let tempo_bpm = honeydew_audio::analysis::tempo::detect(&sample)
             .map(|estimate| estimate.bpm)
             .or(sample.meta.tempo);
-        let key = honeydew_audio::analysis::key::detect(&sample, 0..sample.frames())
-            .map(|estimate| {
+        let key =
+            honeydew_audio::analysis::key::detect(&sample, 0..sample.frames()).map(|estimate| {
                 if estimate.sure {
                     estimate.key.name()
                 } else {
@@ -390,17 +439,39 @@ fn audio_extension(bytes: &[u8], url: &str) -> Option<&'static str> {
     if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
         return Some("wav");
     }
-    if bytes.starts_with(b"fLaC") { return Some("flac"); }
-    if bytes.starts_with(b"OggS") { return Some("ogg"); }
-    if bytes.len() >= 12 && &bytes[..4] == b"FORM" && (&bytes[8..12] == b"AIFF" || &bytes[8..12] == b"AIFC") { return Some("aiff"); }
-    if bytes.starts_with(b"ID3") || bytes.get(0).is_some_and(|b| *b == 0xff) { return Some("mp3"); }
-    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
-    if path.ends_with(".wav") { Some("wav") }
-    else if path.ends_with(".flac") { Some("flac") }
-    else if path.ends_with(".ogg") { Some("ogg") }
-    else if path.ends_with(".mp3") { Some("mp3") }
-    else if path.ends_with(".aif") || path.ends_with(".aiff") { Some("aiff") }
-    else { None }
+    if bytes.starts_with(b"fLaC") {
+        return Some("flac");
+    }
+    if bytes.starts_with(b"OggS") {
+        return Some("ogg");
+    }
+    if bytes.len() >= 12
+        && &bytes[..4] == b"FORM"
+        && (&bytes[8..12] == b"AIFF" || &bytes[8..12] == b"AIFC")
+    {
+        return Some("aiff");
+    }
+    if bytes.starts_with(b"ID3") || bytes.get(0).is_some_and(|b| *b == 0xff) {
+        return Some("mp3");
+    }
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    if path.ends_with(".wav") {
+        Some("wav")
+    } else if path.ends_with(".flac") {
+        Some("flac")
+    } else if path.ends_with(".ogg") {
+        Some("ogg")
+    } else if path.ends_with(".mp3") {
+        Some("mp3")
+    } else if path.ends_with(".aif") || path.ends_with(".aiff") {
+        Some("aiff")
+    } else {
+        None
+    }
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -417,8 +488,14 @@ fn provider_label(asset: &SoundAsset) -> String {
     if asset.id.starts_with("freesound:") {
         return "Freesound".into();
     }
-    let source = asset.tags.iter().find_map(|tag| tag.strip_prefix("source:"));
-    let provider = asset.tags.iter().find_map(|tag| tag.strip_prefix("provider:"));
+    let source = asset
+        .tags
+        .iter()
+        .find_map(|tag| tag.strip_prefix("source:"));
+    let provider = asset
+        .tags
+        .iter()
+        .find_map(|tag| tag.strip_prefix("provider:"));
     match (source, provider) {
         (Some(source), Some(provider)) if source != provider => {
             format!("Openverse · {source} · {provider}")
@@ -461,7 +538,8 @@ pub fn show_in_panel(
             };
             match action {
                 Some(PickerAction::Pick(path)) => {
-                    state.local_loading = Some((path.clone(), sample_picker::decode_file(files, &path)));
+                    state.local_loading =
+                        Some((path.clone(), sample_picker::decode_file(files, &path)));
                 }
                 Some(PickerAction::Import) => {
                     if let Some(user) = files.user_dir().map(Path::to_owned) {
@@ -497,7 +575,10 @@ pub fn show_in_panel(
     }
 
     ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("Find sounds. Preview them. Bring them into your project.").strong());
+        ui.label(
+            egui::RichText::new("Find sounds. Preview them. Bring them into your project.")
+                .strong(),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Browse installed sounds").clicked() {
                 state.stop_sample(audio);
@@ -512,8 +593,11 @@ pub fn show_in_panel(
     {
         ui.horizontal(|ui| {
             ui.label("Provider:");
-            if ui.selectable_label(state.provider == Provider::Freesound, "Freesound").clicked()
-                && state.search.is_none() && state.download.is_none()
+            if ui
+                .selectable_label(state.provider == Provider::Freesound, "Freesound")
+                .clicked()
+                && state.search.is_none()
+                && state.download.is_none()
             {
                 state.provider = Provider::Freesound;
                 state.results.clear();
@@ -522,8 +606,11 @@ pub fn show_in_panel(
                 state.total = 0;
                 state.cached_download = None;
             }
-            if ui.selectable_label(state.provider == Provider::Openverse, "Openverse").clicked()
-                && state.search.is_none() && state.download.is_none()
+            if ui
+                .selectable_label(state.provider == Provider::Openverse, "Openverse")
+                .clicked()
+                && state.search.is_none()
+                && state.download.is_none()
             {
                 state.provider = Provider::Openverse;
                 state.results.clear();
@@ -598,11 +685,15 @@ pub fn show_in_panel(
             );
             crate::android_text::edit(&mut query_edit, &mut state.query, 256);
             let searching = state.search.is_some();
-            let needs_key = state.provider == Provider::Freesound && state.api_key.trim().is_empty();
-            if ui.add_enabled(
-                !searching && !state.query.trim().is_empty() && !needs_key,
-                egui::Button::new(if searching { "Searching…" } else { "Search" }),
-            ).clicked() {
+            let needs_key =
+                state.provider == Provider::Freesound && state.api_key.trim().is_empty();
+            if ui
+                .add_enabled(
+                    !searching && !state.query.trim().is_empty() && !needs_key,
+                    egui::Button::new(if searching { "Searching…" } else { "Search" }),
+                )
+                .clicked()
+            {
                 state.page = 1;
                 state.begin_search();
             }
@@ -623,7 +714,10 @@ pub fn show_in_panel(
             ("FX", Some(Category::Fx)),
             ("Textures", Some(Category::Textures)),
         ] {
-            if ui.selectable_label(state.category == category, label).clicked() {
+            if ui
+                .selectable_label(state.category == category, label)
+                .clicked()
+            {
                 state.category = category;
             }
         }
@@ -662,17 +756,29 @@ pub fn show_in_panel(
         state.selected = Some(index);
     }
 
-    if let Some(asset) = state.selected.and_then(|index| state.results.get(index)).cloned() {
+    if let Some(asset) = state
+        .selected
+        .and_then(|index| state.results.get(index))
+        .cloned()
+    {
         ui.separator();
         ui.label(egui::RichText::new(&asset.title).heading());
         ui.label(format!(
             "{} · {} · {}",
             provider_label(&asset),
             asset.creator,
-            asset.accepted_license().map_or("Licence unavailable", |l| l.label())
+            asset
+                .accepted_license()
+                .map_or("Licence unavailable", |l| l.label())
         ));
-        if asset.accepted_license().is_some_and(|license| license.is_non_commercial()) {
-            ui.colored_label(ui.visuals().warn_fg_color, "Non-commercial licence: personal-use projects only.");
+        if asset
+            .accepted_license()
+            .is_some_and(|license| license.is_non_commercial())
+        {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "Non-commercial licence: personal-use projects only.",
+            );
         }
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
@@ -732,10 +838,17 @@ pub fn show_in_panel(
                     state.stop_sample(audio);
                 }
             });
-            if let Some(cached) = state.cached_download.as_ref().filter(|cached| cached.id == asset.id) {
+            if let Some(cached) = state
+                .cached_download
+                .as_ref()
+                .filter(|cached| cached.id == asset.id)
+            {
                 ui.label(format!(
                     "Analysis · {} · {}",
-                    cached.tempo_bpm.map_or_else(|| "Tempo not detected".into(), |bpm| format!("{bpm:.1} BPM")),
+                    cached.tempo_bpm.map_or_else(
+                        || "Tempo not detected".into(),
+                        |bpm| format!("{bpm:.1} BPM")
+                    ),
                     cached.key.as_deref().unwrap_or("Key not detected"),
                 ));
                 let project_scale = crate::song::scales::SCALES
@@ -755,7 +868,8 @@ pub fn show_in_panel(
                         egui::RichText::new(format!(
                             "Tempo differs from project by {:.1}%",
                             tempo_difference_percent(bpm, project_tempo_bpm as f32)
-                        )).color(ui.visuals().warn_fg_color)
+                        ))
+                        .color(ui.visuals().warn_fg_color)
                     });
                 }
                 if let Some(key) = cached.key.as_deref() {
@@ -768,10 +882,13 @@ pub fn show_in_panel(
                     ui.label(if root_matches && mode_matches {
                         egui::RichText::new("✓ Key root and mode match").strong()
                     } else if root_matches {
-                        egui::RichText::new("Key root matches; scale mode differs or is not directly comparable")
-                            .color(ui.visuals().warn_fg_color)
+                        egui::RichText::new(
+                            "Key root matches; scale mode differs or is not directly comparable",
+                        )
+                        .color(ui.visuals().warn_fg_color)
                     } else {
-                        egui::RichText::new("Key differs from project").color(ui.visuals().warn_fg_color)
+                        egui::RichText::new("Key differs from project")
+                            .color(ui.visuals().warn_fg_color)
                     });
                 }
             }
@@ -782,14 +899,20 @@ pub fn show_in_panel(
     ui.separator();
     ui.label(&state.status);
     ui.horizontal(|ui| {
-        ui.label(format!("Page {} · {} provider results", state.page, state.total));
+        ui.label(format!(
+            "Page {} · {} provider results",
+            state.page, state.total
+        ));
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let searching = state.search.is_some();
-            if ui.add_enabled(
-                !searching && (state.page as u64) * u64::from(SEARCH_PAGE_SIZE) < state.total,
-                egui::Button::new("Load more"),
-            ).clicked() {
+            if ui
+                .add_enabled(
+                    !searching && (state.page as u64) * u64::from(SEARCH_PAGE_SIZE) < state.total,
+                    egui::Button::new("Load more"),
+                )
+                .clicked()
+            {
                 state.page += 1;
                 state.begin_search();
             }
@@ -797,21 +920,30 @@ pub fn show_in_panel(
     });
 }
 
-
 fn note_name(root: i32) -> &'static str {
-    const NOTES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    const NOTES: [&str; 12] = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ];
     NOTES[root.rem_euclid(12) as usize]
 }
 
 fn key_root_matches_project(detected_key: &str, project_root: i32) -> bool {
     let mut words = detected_key.split_whitespace();
     let first = words.next().unwrap_or_default();
-    let detected_root = if first == "Possible" { words.next().unwrap_or_default() } else { first };
+    let detected_root = if first == "Possible" {
+        words.next().unwrap_or_default()
+    } else {
+        first
+    };
     (0..12).any(|note| note_name(note) == detected_root && note == project_root.rem_euclid(12))
 }
 
 fn tempo_matches_project(detected_bpm: f32, project_bpm: f32) -> bool {
-    if !detected_bpm.is_finite() || !project_bpm.is_finite() || detected_bpm <= 0.0 || project_bpm <= 0.0 {
+    if !detected_bpm.is_finite()
+        || !project_bpm.is_finite()
+        || detected_bpm <= 0.0
+        || project_bpm <= 0.0
+    {
         return false;
     }
     [detected_bpm, detected_bpm * 2.0, detected_bpm * 0.5]

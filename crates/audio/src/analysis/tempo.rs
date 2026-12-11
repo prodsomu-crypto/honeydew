@@ -13,11 +13,15 @@ const MIN_CONFIDENCE: f32 = 0.12;
 /// Estimate a steady tempo between 60 and 180 BPM; silence and short/non-periodic samples return None.
 pub fn detect(sample: &SampleData) -> Option<Estimate> {
     let rate = sample.sample_rate;
-    if rate < 4_000 || sample.frames() < (rate as f32 * 3.0) as usize { return None; }
+    if rate < 4_000 || sample.frames() < (rate as f32 * 3.0) as usize {
+        return None;
+    }
     let hop = (rate as usize / 100).max(32);
     let frames = sample.frames();
     let windows = frames / hop;
-    if windows < 200 { return None; }
+    if windows < 200 {
+        return None;
+    }
     let right = sample.right.as_deref();
     let mut rms = Vec::with_capacity(windows);
     for w in 0..windows {
@@ -36,10 +40,16 @@ pub fn detect(sample: &SampleData) -> Option<Estimate> {
     }
     let mut onset = Vec::with_capacity(rms.len());
     onset.push(0.0_f32);
-    for pair in rms.windows(2) { onset.push((pair[1] - pair[0]).max(0.0)); }
+    for pair in rms.windows(2) {
+        onset.push((pair[1] - pair[0]).max(0.0));
+    }
     let mean = onset.iter().map(|&x| f64::from(x)).sum::<f64>() / onset.len() as f64;
-    for x in &mut onset { *x = (*x - mean as f32).max(0.0); }
-    if onset.iter().copied().fold(0.0_f32, f32::max) <= f32::EPSILON { return None; }
+    for x in &mut onset {
+        *x = (*x - mean as f32).max(0.0);
+    }
+    if onset.iter().copied().fold(0.0_f32, f32::max) <= f32::EPSILON {
+        return None;
+    }
     let min_lag = ((60.0 / 180.0) * rate as f32 / hop as f32).round() as usize;
     let max_lag = (rate as f32 / hop as f32).round() as usize;
     let mut best: Option<Estimate> = None;
@@ -55,10 +65,15 @@ pub fn detect(sample: &SampleData) -> Option<Estimate> {
             yy += b * b;
         }
         let denom = (xx * yy).sqrt();
-        if denom <= f64::EPSILON { continue; }
+        if denom <= f64::EPSILON {
+            continue;
+        }
         let score = (xy / denom).clamp(0.0, 1.0) as f32;
         if best.is_none_or(|current| score > current.confidence + 0.002) {
-            best = Some(Estimate { bpm: 60.0 * rate as f32 / (lag * hop) as f32, confidence: score });
+            best = Some(Estimate {
+                bpm: 60.0 * rate as f32 / (lag * hop) as f32,
+                confidence: score,
+            });
         }
     }
     best.filter(|estimate| estimate.confidence >= MIN_CONFIDENCE)
@@ -81,7 +96,12 @@ mod tests {
                 *sample = 0.8 * (1.0 - offset as f32 / width.max(1) as f32);
             }
         }
-        SampleData { sample_rate: rate, left: Arc::from(audio), right: None, meta: Default::default() }
+        SampleData {
+            sample_rate: rate,
+            left: Arc::from(audio),
+            right: None,
+            meta: Default::default(),
+        }
     }
 
     #[test]
@@ -100,7 +120,12 @@ mod tests {
 
     #[test]
     fn silence_and_short_samples_have_no_tempo() {
-        let silent = SampleData { sample_rate: 44_100, left: Arc::from(vec![0.0_f32; 441_000]), right: None, meta: Default::default() };
+        let silent = SampleData {
+            sample_rate: 44_100,
+            left: Arc::from(vec![0.0_f32; 441_000]),
+            right: None,
+            meta: Default::default(),
+        };
         assert_eq!(detect(&silent), None);
         assert_eq!(detect(&clicks(120.0, 1.0)), None);
     }

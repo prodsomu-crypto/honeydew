@@ -90,7 +90,9 @@ impl AudioResult {
         )?;
         let title = self.title.filter(|title| !title.trim().is_empty())?;
         let download_url = self.url.filter(|url| !url.trim().is_empty())?;
-        let page_url = self.foreign_landing_url.filter(|url| !url.trim().is_empty())?;
+        let page_url = self
+            .foreign_landing_url
+            .filter(|url| !url.trim().is_empty())?;
         let mut tags: Vec<String> = self.tags.into_iter().map(Tag::into_name).collect();
         if let Some(source) = self.source.filter(|value| !value.trim().is_empty()) {
             tags.push(format!("source:{source}"));
@@ -102,10 +104,13 @@ impl AudioResult {
         let asset = SoundAsset {
             id: format!("openverse:{}", self.id),
             title,
-            creator: self.creator.filter(|creator| !creator.trim().is_empty())
+            creator: self
+                .creator
+                .filter(|creator| !creator.trim().is_empty())
                 .unwrap_or_else(|| "Unknown creator".into()),
             category: category_from_tags(&tags),
-            duration_seconds: self.duration
+            duration_seconds: self
+                .duration
                 .filter(|ms| ms.is_finite() && (0.0..=86_400_000.0).contains(ms))
                 .map(|ms| (ms / 1000.0) as f32),
             sample_rate: self.sample_rate,
@@ -126,10 +131,12 @@ fn normalized_license(license: &str, version: &str) -> Option<String> {
     let version = if version.is_empty() { "4.0" } else { version };
     match license.as_str() {
         "cc0" | "zero" => Some("CC0-1.0".into()),
-        "by" | "cc-by" => matches!(version, "2.0" | "3.0" | "4.0")
-            .then(|| format!("CC-BY-{version}")),
-        "by-nc" | "cc-by-nc" => matches!(version, "2.0" | "3.0" | "4.0")
-            .then(|| format!("CC-BY-NC-{version}")),
+        "by" | "cc-by" => {
+            matches!(version, "2.0" | "3.0" | "4.0").then(|| format!("CC-BY-{version}"))
+        }
+        "by-nc" | "cc-by-nc" => {
+            matches!(version, "2.0" | "3.0" | "4.0").then(|| format!("CC-BY-NC-{version}"))
+        }
         _ => None,
     }
 }
@@ -151,7 +158,10 @@ mod tests {
     fn only_supported_editable_licenses_are_normalized() {
         assert_eq!(normalized_license("cc0", ""), Some("CC0-1.0".into()));
         assert_eq!(normalized_license("by", "4.0"), Some("CC-BY-4.0".into()));
-        assert_eq!(normalized_license("by-nc", "3.0"), Some("CC-BY-NC-3.0".into()));
+        assert_eq!(
+            normalized_license("by-nc", "3.0"),
+            Some("CC-BY-NC-3.0".into())
+        );
         assert_eq!(normalized_license("by-nd", "4.0"), None);
         assert_eq!(normalized_license("sampling+", "1.0"), None);
     }
@@ -175,7 +185,10 @@ mod tests {
         assert!(asset.tags.iter().any(|tag| tag == "source:Example Archive"));
         assert!(asset.tags.iter().any(|tag| tag == "provider:archive"));
         assert_eq!(asset.duration_seconds, Some(0.8));
-        assert_eq!(asset.accepted_license(), Some(crate::content::sounds::SoundLicense::CcBy));
+        assert_eq!(
+            asset.accepted_license(),
+            Some(crate::content::sounds::SoundLicense::CcBy)
+        );
     }
 
     #[test]

@@ -26,10 +26,10 @@ pub mod bundle;
 mod chord_sets;
 mod demo;
 pub mod freesound;
-pub mod openverse;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod install;
 pub mod kits;
+pub mod openverse;
 mod presets;
 mod samples;
 pub mod sounds;

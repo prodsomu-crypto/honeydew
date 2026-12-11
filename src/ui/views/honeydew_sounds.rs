@@ -30,8 +30,8 @@ use std::thread;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Provider {
-    #[default]
     Freesound,
+    #[default]
     Openverse,
 }
 
@@ -626,14 +626,15 @@ pub(crate) fn show_in_panel(
                 state.cached_download = None;
             }
             ui.weak(match state.provider {
-                Provider::Freesound => "API key required · OAuth token for originals",
-                Provider::Openverse => "Free anonymous search · direct source audio",
+                Provider::Freesound => "API key required · previews work with the key",
+                Provider::Openverse => "No API key needed · anonymous search",
             });
         });
 
         if state.provider == Provider::Freesound {
             ui.collapsing("Freesound connection", |ui| {
-                ui.label("The API key authenticates search. Original-quality downloads need a separate Freesound OAuth access token.");
+                ui.label("The API key enables Freesound search and previews. A separate OAuth access token is only needed for original-quality downloads.");
+                ui.hyperlink_to("Get a Freesound API key ↗", "https://freesound.org/apiv2/apply");
                 ui.horizontal(|ui| {
                     let mut key_edit = ui.add(
                         egui::TextEdit::singleline(&mut state.api_key)
@@ -679,7 +680,7 @@ pub(crate) fn show_in_panel(
                     }
                 });
                 ui.hyperlink_to("Freesound OAuth2 instructions ↗", "https://freesound.org/docs/api/authentication.html");
-                ui.weak("Paste an already-issued access token here. Honeydew never embeds a client secret.");
+                ui.weak("Paste an already-issued OAuth access token only if you need original files. Honeydew never embeds a client secret.");
             });
         }
 
@@ -736,7 +737,11 @@ pub(crate) fn show_in_panel(
             .filter(|(_, asset)| state.category.is_none_or(|category| asset.category == category))
             .collect();
         if visible.is_empty() {
-            ui.label("Search a provider to see reusable sounds. Unknown and no-derivatives licences are filtered out.");
+            if state.results.is_empty() {
+                ui.label("Search this provider to see reusable sounds. Results are licence-checked before display.");
+            } else {
+                ui.label("No results match this category. Choose All to see every returned sound.");
+            }
         }
         for (index, asset) in visible {
             let is_selected = state.selected == Some(index);
@@ -783,8 +788,20 @@ pub(crate) fn show_in_panel(
         {
             ui.colored_label(
                 ui.visuals().warn_fg_color,
-                "Non-commercial licence: personal-use projects only.",
+                "Non-commercial licence: use this sound only in non-commercial projects.",
             );
+        }
+        if asset
+            .accepted_license()
+            .is_some_and(|license| license.is_share_alike())
+        {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "ShareAlike licence: adaptations must be shared under the same or a compatible licence.",
+            );
+        }
+        if let Some(license_url) = asset.license_url.as_deref() {
+            ui.hyperlink_to("View licence terms ↗", license_url);
         }
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {

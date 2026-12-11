@@ -110,7 +110,7 @@ fn find_attribute(block: &str, tags: &[&str], attribute: &str) -> Option<String>
         let attr = format!("{attribute}=");
         let Some(at) = open.find(&attr).map(|n| n + attr.len()) else { continue; };
         let Some(quote) = open.as_bytes().get(at).copied() else { continue; };
-        if quote != b'\\'' && quote != b'"' { continue; }
+        if quote != b'\'' && quote != b'"' { continue; }
         let rest = &open[at + 1..];
         let Some(stop) = rest.find(quote as char) else { continue; };
         return Some(xml_unescape(&rest[..stop]));

@@ -203,7 +203,16 @@ impl Rig {
         let clip = r(0.0, 0.0, col.width, 540.0);
         let (song, mut out) = (&mut self.song, Output::default());
         self.shapes = self.screen.frame(events, &mut |ui, cx| {
-            out = show(ui, cx, song, &shown, ROW_H, &col, clip);
+            out = show(
+                ui,
+                cx,
+                song,
+                &shown,
+                ROW_H,
+                &col,
+                clip,
+                &std::collections::HashMap::new(),
+            );
         });
         self.changes.extend(out.changes);
         self.touch = out.touch.or(self.touch);

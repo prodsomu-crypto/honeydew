@@ -185,6 +185,10 @@ impl Row {
 /// platform, in their own, LEMON STUDIO (#86): the instruments, then the effects, each by name.
 fn sections() -> Vec<(Option<&'static str>, Vec<Entry>)> {
     let mut lemon: Vec<_> = (crate::plugins::builtin::all().iter())
+        // Lemon Reverb already has its native Honeydew module in ECHO. Listing its CLAP wrapper here as well
+        // creates two indistinguishable add choices; Lemon Limiter remains separately listed because its plugin
+        // provides the dedicated sidechain/key-input workflow.
+        .filter(|plugin| plugin.uid != "clap:org.openstudio.lemon-reverb")
         .map(|plugin| PluginEntry {
             uid: plugin.uid,
             name: plugin.name,
@@ -1141,10 +1145,10 @@ impl SidePanel {
                 } else if drag.contains_pointer() {
                     moved += ui.input(|i| i.smooth_scroll_delta.y);
                 }
-                // Keep half a row of trailing scroll room: without it the final row's centred label
-                // sits on the clip edge and is only half visible at the lower boundary.
-                self.scroll_y = (self.scroll_y - moved)
-                    .clamp(0.0, (content_h - list.height() + row_h / 2.0).max(0.0));
+                // Match the scrollbar's range exactly: the last row's centre lands half a row above the
+                // clip edge, with no extra trailing half-row that makes drag and wheel scrolling disagree.
+                self.scroll_y =
+                    (self.scroll_y - moved).clamp(0.0, (content_h - list.height()).max(0.0));
                 let scroll = m.round_px(self.scroll_y);
 
                 let painter = ui.painter_at(list);

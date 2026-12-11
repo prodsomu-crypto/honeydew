@@ -169,6 +169,7 @@ fn normalize_license(value: &str) -> Option<String> {
 fn license_version(value: &str) -> Option<&'static str> {
     if value.contains("2.0") { Some("2.0") }
     else if value.contains("3.0") { Some("3.0") }
+    else if value.contains("4.0") { Some("4.0") }
     else { None }
 }
 

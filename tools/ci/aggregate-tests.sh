@@ -35,13 +35,13 @@ run_check() {
 
 run_check "Rust formatting" "format" cargo fmt --all -- --check
 run_check "Workspace compile (all targets)" "workspace-check" cargo check --workspace --all-targets --locked
-run_check "Audio crate unit tests" "audio-unit" cargo test -p honeydew-audio --lib --locked -- --test-threads=1
-run_check "Audio crate integration tests" "audio-integration" cargo test -p honeydew-audio --tests --locked -- --test-threads=1
-run_check "Application crate unit tests" "app-unit" cargo test -p honeydew --lib --locked -- --test-threads=1
-run_check "Application crate integration tests" "app-integration" cargo test -p honeydew --tests --locked -- --test-threads=1
-run_check "Workspace documentation tests" "doc-tests" cargo test --workspace --doc --locked -- --test-threads=1
+run_check "Audio crate unit tests" "audio-unit" cargo test --no-fail-fast -p honeydew-audio --lib --locked -- --test-threads=1
+run_check "Audio crate integration tests" "audio-integration" cargo test --no-fail-fast -p honeydew-audio --tests --locked -- --test-threads=1
+run_check "Application crate unit tests" "app-unit" cargo test --no-fail-fast -p honeydew --lib --locked -- --test-threads=1
+run_check "Application crate integration tests" "app-integration" cargo test --no-fail-fast -p honeydew --tests --locked -- --test-threads=1
+run_check "Workspace documentation tests" "doc-tests" cargo test --no-fail-fast --workspace --doc --locked -- --test-threads=1
 run_check "Workspace Clippy (all targets)" "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
-run_check "Honeydew content-tool tests" "content-tool" cargo test --manifest-path tools/content-build/Cargo.toml --locked -- --test-threads=1
+run_check "Honeydew content-tool tests" "content-tool" cargo test --no-fail-fast --manifest-path tools/content-build/Cargo.toml --locked -- --test-threads=1
 
 failed=0
 {

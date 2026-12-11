@@ -1,7 +1,7 @@
 //! Sample decoding (bytes in, samples out) and the one interpolated reader every sample player uses.
 //!
 //! `decode` runs on the app thread. It sniffs the magic and never trusts a file name: 3612 of the bundled `.wav`
-//! assets are FLAC streams. Sniffing loads the same files as picking a reader by extension with a WAV → MP3 → FLAC →
+//! assets are FLAC streams. Sniffing loads the same files as picking a reader by extension with a WAV → AIFF → MP3 → FLAC →
 //! OGG fallback would, given that each reader accepts only its own magic, after leading ID3v2 tags: `RIFF…WAVE`, then
 //! `fLaC`, then `OggS` (Vorbis or FLAC inside), and MP3, which
 //! has no reliable magic, takes everything else. A RIFF the WAV reader rejects goes on to MP3 (MP3 in WAV). WAV chunks,
@@ -204,6 +204,9 @@ fn decode_run(bytes: &[u8], run: &mut Run<'_>) -> Result<SampleData, DecodeError
             }
             result => result,
         },
+        (Some(b"FORM"), Some(b"AIFF" | b"AIFC")) => {
+            guarded("AIFF decoder panicked", || decode_aiff(bytes, run))
+        }
         (Some(b"fLaC"), _) => guarded("FLAC decoder panicked", || decode_flac(bytes, run)),
         (Some(b"OggS"), _) => guarded("Ogg decoder panicked", || decode_ogg(bytes, run)),
         // MP3 has no magic, so it is the catch-all: its reader skips junk up to the first frame that a similar frame
@@ -512,6 +515,18 @@ fn decode_flac(bytes: &[u8], run: &mut Run<'_>) -> Result<SampleData, DecodeErro
         run,
     )
     .map(|sample| with_flsm(sample, meta))
+}
+
+/// AIFF/AIFF-C PCM audio.
+fn decode_aiff(bytes: &[u8], run: &mut Run<'_>) -> Result<SampleData, DecodeError> {
+    use symphonia::default::{codecs::PcmDecoder, formats::AiffReader};
+    decode_stream::<AiffReader, PcmDecoder>(
+        bytes.to_vec(),
+        &FormatOptions::default(),
+        0,
+        DecodeError::Unsupported,
+        run,
+    )
 }
 
 /// MPEG audio layer III, from the first run of `MP3_RUN` frames. Layers I and II are not built and are `Unsupported`.

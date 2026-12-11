@@ -213,6 +213,7 @@ const SECTIONS: [(Option<&str>, &[Entry]); 8] = [
             Entry::Synth(S::DwSampler),
             Entry::Synth(S::GmSynth),
             Entry::Synth(S::MiniSynth),
+            Entry::Synth(S::Potion),
             Entry::Synth(S::Slicer),
             Entry::Synth(S::SoundFontPlayer),
             Entry::Synth(S::SuperSaw),

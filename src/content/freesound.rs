@@ -98,7 +98,7 @@ impl SoundResult {
             category: category_from_tags(&self.tags),
             duration_seconds: self
                 .duration
-                .and_then(|n| (n.is_finite() && n >= 0.0 && n <= 86_400.0).then_some(n as f32)),
+                .and_then(|n| (n.is_finite() && (0.0..=86_400.0).contains(&n)).then_some(n as f32)),
             sample_rate: self.samplerate,
             page_url: format!("https://freesound.org/s/{}/", self.id),
             download_url: preview,
@@ -131,7 +131,7 @@ fn is_freesound_preview_url(url: &str) -> bool {
     host == "freesound.org" || host.ends_with(".freesound.org")
 }
 
-fn category_from_tags(tags: &[String]) -> Category {
+pub(crate) fn category_from_tags(tags: &[String]) -> Category {
     let has = |words: &[&str]| {
         tags.iter()
             .any(|tag| words.iter().any(|word| tag.eq_ignore_ascii_case(word)))

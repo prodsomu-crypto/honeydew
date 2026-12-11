@@ -313,13 +313,25 @@ pub fn show(
     state.menu.set_factory(app.files.factory);
     let app_cx = &app.cx;
     let audio = &mut *app.audio;
+    let project_tempo_bpm = app.song.tempo_bpm;
+    let project_key_root = app.song.key_root;
+    let project_key_scale = app.song.key_scale;
     let action = state.menu.show(
         ui,
         app_cx,
         &mut *app.files,
         info,
         (&mut *settings, app.settings),
-        |ui, files| honeydew_sounds::show_in_panel(sounds, ui, app_cx, files, audio),
+        |ui, files| honeydew_sounds::show_in_panel(
+            sounds,
+            ui,
+            app_cx,
+            files,
+            audio,
+            project_tempo_bpm,
+            project_key_root,
+            project_key_scale,
+        ),
     );
     app.midi_rescan |= settings.take_midi_rescan();
     if settings.take_credits() {

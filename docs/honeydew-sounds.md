@@ -1,48 +1,40 @@
 # Honeydew Sounds
 
-## Goal
+## Android Phase 1
 
-Honeydew Sounds is the in-app sound discovery and auditioning feature. It keeps catalogue browsing inside Honeydew, makes licence terms visible before use, and imports audio into the user's existing sample workflow. It is a sound-finding tool, not a social network, marketplace, or content mirror.
+Honeydew Sounds provides two in-app sound catalogue sources, auditioning, source-aware imports and compatibility analysis. It is intended to help find production audio such as drum hits, one-shots, loops, vocals, instruments and textures. It is not a marketplace or social network.
 
-## Phase 1 implementation
+- **Freesound**: searches the Freesound API. The user supplies their own API key, stored in Android app-private data and sent only in an Authorization header. Preview copies can be auditioned without OAuth. Original file downloads use Freesound's OAuth2 download endpoint; the user must separately supply an already-issued OAuth access token. Honeydew never embeds a shared API key or OAuth client secret.
+- **Openverse**: anonymous audio search is available without an account or API key. The API is rate-limited. Results display Openverse and the underlying source/provider name so the source of each sound is visible.
+- **Catalogue filters**: Drums, Loops, Vocals, Instruments, FX and Textures. Only supported CC0, CC BY and CC BY-NC licences are accepted; ND, unknown and malformed licences are excluded. Attribution and non-commercial conditions are preserved.
+- **Preview and import**: downloads and decoding run away from the audio callback. Audio imports into the existing My Samples folder; a sidecar records title, creator, provider, original source, licence and any detected tempo/key.
+- **Tempo/key analysis and matching**: worker analysis estimates steady BPM from the onset envelope and key from the existing chroma/key detector. Each result is automatically compared with the open song's tempo and key root. Tempo compatibility considers half/double-time relationships; key compatibility checks the tonic and, for standard major/natural-minor scales, the mode. Uncertain key detections are shown as possible. This is a compatibility hint, not automatic time-stretching or transposition.
+- **Local library**: Browse installed sounds opens the existing sample picker for user samples, recordings and bundled content.
 
-- **Entry point:** the main menu's dedicated SOUNDS tab opens the catalogue and local sample browser in the menu panel.
-- **Catalogue:** Search Freesound and page through results; filter by Drums, Loops, Vocals, Instruments, FX, or Textures. Result rows show title, creator, category, duration, and licence.
-- **Licence policy:** accept CC0, CC BY and CC BY-NC (including recognised 2.0/3.0/4.0 identifiers and canonical URLs); reject ND, unknown and malformed entries. CC BY and CC BY-NC attribution is retained. CC BY-NC is clearly marked for non-commercial/personal use.
-- **Credential handling:** the user's API key is entered in the Honeydew Sounds panel, saved separately from ordinary Settings and songs, and sent as an Authorization header rather than as a URL query parameter. Desktop stores it in a private configuration file (0600 on Unix); Android stores it inside the app-private data directory. The app never embeds a shared Freesound key.
-- **Network:** search runs on a worker thread. Native builds use Honeydew's existing HTTPS curl downloader; Android uses its existing HTTPS `HttpURLConnection` bridge. Authenticated search is restricted to the Freesound API origin and its response is size-limited.
-- **Preview:** selected preview files are fetched away from the audio callback, decoded using Honeydew's existing sample decoder, and played through the existing preview command. Stop/close clears preview playback.
-- **Import:** the preview copy can be imported into the user's `My Samples` folder. A text sidecar records title, creator, source page, licence name, and licence URL. Imported files remain outside the managed bundled `content` directory and can be used by the existing picker workflow.
-- **Local sounds:** Browse installed sounds opens the existing sample picker, showing user samples, recordings, and available bundled/imported sample content. Picking a file uses the existing decode/waveform preview.
+## Original file and credentials
 
-## Important boundaries
+Freesound search uses the API key as a Token authorization value. That key does not authorize original file downloads. The Freesound original download endpoint requires an OAuth2 bearer access token. The user pastes an already-issued token into the Freesound connection panel; both credentials are saved independently in app-private storage. The bearer token is sent only to the Freesound API redirect endpoint. Honeydew validates the returned HTTPS Freesound download host, then downloads the audio without forwarding the bearer token to the CDN. Preview downloads are capped at 32 MiB; original/source downloads are capped at 256 MiB during transfer.
 
-- The current integration imports **Freesound preview copies**, not the original-quality source downloads. Freesound's original download endpoint has different OAuth requirements and is not part of this phase.
-- The online Freesound catalogue is enabled for desktop and Android. It is not enabled in web/iOS builds yet; their local sample browser remains available.
-- Search requires the user to provide their own Freesound API key. Honeydew does not create accounts, proxy credentials, embed a project-wide secret, or bypass provider authentication.
-- Results link to their canonical Freesound pages; Honeydew is not intended to mirror Freesound or replace its service.
-- The preview import persists source/licence details alongside the file. It is the user's responsibility to respect the specific licence conditions in their own projects.
+## Deliberate scope
 
-## Not yet in Phase 1
-
-- Persistent offline catalogue/search cache and automatic cache reuse.
-- Tempo/key analysis or automatic tempo/key matching.
-- A searchable preset library for Honeydew instruments.
-- Original-quality Freesound downloads and OAuth flow.
-- Online provider support in web/iOS builds.
-- Additional online catalogue providers.
+- No persistent offline catalogue/search cache.
+- No built-in Freesound OAuth browser/consent flow yet; access tokens are supplied by the user.
+- Online search is enabled for Android/native builds, not web/iOS.
+- Openverse indexes content from multiple sources, so its underlying source label is shown on each result. Availability, rate limits and sound quality vary by source and licence.
+- The importer accepts WAV, AIFF/AIFF-C PCM, FLAC, OGG and MP3. Unsupported source encodings are rejected rather than silently converted.
 
 ## Architecture
 
 - `src/content/sounds.rs`: provider-neutral categories, licences, attribution and metadata validation.
-- `src/content/freesound.rs`: Freesound search URL builder, API response types, preview-host validation and conversion to neutral assets.
-- `src/update.rs`: authenticated search transport reusing the existing native downloader.
-- `src/android.rs` and `HoneydewActivity.java`: Android bridge for authenticated search requests.
-- `src/settings.rs`: private local API-key storage, separate from serialised user preferences.
-- `src/project_files/samples.rs`: imports validated preview files into `My Samples` with a provenance/licence sidecar.
-- `src/ui/views/honeydew_sounds.rs`: catalogue UI, asynchronous search/download/decode state, preview and local-library view.
-- `src/ui/views/main_menu.rs` and `src/ui/main_menu/mod.rs`: top-level SOUNDS tab, page routing, and in-panel rendering.
+- `src/content/freesound.rs`: Freesound search adapter and preview metadata.
+- `src/content/openverse.rs`: anonymous Openverse search adapter and source metadata.
+- `src/settings.rs`: separate private local API-key and OAuth-token storage.
+- `src/update.rs` and `src/android.rs`: HTTPS network transport; original-download bearer token is not forwarded to the CDN.
+- `src/ui/views/honeydew_sounds.rs`: provider switcher, catalogue UI, asynchronous fetch/decode, audition and compatibility display.
+- `src/project_files/samples.rs`: source/attribution sidecar and import into My Samples.
+- `crates/audio/src/analysis/tempo.rs`: offline onset-envelope tempo estimate.
+- `crates/audio/src/analysis/key.rs`: existing chroma/key estimate.
 
-## Validation and testing
+## Validation
 
-The Freesound adapter and metadata model include unit tests for search URL encoding, pagination bounds, accepted licences, attribution, invalid metadata, insecure URLs, unknown/ND licences, missing previews, and disallowed preview hosts. The repository's Android CI workflow runs formatting checks and builds the Android libraries/APK. The status of that workflow must be checked on the feature branch before treating this integration as build-verified.
+Unit tests cover provider URL building, accepted/rejected licences, untrusted metadata, tempo detection on known click tempos, half/double-time matching, project-key matching, AIFF decoding, invalid download URLs and size-limit validation. The Android native CI job must pass before treating this integration as device-build verified.

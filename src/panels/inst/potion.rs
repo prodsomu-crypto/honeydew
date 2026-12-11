@@ -174,6 +174,7 @@ fn slider_value_label(param: usize, value: f32) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn slider(
     ui: &mut Ui,
     id: Id,
@@ -230,6 +231,7 @@ fn slider(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn toggle(
     ui: &mut Ui,
     id: Id,
@@ -266,6 +268,7 @@ fn toggle(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn choice(
     ui: &mut Ui,
     id: Id,

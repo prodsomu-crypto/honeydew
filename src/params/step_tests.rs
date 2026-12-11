@@ -85,6 +85,8 @@ const SELECTORS: &[(u16, &[usize], u32, Law)] = &[
     (39, &[110], 7, round::<7>),
     (39, &[139, 143], 5, round::<5>),
     (39, &[145], 90, |v| (chord_value(v) + 2) as usize),
+    // Potion LFO sync-division selectors.
+    (53, &[64, 66], 6, round::<6>),
     // Equalizer (the panel's items; the DSP truncates), MultiFX, Distortion, Filter.
     (3, &[4, 8, 12, 16], 2, round::<2>),
     (3, &[17, 18, 19, 20], 4, round::<4>),

@@ -450,7 +450,7 @@ fn an_instrument_the_channel_cannot_take_is_skipped_and_counted() {
 
 #[test]
 fn a_rack_preset_skips_unknown_module_types_like_paste_and_counts_them() {
-    // Unknown module types (53, 54, 60, 99: no module has them) are skipped, by the same attach routine as `Paste`.
+    // Unknown module types (54, 55, 60, 99: no module has them) are skipped, by the same attach routine as `Paste`.
     let end = Some(InsertAt::End);
     let cases: [(_, &[u16]); 3] = [
         (None, &[11]),
@@ -460,16 +460,16 @@ fn a_rack_preset_skips_unknown_module_types_like_paste_and_counts_them() {
     for (at, expected) in cases {
         let mut ch = channel(ChannelKind::Rack, &[6]);
         assert_eq!(
-            load_rack(&mut ch, &preset(&[53, 11, 99]), at),
+            load_rack(&mut ch, &preset(&[54, 11, 99]), at),
             (Outcome::ChainChanged, 2),
             "{at:?}"
         );
         assert_eq!(types(&ch.rack), expected, "{at:?}");
     }
-    // On a channel that takes no instrument they add up: an instrument, types 53 and 54, and the effect that loads.
+    // On a channel that takes no instrument they add up: an instrument, unknown types 54 and 55, and the effect that loads.
     let mut ch = channel(ChannelKind::EffectTrack, &[6]);
     assert_eq!(
-        load_rack(&mut ch, &preset(&[0, 53, 54, 11]), None),
+        load_rack(&mut ch, &preset(&[0, 54, 55, 11]), None),
         (Outcome::ChainChanged, 3)
     );
     assert_eq!(types(&ch.rack), [11]);
@@ -477,7 +477,7 @@ fn a_rack_preset_skips_unknown_module_types_like_paste_and_counts_them() {
     let mut ch = channel(ChannelKind::Synth(SynthKind::MiniSynth), &[0, 6]);
     let kept = ch.clone();
     assert_eq!(
-        load_rack(&mut ch, &preset(&[53, 60]), None),
+        load_rack(&mut ch, &preset(&[54, 60]), None),
         (Outcome::Nothing, 2)
     );
     assert_eq!(ch, kept);
@@ -636,7 +636,7 @@ fn the_browsers_rack_preset_goes_where_paste_puts_the_same_modules() {
     // One `+`, one placement. A [MiniSynth, Reverb] preset into [Arpeggiator (2), Distortion (3)] from `+` is appended
     // at the bottom in file order (loading appends).
     let rack = || channel(ChannelKind::Rack, &[51, 6]);
-    let modules = preset(&[0, 53, 32]);
+    let modules = preset(&[0, 54, 32]);
     let ats = [
         InsertAt::End,
         InsertAt::Above(3),
@@ -712,9 +712,9 @@ fn paste_skips_instruments_off_a_notes_lane_and_unknown_types() {
         );
         assert_eq!(types(&ch.rack), [51, 6], "{:?}", ch.kind);
     }
-    // Nothing compatible (an instrument, a plugin instrument (#149), and 53, which no module has): nothing changes,
+    // Nothing compatible (an instrument, a plugin instrument (#149), and 54, which no module has): nothing changes,
     // and a `Replace` keeps its module.
-    let clipboard = preset(&[0, crate::song::plugin::PLUGIN_INSTRUMENT, 53]);
+    let clipboard = preset(&[0, crate::song::plugin::PLUGIN_INSTRUMENT, 54]);
     let mut ch = channel(ChannelKind::Drums, &[6]);
     let kept = ch.clone();
     assert_eq!(
@@ -723,7 +723,7 @@ fn paste_skips_instruments_off_a_notes_lane_and_unknown_types() {
     );
     assert_eq!(paste(&mut ch, &[], InsertAt::End), Outcome::Nothing);
     assert_eq!(ch, kept);
-    // A notes lane takes the instruments, beside its own; 53 never.
+    // A notes lane takes the instruments, beside its own; unknown type 54 never loads.
     let mut ch = channel(ChannelKind::Instrument, &[2]);
     assert_eq!(
         paste(&mut ch, &clipboard, InsertAt::End),

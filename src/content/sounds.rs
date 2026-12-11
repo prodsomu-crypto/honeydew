@@ -130,7 +130,7 @@ impl SoundAsset {
         }
         if self
             .duration_seconds
-            .is_some_and(|n| !n.is_finite() || n < 0.0 || n > 86_400.0)
+            .is_some_and(|n| !n.is_finite() || !(0.0..=86_400.0).contains(&n))
         {
             return Err("invalid duration");
         }

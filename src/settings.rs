@@ -130,7 +130,7 @@ pub fn save_mcp_token(_token: &str) -> std::io::Result<()> {
 }
 
 /// The Freesound API key is stored separately from ordinary preferences and project files.
-#[cfg(any(desktop, target_os = "android"))]
+#[cfg(desktop)]
 fn sounds_api_key_path() -> Option<std::path::PathBuf> {
     Some(mcp_token_path()?.with_file_name("freesound-api-key"))
 }
@@ -143,6 +143,53 @@ fn sounds_api_key_path() -> Option<std::path::PathBuf> {
 #[cfg(not(any(desktop, target_os = "android")))]
 fn sounds_api_key_path() -> Option<std::path::PathBuf> {
     None
+}
+
+/// Freesound OAuth access tokens are stored separately from API keys and project/settings JSON.
+#[cfg(desktop)]
+fn sounds_oauth_token_path() -> Option<std::path::PathBuf> {
+    Some(sounds_api_key_path()?.with_file_name("freesound-oauth-token"))
+}
+#[cfg(target_os = "android")]
+fn sounds_oauth_token_path() -> Option<std::path::PathBuf> {
+    Some(crate::android::data_dir()?.join("freesound-oauth-token"))
+}
+#[cfg(not(any(desktop, target_os = "android")))]
+fn sounds_oauth_token_path() -> Option<std::path::PathBuf> { None }
+
+/// Loads the locally stored Freesound OAuth access token.
+pub fn load_sounds_oauth_token() -> Option<String> {
+    let token = std::fs::read_to_string(sounds_oauth_token_path()?).ok()?;
+    let token = token.trim().to_owned();
+    (!token.is_empty() && token.len() <= 4096
+        && !token.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace()))
+        .then_some(token)
+}
+
+/// Saves an already-issued Freesound OAuth token privately. An empty value removes it.
+pub fn save_sounds_oauth_token(token: &str) -> std::io::Result<()> {
+    let path = sounds_oauth_token_path().ok_or_else(|| std::io::Error::other("Private OAuth-token storage is unavailable"))?;
+    let token = token.trim();
+    if token.is_empty() {
+        return match std::fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(err),
+        };
+    }
+    if token.len() > 4096 || token.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace()) {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "The OAuth token contains invalid characters."));
+    }
+    let parent = path.parent().ok_or_else(|| std::io::Error::other("No private data folder"))?;
+    std::fs::create_dir_all(parent)?;
+    let temporary = path.with_extension("tmp");
+    std::fs::write(&temporary, token.as_bytes())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600))?;
+    }
+    std::fs::rename(temporary, path)
 }
 
 /// Loads the locally stored Freesound API key. It is never part of the serialised Settings or a song.
@@ -195,7 +242,7 @@ pub fn save_sounds_api_key(key: &str) -> std::io::Result<()> {
     std::fs::rename(temporary, path)
 }
 
-#[cfg(desktop)]
+#[cfg(any(desktop, target_os = "android"))]
 const DEFAULT_SOUND_MODE: u8 = 0;
 #[cfg(not(any(desktop, target_os = "android")))]
 const DEFAULT_SOUND_MODE: u8 = 3;

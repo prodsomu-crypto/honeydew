@@ -150,7 +150,7 @@ pub fn show(
     if !changed_values.is_empty() {
         app.channel_param_edited();
         for (index, value) in changed_values {
-            let _ = app.audio.send(AudioCommand::SetParam {
+            app.audio.send(AudioCommand::SetParam {
                 channel,
                 instance_id: module_id,
                 index: index as i32,

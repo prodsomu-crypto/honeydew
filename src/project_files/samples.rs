@@ -3,7 +3,7 @@
 //!
 //! - Folders: `My Samples` and `My Recordings`, in the user folder, the one that holds the presets; and every other
 //!   folder of the user folder but its bin (#191).
-//! - File types: `Audio Wave` (`.wav`), `Lossless FLAC Audio` (`.flac`) and `Compressed Audio` (`.mp3`, `.ogg`)
+//! - File types: `Audio Wave` (`.wav`), `Lossless FLAC Audio` (`.flac`), `AIFF Audio` (`.aif`, `.aiff`) and `Compressed Audio` (`.mp3`, `.ogg`)
 //!   ([`SAMPLE_EXTS`]). `.m4a` is left out.
 //!
 //! [`ProjectFiles::sample_library`] lists them as [`ProjectFiles::preset_library`] lists presets: on disk on the
@@ -24,7 +24,7 @@ use crate::ui::main_menu::{SONGS_FOLDER, SongEntry, SongLibrary};
 pub const SAMPLES_FOLDER: &str = "My Samples";
 pub const RECORDINGS_FOLDER: &str = "My Recordings";
 /// The audio files a drum pad takes, without the dot, matched without case.
-pub const SAMPLE_EXTS: [&str; 4] = ["wav", "flac", "mp3", "ogg"];
+pub const SAMPLE_EXTS: [&str; 6] = ["wav", "flac", "mp3", "ogg", "aif", "aiff"];
 /// The user folder MIDI files go to.
 pub const MIDI_FOLDER: &str = "My MIDI";
 /// The user folders instruments (DirectWave programs, `.dwp`) and audio renders go to.
@@ -171,13 +171,13 @@ impl ProjectFiles {
         attribution: &str,
     ) -> io::Result<PathBuf> {
         let extension = extension.to_ascii_lowercase();
-        if !matches!(extension.as_str(), "ogg" | "mp3" | "wav" | "flac") {
+        if !matches!(extension.as_str(), "ogg" | "mp3" | "wav" | "flac" | "aif" | "aiff") {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Unsupported sample format",
             ));
         }
-        if bytes.is_empty() || bytes.len() > 32 * 1024 * 1024 {
+        if bytes.is_empty() || bytes.len() > 256 * 1024 * 1024 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Sample size is outside the allowed limit",
@@ -218,9 +218,7 @@ impl ProjectFiles {
             ));
         }
         self.write_user_file(&source, attribution.as_bytes().to_vec())?;
-        if let Err(err) = self.write_user_file(&target, bytes) {
-            return Err(err);
-        }
+        self.write_user_file(&target, bytes)?;
         self.library_changes += 1;
         self.flash = Some(IMPORTED.into());
         Ok(target)

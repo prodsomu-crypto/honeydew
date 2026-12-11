@@ -15,7 +15,7 @@ fn every_module_has_a_file() {
     let effects: Vec<u16> = modules().map(|m| m.id).collect();
     assert_eq!(fx::IDS, effects);
     let instruments: Vec<u16> = crate::params::instruments().map(|m| m.id).collect();
-    assert_eq!(inst::IDS, [0, 1, 2, 19, 23, 33, 39, 52]);
+    assert_eq!(inst::IDS, [0, 1, 2, 19, 23, 33, 39, 52, 53]);
     assert_eq!(inst::IDS, instruments);
 }
 
@@ -26,6 +26,11 @@ fn every_panel_matches_its_reference() {
     let mut failures = Vec::new();
     for &id in fx::IDS.iter().chain(inst::IDS) {
         let reference = fx::reference(id).or_else(|| inst::reference(id)).unwrap();
+        // Potion is a custom-rendered editor, not a declarative Part tree with reference rectangles.
+        if id == 53 {
+            assert!(panel_for(id).is_some(), "Potion panel is registered");
+            continue;
+        }
         let Some(panel) = panel_for(id) else {
             let empty = reference.cases.is_empty() && reference.settings.is_empty();
             assert!(empty, "type {id}: reference data but no panel");

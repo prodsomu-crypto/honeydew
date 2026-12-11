@@ -2214,3 +2214,36 @@ fn decode_parts_reports_the_whole_s_start_first_in_every_format() {
         assert_eq!(stopped, Err(DecodeError::Cancelled), "{name}");
     }
 }
+
+#[test]
+fn decodes_aiff_pcm_mono() {
+    fn be_u32(value: u32, out: &mut Vec<u8>) {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(b"FORM");
+    be_u32(54, &mut bytes);
+    bytes.extend_from_slice(b"AIFF");
+
+    bytes.extend_from_slice(b"COMM");
+    be_u32(18, &mut bytes);
+    bytes.extend_from_slice(&1_u16.to_be_bytes());
+    be_u32(4, &mut bytes);
+    bytes.extend_from_slice(&16_u16.to_be_bytes());
+    bytes.extend_from_slice(&[0x40, 0x0e, 0xac, 0x44, 0, 0, 0, 0, 0, 0]);
+
+    bytes.extend_from_slice(b"SSND");
+    be_u32(16, &mut bytes);
+    be_u32(0, &mut bytes);
+    be_u32(0, &mut bytes);
+    bytes.extend_from_slice(&[0x00, 0x00, 0x40, 0x00, 0x80, 0x00, 0xc0, 0x00]);
+
+    let decoded = decode(&bytes).expect("AIFF PCM should decode");
+    assert_eq!(decoded.sample_rate, 44_100);
+    assert_eq!(decoded.frames(), 4);
+    assert!(decoded.right.is_none());
+    assert!(decoded.left[1] > 0.0);
+    assert!(decoded.left[2] < 0.0);
+}
+

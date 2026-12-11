@@ -667,6 +667,54 @@ pub fn download_with_header(url: &str, path: &str, authorization: &str) -> Optio
     called.err().or(failed)
 }
 
+/// Downloads an HTTPS audio URL with a hard byte limit enforced by HoneydewActivity.
+pub fn download_source_with_limit(url: &str, path: &str, max_bytes: u64) -> Option<String> {
+    let mut failed = None;
+    let called = with_activity_unlocked(|env, activity| {
+        let url = env.auto_local(env.new_string(url)?);
+        let path = env.auto_local(env.new_string(path)?);
+        let limit = jni::objects::JValue::Long(max_bytes as jni::sys::jlong);
+        let why = env.call_method(
+            activity,
+            "downloadSourceWithLimit",
+            "(Ljava/lang/String;Ljava/lang/String;J)Ljava/lang/String;",
+            &[
+                jni::objects::JValue::Object(url.as_ref()),
+                jni::objects::JValue::Object(path.as_ref()),
+                limit,
+            ],
+        )?;
+        let why = env.auto_local(jni::objects::JString::from(why.l()?));
+        failed = text(env, &why);
+        Ok(())
+    });
+    called.err().or(failed)
+}
+
+/// Downloads an original Freesound file. The bearer token is sent only to the API redirect endpoint.
+pub fn download_freesound_original(url: &str, path: &str, token: &str) -> Option<String> {
+    let mut failed = None;
+    let called = with_activity_unlocked(|env, activity| {
+        let url = env.auto_local(env.new_string(url)?);
+        let path = env.auto_local(env.new_string(path)?);
+        let token = env.auto_local(env.new_string(token)?);
+        let why = env.call_method(
+            activity,
+            "downloadFreesoundOriginal",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            &[
+                jni::objects::JValue::Object(url.as_ref()),
+                jni::objects::JValue::Object(path.as_ref()),
+                jni::objects::JValue::Object(token.as_ref()),
+            ],
+        )?;
+        let why = env.auto_local(jni::objects::JString::from(why.l()?));
+        failed = text(env, &why);
+        Ok(())
+    });
+    called.err().or(failed)
+}
+
 /// The bytes free for the app's files (`HoneydewActivity.usableSpace`): what the sounds' copy out of the full APK
 /// checks first (`update`).
 pub fn usable_space() -> Option<u64> {

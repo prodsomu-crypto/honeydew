@@ -599,6 +599,196 @@ pub fn get(url: &str, to: &Path, grown: &dyn Fn(u64)) -> io::Result<()> {
     }
 }
 
+/// Downloads an HTTPS audio source while enforcing a hard on-disk size limit during transfer.
+/// Only use for audio previews/originals; catalogue and sound-library downloads have their own limits.
+pub fn get_with_limit(url: &str, to: &Path, max_bytes: u64, grown: &dyn Fn(u64)) -> io::Result<()> {
+    if !url.starts_with("https://") || url.len() > 4096 || max_bytes == 0 {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid limited-download request"));
+    }
+    let mut waits = RETRIES.into_iter();
+    loop {
+        match transfer_with_limit(url, to, max_bytes, grown) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                let hopeless = err.kind() == io::ErrorKind::NotFound || err.to_string() == OFFLINE;
+                match waits.next().filter(|_| !hopeless) {
+                    Some(secs) => thread::sleep(Duration::from_secs(secs)),
+                    None => return Err(err),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn transfer_with_limit(url: &str, to: &Path, max_bytes: u64, grown: &dyn Fn(u64)) -> io::Result<()> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+
+    if size_of(to) > max_bytes {
+        fs::remove_file(to)?;
+    }
+    let max = max_bytes.to_string();
+    let mut curl = Command::new("curl");
+    curl.args(["--fail", "--silent", "--show-error", "--location"])
+        .args(["--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "30"])
+        .args(["--continue-at", "-", "--max-filesize", &max, "--output"])
+        .arg(to).arg(url)
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut curl, 0x0800_0000);
+    let mut child = curl.spawn().map_err(|err| match err.kind() {
+        io::ErrorKind::NotFound => io::Error::other("Downloads need curl, which is not installed."),
+        _ => err,
+    })?;
+    let status = loop {
+        if size_of(to) > max_bytes {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = fs::remove_file(to);
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "Audio source exceeds the allowed download size"));
+        }
+        if let Some(status) = child.try_wait()? { break status; }
+        grown(size_of(to));
+        thread::sleep(Duration::from_millis(100));
+    };
+    grown(size_of(to));
+    let mut why = String::new();
+    if let Some(mut stderr) = child.stderr.take() { let _ = stderr.read_to_string(&mut why); }
+    if status.success() && size_of(to) <= max_bytes {
+        Ok(())
+    } else {
+        let _ = fs::remove_file(to);
+        let why = why.trim().to_owned();
+        Err(io::Error::new(
+            if why.contains("404") { io::ErrorKind::NotFound } else { io::ErrorKind::InvalidData },
+            if why.is_empty() { "Audio download failed or exceeded its size limit".into() } else { why },
+        ))
+    }
+}
+
+#[cfg(target_os = "android")]
+fn transfer_with_limit(url: &str, to: &Path, max_bytes: u64, grown: &dyn Fn(u64)) -> io::Result<()> {
+    let (url, path) = (url.to_owned(), to.to_string_lossy().into_owned());
+    let worker = thread::spawn(move || crate::android::download_source_with_limit(&url, &path, max_bytes));
+    while !worker.is_finished() {
+        grown(size_of(to));
+        thread::sleep(Duration::from_millis(100));
+    }
+    grown(size_of(to));
+    match worker.join().map_err(|_| io::Error::other("The limited audio download stopped."))?.as_deref() {
+        None => Ok(()),
+        Some("offline") => Err(io::Error::other(OFFLINE)),
+        Some(why) if why.contains("404") => Err(io::Error::new(io::ErrorKind::NotFound, why.to_owned())),
+        Some(why) => Err(io::Error::new(io::ErrorKind::InvalidData, why.to_owned())),
+    }
+}
+
+/// Downloads Freesound's original file. OAuth is sent only to the Freesound API endpoint; the returned
+/// HTTPS download URL is fetched separately without forwarding the bearer token.
+pub fn get_freesound_original(
+    url: &str,
+    to: &Path,
+    bearer_token: &str,
+    grown: &dyn Fn(u64),
+) -> io::Result<()> {
+    let valid_id = url.strip_prefix("https://freesound.org/apiv2/sounds/")
+        .and_then(|tail| tail.strip_suffix("/download/"))
+        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+    if !valid_id || bearer_token.is_empty() || bearer_token.len() > 4096
+        || bearer_token.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+    {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Invalid Freesound original-download request"));
+    }
+    let mut waits = RETRIES.into_iter();
+    loop {
+        let result = transfer_freesound_original(url, to, bearer_token, grown);
+        match result {
+            Ok(()) => {
+                if size_of(to) == 0 || size_of(to) > 256 * 1024 * 1024 {
+                    let _ = fs::remove_file(to);
+                    return Err(io::Error::new(io::ErrorKind::InvalidData, "Original sample is empty or exceeds 256 MiB"));
+                }
+                return Ok(());
+            }
+            Err(err) => {
+                let hopeless = err.kind() == io::ErrorKind::NotFound || err.to_string() == OFFLINE;
+                match waits.next().filter(|_| !hopeless) {
+                    Some(secs) => thread::sleep(Duration::from_secs(secs)),
+                    None => return Err(err),
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn transfer_freesound_original(url: &str, to: &Path, token: &str, grown: &dyn Fn(u64)) -> io::Result<()> {
+    use std::process::{Command, Stdio};
+    let headers = to.with_extension("redirect-headers");
+    let body = to.with_extension("redirect-body");
+    let escaped = format!("Bearer {token}").replace('\\', "\\\\").replace('"', "\\\"");
+    let config = format!("header = \"Authorization: {escaped}\"\n");
+    let mut curl = Command::new("curl");
+    curl.args(["--silent", "--show-error", "--proto", "=https", "--max-redirs", "0",
+        "--max-filesize", "1048576", "--dump-header"])
+        .arg(&headers).args(["--output"]).arg(&body).args(["--config", "-"]).arg(url)
+        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut curl, 0x0800_0000);
+    let mut child = curl.spawn()?;
+    if let Some(mut stdin) = child.stdin.take() { stdin.write_all(config.as_bytes())?; }
+    let status = loop {
+        if let Some(status) = child.try_wait()? { break status; }
+        grown(size_of(&body));
+        thread::sleep(Duration::from_millis(100));
+    };
+    grown(size_of(&body));
+    if !status.success() {
+        let mut why = String::new();
+        if let Some(mut stderr) = child.stderr.take() {
+            use std::io::Read;
+            let _ = stderr.read_to_string(&mut why);
+        }
+        let _ = fs::remove_file(&headers);
+        let _ = fs::remove_file(&body);
+        return Err(io::Error::other(why.trim().to_owned()));
+    }
+    let header_text = fs::read_to_string(&headers)?;
+    let _ = fs::remove_file(&headers);
+    let _ = fs::remove_file(&body);
+    let location = header_text.lines().rev()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("location").then(|| value.trim())
+        })
+        .ok_or_else(|| io::Error::other("Freesound did not return an original-file redirect"))?;
+    let rest = location.strip_prefix("https://")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, "Original-file redirect is not HTTPS"))?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default().to_ascii_lowercase();
+    if !(host == "freesound.org" || host.ends_with(".freesound.org")) {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, "Original-file redirect is not on a Freesound HTTPS host"));
+    }
+    get_with_limit(location, to, 256 * 1024 * 1024, grown)
+}
+
+#[cfg(target_os = "android")]
+fn transfer_freesound_original(url: &str, to: &Path, token: &str, grown: &dyn Fn(u64)) -> io::Result<()> {
+    let (url, path, token) = (url.to_owned(), to.to_string_lossy().into_owned(), token.to_owned());
+    let worker = thread::spawn(move || crate::android::download_freesound_original(&url, &path, &token));
+    while !worker.is_finished() {
+        grown(size_of(to));
+        thread::sleep(Duration::from_millis(100));
+    }
+    grown(size_of(to));
+    match worker.join().map_err(|_| io::Error::other("Freesound original download stopped."))?.as_deref() {
+        None => Ok(()),
+        Some("offline") => Err(io::Error::other(OFFLINE)),
+        Some(why) if why.contains("404") => Err(io::Error::new(io::ErrorKind::NotFound, why.to_owned())),
+        Some(why) => Err(io::Error::other(why.to_owned())),
+    }
+}
+
 /// Downloads the Freesound search response with a private Authorization header. The URL is pinned to the
 /// Freesound API origin, and the response is capped at 4 MiB. Call on a worker thread, never the UI or audio thread.
 pub fn get_with_header(
@@ -863,4 +1053,32 @@ mod tests {
         let picked = pick(legacy, "v0.4.10", "android", false).map(|a| a.name.as_str());
         assert_eq!(picked, Some(names[10]));
     }
+    #[test]
+    fn limited_download_rejects_insecure_urls_and_zero_limits_without_network_access() {
+        let path = std::env::temp_dir().join("honeydew-sounds-invalid-download.test");
+        let insecure = get_with_limit("http://example.invalid/sample.wav", &path, 1024, &|_| {});
+        assert_eq!(insecure.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        let no_limit = get_with_limit("https://example.invalid/sample.wav", &path, 0, &|_| {});
+        assert_eq!(no_limit.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn original_freesound_download_rejects_non_freesound_paths_and_missing_oauth() {
+        let path = std::env::temp_dir().join("honeydew-sounds-invalid-original.test");
+        let attacker = get_freesound_original(
+            "https://example.invalid/apiv2/sounds/123/download/",
+            &path,
+            "not-a-token",
+            &|_| {},
+        );
+        assert_eq!(attacker.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        let missing = get_freesound_original(
+            "https://freesound.org/apiv2/sounds/123/download/",
+            &path,
+            "",
+            &|_| {},
+        );
+        assert_eq!(missing.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    }
+
 }

@@ -529,7 +529,59 @@ public final class HoneydewActivity extends NativeActivity {
         return downloadInternal(url, path, authorization);
     }
 
+    // Audio sources can be large or remote-controlled; keep the byte cap active during the transfer.
+    public String downloadSourceWithLimit(String url, String path, long maxBytes) {
+        if (url == null || !url.startsWith("https://") || url.length() > 4096
+                || maxBytes <= 0 || maxBytes > 256L * 1024 * 1024) {
+            return "Invalid limited audio-download request";
+        }
+        return downloadInternal(url, path, null, maxBytes);
+    }
+
+    // Original Freesound downloads require OAuth. Do not follow the API redirect with the bearer header attached:
+    // request the Location first, validate its HTTPS host, then fetch the file without forwarding credentials.
+    public String downloadFreesoundOriginal(String url, String path, String token) {
+        if (url == null || !url.matches("https://freesound\\.org/apiv2/sounds/[0-9]+/download/")
+                || token == null || token.isEmpty() || token.length() > 4096
+                || token.indexOf('\r') >= 0 || token.indexOf('\n') >= 0) {
+            return "Invalid Freesound original-download request";
+        }
+        HttpURLConnection api = null;
+        try {
+            api = (HttpURLConnection) new URL(url).openConnection();
+            api.setInstanceFollowRedirects(false);
+            api.setConnectTimeout(30000);
+            api.setReadTimeout(60000);
+            api.setRequestProperty("User-Agent", "Honeydew");
+            api.setRequestProperty("Authorization", "Bearer " + token);
+            int code = api.getResponseCode();
+            String location = api.getHeaderField("Location");
+            if (code != 301 && code != 302 && code != 303 && code != 307 && code != 308) {
+                return "Freesound did not provide an original-file redirect (HTTP " + code + ")";
+            }
+            if (location == null || location.isEmpty()) return "Freesound original-file redirect is missing";
+            URL target = new URL(new URL(url), location);
+            String host = target.getHost().toLowerCase(java.util.Locale.ROOT);
+            if (!"https".equalsIgnoreCase(target.getProtocol())
+                    || !(host.equals("freesound.org") || host.endsWith(".freesound.org"))) {
+                return "Original-file redirect is not on a Freesound HTTPS host";
+            }
+            return downloadInternal(target.toString(), path, null, 256L * 1024 * 1024);
+        } catch (UnknownHostException | ConnectException e) {
+            return "offline";
+        } catch (Exception e) {
+            return String.valueOf(e.getMessage());
+        } finally {
+            if (api != null) api.disconnect();
+        }
+    }
+
     private String downloadInternal(String url, String path, String authorization) {
+        return downloadInternal(url, path, authorization,
+                authorization == null ? Long.MAX_VALUE : 4L * 1024 * 1024);
+    }
+
+    private String downloadInternal(String url, String path, String authorization, long maxBytes) {
         File file = new File(path);
         try {
             HttpURLConnection http = (HttpURLConnection) new URL(url).openConnection();
@@ -538,26 +590,42 @@ public final class HoneydewActivity extends NativeActivity {
             http.setRequestProperty("User-Agent", "Honeydew");
             if (authorization != null) http.setRequestProperty("Authorization", authorization);
             long have = file.length();
+            if (have > maxBytes) { file.delete(); have = 0; }
             if (have > 0) http.setRequestProperty("Range", "bytes=" + have + "-");
             int code = http.getResponseCode();
+            if (!"https".equalsIgnoreCase(http.getURL().getProtocol())) {
+                http.disconnect();
+                return "Redirected download URL is not HTTPS";
+            }
             // A file that is whole already.
-            if (code == 416 && have > 0) return null;
-            if (code != 200 && code != 206) return "The server answered " + code + " (" + http.getResponseMessage() + ")";
-            if (!"https".equals(http.getURL().getProtocol())) return "The download left HTTPS";
+            if (code == 416 && have > 0) {
+                http.disconnect();
+                return null;
+            }
+            if (code != 200 && code != 206) {
+                String why = "The server answered " + code + " (" + http.getResponseMessage() + ")";
+                http.disconnect();
+                return why;
+            }
             if (authorization != null && !"freesound.org".equalsIgnoreCase(http.getURL().getHost())) {
+                http.disconnect();
                 return "The authenticated request left Freesound";
             }
-            long limit = authorization == null ? Long.MAX_VALUE : 4L * 1024 * 1024 + 1;
+            if (code != 206) have = 0;
+            long remaining = maxBytes - have;
             long length = http.getContentLengthLong();
-            if (authorization != null && length > 4L * 1024 * 1024) return "The catalogue response is too large";
+            if (length > remaining) {
+                http.disconnect();
+                return "The download exceeds its allowed size";
+            }
             try (InputStream in = http.getInputStream(); OutputStream out = new FileOutputStream(file, code == 206)) {
-                copy(in, out, limit);
+                copy(in, out, remaining == Long.MAX_VALUE ? Long.MAX_VALUE : remaining + 1);
             } finally {
                 http.disconnect();
             }
-            if (authorization != null && file.length() > 4L * 1024 * 1024) {
+            if (file.length() > maxBytes) {
                 file.delete();
-                return "The catalogue response is too large";
+                return "The download exceeds its allowed size";
             }
             return null;
         } catch (UnknownHostException | ConnectException e) {

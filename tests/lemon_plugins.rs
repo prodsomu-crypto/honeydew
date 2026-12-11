@@ -525,7 +525,8 @@ fn a_song_saved_by_0_5_5_opens_with_its_plugins_settings() {
             )
         })
         .collect();
-    assert_eq!(saved.len(), builtin::all().len());
+    // The fixture was created by 0.5.5 and predates two later built-in plugins.
+    assert_eq!(saved.len(), 23);
     plugins::song_replaced();
     for m in plugin_modules(&mut song) {
         m.params.truncate(1);

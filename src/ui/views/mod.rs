@@ -1398,7 +1398,13 @@ mod tests {
     #[test]
     fn tab_labels_follow_the_strip_order() {
         let labels = MenuTab::ALL.map(MenuTab::label);
-        // No SHOP and no SYNC tab; UPDATES (#66) natively.
-        assert_eq!(labels, ["SONGS", "PROJECT", "SETTINGS", "UPDATES"]);
+        // No SHOP or SYNC tab; Sounds is a first-class tab, and Updates is omitted on web/iOS.
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+        assert_eq!(
+            labels,
+            ["SONGS", "PROJECT", "SETTINGS", "UPDATES", "SOUNDS"]
+        );
+        #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+        assert_eq!(labels, ["SONGS", "PROJECT", "SETTINGS", "SOUNDS"]);
     }
 }

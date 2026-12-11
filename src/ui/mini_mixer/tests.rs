@@ -393,9 +393,9 @@ fn a_stale_frozen_track_gets_a_red_icon_and_alert_dot() {
         "stale frozen channel's icon backing must be red"
     );
     assert!(
-        rig.circles().iter().any(|(_, radius, fill)| {
-            *fill == warning && (*radius - 0.19 * U).abs() < 1e-3
-        }),
+        rig.circles()
+            .iter()
+            .any(|(_, radius, fill)| { *fill == warning && (*radius - 0.19 * U).abs() < 1e-3 }),
         "stale frozen channel must show the red alert dot"
     );
 }

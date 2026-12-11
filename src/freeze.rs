@@ -140,7 +140,11 @@ pub fn fingerprint(song: &Song, channel_id: i32) -> u64 {
 /// Whether a channel's saved freeze no longer matches the current sound-affecting project state.
 /// A missing freeze is not invalid; this is true only when a cached render exists but is stale.
 pub fn is_invalid(song: &Song, channel_id: i32) -> bool {
-    let Some(channel) = song.channels.iter().find(|channel| channel.id == channel_id) else {
+    let Some(channel) = song
+        .channels
+        .iter()
+        .find(|channel| channel.id == channel_id)
+    else {
         return false;
     };
     channel
@@ -197,8 +201,14 @@ mod tests {
         assert!(!is_invalid(&song, id), "a fresh freeze is valid");
 
         song.channels[1].rack.modules[0].params[0] += 0.1;
-        assert!(is_invalid(&song, id), "a sound-affecting edit marks it stale");
-        assert!(!is_invalid(&song, 999_999), "a missing channel is not stale");
+        assert!(
+            is_invalid(&song, id),
+            "a sound-affecting edit marks it stale"
+        );
+        assert!(
+            !is_invalid(&song, 999_999),
+            "a missing channel is not stale"
+        );
     }
 
     #[test]

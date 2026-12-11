@@ -8,14 +8,14 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use eframe::egui;
 
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-use honeydew_audio::device::AudioCommand;
 use super::sample_picker;
 use crate::audio_link::AudioLink;
 use crate::content::sounds::{Category, SoundAsset};
 use crate::project_files::ProjectFiles;
 use crate::ui::UiCtx;
 use crate::ui::preset_picker::{PickerAction, PresetPicker};
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+use honeydew_audio::device::AudioCommand;
 
 const SEARCH_PAGE_SIZE: u8 = 30;
 const MAX_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;

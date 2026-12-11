@@ -9,6 +9,7 @@ use eframe::egui::{
 
 use super::*;
 use crate::metrics::DEFAULT_UI_SCALE;
+use crate::project_files::{ProjectFiles, mem::MemFiles};
 use crate::theme::theme_by_id;
 use crate::ui::offscreen::key_tap;
 use crate::ui::performance::{Performance, footer_line};
@@ -68,7 +69,9 @@ struct Rig {
     ctx: Context,
     menu: MainMenu,
     /// What SONGS lists: [`Fake`] unless a test changes it.
-    library: Box<dyn SongLibrary>,
+    files: ProjectFiles,
+    /// Whether the dedicated Sounds tab invoked its content-panel callback.
+    sounds_panel_opened: bool,
     info: ProjectInfo,
     settings: (SettingsTab, Settings),
     /// The screen's size, [`SIZE`] unless a test changes it.
@@ -83,10 +86,13 @@ struct Rig {
 
 impl Rig {
     fn new(tab: Tab) -> Self {
+        let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
+        files.library = Box::new(Fake);
         let mut rig = Self {
             ctx: Context::default(),
             menu: MainMenu::new(tab),
-            library: Box::new(Fake),
+            files,
+            sounds_panel_opened: false,
             info: ProjectInfo::default(),
             settings: Default::default(),
             screen: SIZE.into(),
@@ -122,7 +128,8 @@ impl Rig {
             .or_default()
             .native_pixels_per_point = Some(self.ppp);
         let theme = theme_by_id(0);
-        let (menu, info, library) = (&mut self.menu, &mut self.info, &mut *self.library);
+        let (menu, info, files) = (&mut self.menu, &mut self.info, &mut self.files);
+        let sounds_panel_opened = &mut self.sounds_panel_opened;
         let (tab, settings) = (&mut self.settings.0, &mut self.settings.1);
         let mut action = None;
         let output = self.ctx.run(raw, |ctx| {
@@ -136,7 +143,14 @@ impl Rig {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| {
-                    action = menu.show(ui, &cx, library, info, (&mut *tab, &mut *settings))
+                    action = menu.show(
+                        ui,
+                        &cx,
+                        files,
+                        info,
+                        (&mut *tab, &mut *settings),
+                        |_, _| *sounds_panel_opened = true,
+                    )
                 });
         });
         self.shapes = output.shapes;
@@ -345,6 +359,14 @@ fn clicking_a_tab_shows_it() {
 }
 
 #[test]
+fn the_sounds_tab_is_a_top_level_page_and_invokes_its_panel() {
+    let mut rig = Rig::new(Tab::Songs);
+    assert_eq!(rig.click_text("SOUNDS"), None);
+    assert_eq!(rig.menu.tab, Tab::Sounds);
+    assert!(rig.sounds_panel_opened, "Sounds panel callback was not invoked");
+}
+
+#[test]
 fn no_tab_shows_the_original_app_s_names() {
     let mut rig = Rig::new(Tab::Songs);
     for tab in Tab::ALL {
@@ -404,7 +426,7 @@ fn the_wheel_over_the_song_options_dialog_leaves_the_song_list_where_it_was() {
         library.store(&format!("Song {i:02}.flm"), b"s").unwrap();
     }
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     let before = rig.find("Song 00.flm");
@@ -488,7 +510,7 @@ fn songs_are_in_12_pt_folders_in_14_pt_and_a_long_name_is_cut_before_the_big_cir
     let mut library = MemoryLibrary::default();
     let long = "A Very Long Song Name That Runs On Far Past The Big Circles Column Tail.flm";
     library.store(long, b"s").unwrap();
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     let texts = rig.texts();
@@ -622,7 +644,7 @@ fn a_long_press_selects_and_the_bar_counts_the_selection_and_acts_on_it() {
         library.store(name, b"x").unwrap();
     }
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     assert_eq!(rig.long_press(rig.find("A.flm").center()), None);
@@ -641,7 +663,7 @@ fn a_long_press_selects_and_the_bar_counts_the_selection_and_acts_on_it() {
         Some(MainMenuAction::ConfirmDelete(question.into()))
     );
     assert_eq!(rig.names(None), ["A.flm", "B.flm", "C.flm"]);
-    assert_eq!(rig.menu.delete_answered(true, &mut *rig.library), None);
+    assert_eq!(rig.menu.delete_answered(true, &mut *rig.files.library), None);
     assert_eq!(rig.names(None), ["C.flm", "Recently Deleted"]);
 }
 
@@ -658,8 +680,8 @@ fn my_tracks_lists_the_renders_a_tap_previews_one_and_a_long_press_selects_it() 
         std::fs::write(tracks.join(file), b"x").unwrap();
     }
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(NativeLibrary::at(tmp.0.join(SONGS_FOLDER)));
-    rig.menu.show_render(&tracks.join("Mix.wav"), &*rig.library);
+    rig.files.library = Box::new(NativeLibrary::at(tmp.0.join(SONGS_FOLDER)));
+    rig.menu.show_render(&tracks.join("Mix.wav"), &*rig.files.library);
     rig.frame(vec![]);
     assert_eq!(rig.menu.songs_folder(), Some(tracks.as_path()));
     assert!(rig.has("Mix.wav") && rig.has("Mix.MP3"));
@@ -695,7 +717,7 @@ fn back_at_my_songs_goes_up_to_the_user_folder_and_my_songs_comes_back() {
         crate::project_files::content::tests::put(&user.join(file), bytes);
     }
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(NativeLibrary::at(user.join(SONGS_FOLDER)));
+    rig.files.library = Box::new(NativeLibrary::at(user.join(SONGS_FOLDER)));
     rig.menu.refresh();
     rig.frame(vec![]);
     rig.click_text("Back");
@@ -1020,7 +1042,7 @@ fn a_half_scrolled_rows_name_stays_centred_in_its_row() {
         library.store(&format!("Song {i:02}.flm"), b"s").unwrap();
     }
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     let content = shell_layout(Rect::from_min_size(Pos2::ZERO, SIZE.into()), &m()).content;
@@ -1103,7 +1125,7 @@ fn songs_rig() -> Rig {
     library.store("A.flm", b"a").unwrap();
     library.store("B.flm", b"b").unwrap();
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     rig.click_text("Select");
@@ -1191,7 +1213,7 @@ fn a_long_bin_breadcrumb_is_shortened_in_the_middle_keeping_its_end() {
         library.make_folder(&dir).unwrap();
     }
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     let crumb = |rig: &Rig| {
@@ -1233,7 +1255,7 @@ fn a_long_folder_name_is_cut_at_its_end_in_its_row_and_in_the_middle_in_its_titl
     let mut library = MemoryLibrary::default();
     library.make_folder(Path::new(LONG)).unwrap();
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     // The one shortened text: the row at the root, then the title of the folder it opens (which lists nothing).
@@ -1329,7 +1351,7 @@ fn delete_permanently_asks_first_and_removes_on_yes_only() {
     rig.click_text("B.flm");
     rig.pick("Delete");
     // A `Delete` of several asks first too (#72).
-    rig.menu.delete_answered(true, &mut *rig.library);
+    rig.menu.delete_answered(true, &mut *rig.files.library);
     rig.frame(vec![]);
     rig.click_text("Recently Deleted");
     rig.pick("Select all");
@@ -1337,15 +1359,15 @@ fn delete_permanently_asks_first_and_removes_on_yes_only() {
         rig.pick("Delete permanently"),
         Some(MainMenuAction::ConfirmDelete("Delete 2 files?".into()))
     );
-    assert_eq!(rig.menu.delete_answered(false, &mut *rig.library), None);
+    assert_eq!(rig.menu.delete_answered(false, &mut *rig.files.library), None);
     assert_eq!(
-        rig.names(rig.library.trash().as_deref()),
+        rig.names(rig.files.library.trash().as_deref()),
         ["A.flm", "B.flm"]
     );
     rig.pick("Select all");
     rig.pick("Delete permanently");
-    assert_eq!(rig.menu.delete_answered(true, &mut *rig.library), None);
-    assert!(rig.names(rig.library.trash().as_deref()).is_empty());
+    assert_eq!(rig.menu.delete_answered(true, &mut *rig.files.library), None);
+    assert!(rig.names(rig.files.library.trash().as_deref()).is_empty());
     rig.frame(vec![]);
     assert!(!rig.has("A.flm") && !rig.has("B.flm"));
 }
@@ -1468,7 +1490,7 @@ fn original_demo_songs_list_at_the_root_and_new_offers_the_original_templates() 
     let tmp = Temp::new("songs-content");
     let songs = tmp.0.join(SONGS_FOLDER);
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(NativeLibrary::at(songs.clone()));
+    rig.files.library = Box::new(NativeLibrary::at(songs.clone()));
     rig.menu.refresh();
     rig.frame(vec![]);
     // Without content: no demo folder, and `New` asks for the empty song's options at once.
@@ -1912,7 +1934,7 @@ fn the_original_content_s_templates_join_ours_without_repeating_a_name() {
     let tmp = Temp::new("songs-both-templates");
     fake_tree(&tmp.0.join(CONTENT_FOLDER));
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(NativeLibrary::at(tmp.0.join(SONGS_FOLDER)));
+    rig.files.library = Box::new(NativeLibrary::at(tmp.0.join(SONGS_FOLDER)));
     // The content folder has `Gen Ambient` and `Gen Beat`; ours has `Gen Beat` too, and `Zeta`.
     rig.menu.set_factory(factory_of(&["Zeta", "Gen Beat"]));
     rig.menu.refresh();
@@ -1970,7 +1992,7 @@ fn archives_rig() -> Rig {
     library.make_folder(Path::new("F")).unwrap();
     library.make_folder(Path::new("Dir.zip")).unwrap();
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     rig
@@ -2063,7 +2085,7 @@ fn unzipped_songs_is_a_place_a_tap_goes_into_in_select_mode_and_select_all_skips
     std::fs::create_dir_all(pack.join("My Samples")).unwrap();
     std::fs::write(pack.join("Beat.flm"), b"b").unwrap();
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(NativeLibrary::at(root));
+    rig.files.library = Box::new(NativeLibrary::at(root));
     rig.menu.refresh();
     rig.frame(vec![]);
     let selection = |rig: &Rig| rig.menu.songs.selection.clone().unwrap();
@@ -2310,7 +2332,7 @@ fn the_search_skips_the_bin_but_not_a_folder_of_its_name() {
     library.make_folder(&mine).unwrap();
     library.store_in(&mine, "Old Kept.flm", b"x").unwrap();
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     assert!(
@@ -2372,7 +2394,7 @@ fn a_found_folder_two_levels_down_opens_with_the_folders_above_it() {
         .store_in(Path::new("F/G/Hidden"), "Deep.flm", b"x")
         .unwrap();
     let mut rig = Rig::new(Tab::Songs);
-    rig.library = Box::new(library);
+    rig.files.library = Box::new(library);
     rig.menu.refresh();
     rig.frame(vec![]);
     rig.ctrl_f();

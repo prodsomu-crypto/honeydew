@@ -2,7 +2,7 @@
 //! screen if that is narrower:
 //! - a header with `Help` at the left, the close X at the right, and centred between them the logo glyph, [`APP_NAME`]
 //!   and our version;
-//! - the tab row `SONGS PROJECT SETTINGS UPDATES` across the panel in equal cells, the active tab underlined in `text`
+//! - the tab row `SONGS PROJECT SETTINGS UPDATES SOUNDS` across the panel in equal cells, the active tab underlined in `text`
 //!   (no UPDATES on the web, which is always current; #66);
 //! - the active tab below.
 //!

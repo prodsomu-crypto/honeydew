@@ -624,6 +624,7 @@ mod tests {
             settings_tab::State::default(),
             MenuTab::Project,
         );
+        let mut sounds = honeydew_sounds::State::default();
         let mut screen = Offscreen::new();
         let mut edits = Vec::new();
         let mut frame = |screen: &mut Offscreen, click: Option<egui::Pos2>| {
@@ -651,7 +652,15 @@ mod tests {
                     midi_rescan: false,
                 };
                 let mut perf = Performance::default();
-                show(&mut state, &mut settings, &mut perf, ui, &mut app, &mut tab);
+                show(
+                    &mut state,
+                    &mut sounds,
+                    &mut settings,
+                    &mut perf,
+                    ui,
+                    &mut app,
+                    &mut tab,
+                );
                 edits.push(app.edit);
             };
             match click {
@@ -687,6 +696,7 @@ mod tests {
             settings_tab::State::default(),
             MenuTab::Settings,
         );
+        let mut sounds = honeydew_sounds::State::default();
         let mut screen = Offscreen::new();
         let rescans = std::cell::Cell::new(0);
         let mut frame = |screen: &mut Offscreen, click: Option<egui::Pos2>| {
@@ -716,6 +726,7 @@ mod tests {
                 let mut perf = Performance::default();
                 show(
                     &mut state,
+                    &mut sounds,
                     &mut tab_state,
                     &mut perf,
                     ui,

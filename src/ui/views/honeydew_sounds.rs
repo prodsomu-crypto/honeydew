@@ -996,4 +996,3 @@ mod matching_tests {
         assert!(!key_root_matches_project("D major", 1));
     }
 }
-

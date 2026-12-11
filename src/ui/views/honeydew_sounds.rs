@@ -257,7 +257,7 @@ impl State {
                     self.provider_status = search.reports.iter().map(|report| {
                         match &report.error {
                             Some(error) => format!("{}: unavailable ({})", report.provider.label(), compact_error(error)),
-                            None => format!("{}: {} usable / {} checked", report.provider.label(), report.accepted, report.scanned),
+                            None => format!("{}: {} usable / {} checked ({} available)", report.provider.label(), report.accepted, report.scanned, report.total),
                         }
                     }).collect::<Vec<_>>().join("  •  ");
                     let successful = search.reports.iter().filter(|r| r.error.is_none()).count();
@@ -608,14 +608,6 @@ pub(crate) fn show_in_panel(
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
-        if !state.key_loaded {
-            state.api_key = crate::settings::load_sounds_api_key().unwrap_or_default();
-            state.key_loaded = true;
-        }
-        if !state.oauth_loaded {
-            state.oauth_token = crate::settings::load_sounds_oauth_token().unwrap_or_default();
-            state.oauth_loaded = true;
-        }
         state.poll_workers(audio);
     }
     state.poll_local(files, audio);
@@ -641,33 +633,7 @@ pub(crate) fn show_in_panel(
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
-        ui.horizontal(|ui| {
-            ui.label("Provider:");
-            ui.add_enabled(false, egui::Button::new("Freesound · 18+"));
-            if ui
-                .selectable_label(state.provider == Provider::Openverse, "Openverse")
-                .clicked()
-                && state.search.is_none()
-                && state.download.is_none()
-            {
-                state.provider = Provider::Openverse;
-                state.results.clear();
-                state.selected = None;
-                state.page = 1;
-                state.total = 0;
-                state.cached_download = None;
-            }
-            ui.weak("Openverse search works without an account or API key.");
-        });
-        ui.colored_label(
-            ui.visuals().warn_fg_color,
-            "Freesound is disabled in this personal build: its Terms require registered users to be 18 or older.",
-        );
-        ui.hyperlink_to(
-            "Read Freesound's terms ↗",
-            "https://freesound.org/help/tos_web/",
-        );
-
+        ui.label("Searching all catalogues: Openverse · Wikimedia Commons · Internet Archive · ccMixter");
         ui.horizontal(|ui| {
             let mut query_edit = ui.add(
                 egui::TextEdit::singleline(&mut state.query)
@@ -678,24 +644,25 @@ pub(crate) fn show_in_panel(
             let searching = state.search.is_some();
             let downloading = state.download.is_some();
             let busy = searching || downloading;
-            let needs_key =
-                state.provider == Provider::Freesound && state.api_key.trim().is_empty();
-            if ui
-                .add_enabled(
-                    !busy && !state.query.trim().is_empty() && !needs_key,
-                    egui::Button::new(if searching {
-                        "Searching…"
-                    } else if downloading {
-                        "Loading…"
-                    } else {
-                        "Search"
-                    }),
-                )
-                .clicked()
-            {
+            if ui.add_enabled(
+                !busy && !state.query.trim().is_empty(),
+                egui::Button::new(if searching {
+                    "Searching all sources…"
+                } else if downloading {
+                    "Loading…"
+                } else {
+                    "Search all sources"
+                }),
+            ).clicked() {
                 state.page = 1;
                 state.begin_search();
             }
+        });
+        ui.collapsing("Free sample-pack libraries", |ui| {
+            ui.hyperlink_to("99Sounds free sound libraries ↗", "https://99sounds.org/sounds/");
+            ui.weak("Curated sound-design, drum, ambience and field-recording packs. Download from the publisher and import through My Samples.");
+            ui.hyperlink_to("Sonniss GDC sound-effects bundles ↗", "https://sonniss.com/gameaudiogdc/");
+            ui.weak("Get bundles from the official publisher. Their licence does not permit redistributing the raw sounds as a separate library inside Honeydew.");
         });
     }
     #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
@@ -705,6 +672,9 @@ pub(crate) fn show_in_panel(
 
     // Keep provider errors and empty-result explanations visible on compact phone layouts.
     // Previously this status was placed after the entire result list and could be below the fold.
+    if !state.provider_status.trim().is_empty() {
+        ui.weak(&state.provider_status);
+    }
     if !state.status.trim().is_empty() {
         let status_lower = state.status.to_ascii_lowercase();
         let color = if status_lower.contains("failed")
@@ -750,7 +720,7 @@ pub(crate) fn show_in_panel(
             .collect();
         if visible.is_empty() {
             if state.results.is_empty() {
-                ui.label("Search this provider to see reusable sounds. Results are licence-checked before display.");
+                ui.label("Search all catalogues to see reusable sounds. Results are licence-checked before display.");
             } else {
                 ui.label("No results match this category. Choose All to see every returned sound.");
             }
@@ -817,8 +787,6 @@ pub(crate) fn show_in_panel(
         }
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
-            let has_oauth = !state.oauth_token.trim().is_empty();
-            let is_freesound = asset.id.starts_with("freesound:");
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
@@ -831,18 +799,15 @@ pub(crate) fn show_in_panel(
                     state.begin_download(&asset, false);
                 }
                 let original_ready = state.cached_download.as_ref().is_some_and(|item| item.id == asset.id);
-                let original_label = if is_freesound { "Download original" } else { "Download source audio" };
+                let original_label = "Download source audio";
                 if ui.add_enabled(
                     state.search.is_none()
                         && state.download.is_none()
-                        && (!is_freesound || has_oauth),
+
                     egui::Button::new(original_label),
                 ).clicked() {
                     state.stop_sample(audio);
                     state.begin_download(&asset, true);
-                }
-                if is_freesound && !has_oauth {
-                    ui.weak("OAuth token required for original");
                 }
                 if ui.add_enabled(
                     original_ready,
@@ -946,7 +911,7 @@ pub(crate) fn show_in_panel(
     ui.separator();
     ui.horizontal(|ui| {
         ui.label(format!(
-            "Page {} · {} provider results",
+            "Page {} · {} results across all sources",
             state.page, state.total
         ));
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -956,7 +921,7 @@ pub(crate) fn show_in_panel(
                 .add_enabled(
                     !searching
                         && state.download.is_none()
-                        && (state.page as u64) * u64::from(SEARCH_PAGE_SIZE) < state.total,
+                        && state.has_more,
                     egui::Button::new("Load more"),
                 )
                 .clicked()

@@ -389,8 +389,12 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
             "Lemon Parametric EQ",
             "Lemon Peak Controller",
             "Lemon Transient Processor",
-        ]
+        ],
+        "only names containing the query are included"
     );
+    // The limiter's name does not contain "tr"; it remains searchable by its own name.
+    assert!(!names(&rows("tr")).contains(&"Lemon Limiter"));
+    assert!(names(&rows("lim")).contains(&"Lemon Limiter"));
     assert!(rows("zzz").is_empty());
 }
 

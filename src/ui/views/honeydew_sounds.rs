@@ -619,7 +619,10 @@ pub(crate) fn show_in_panel(
             ui.visuals().warn_fg_color,
             "Freesound is disabled in this personal build: its Terms require registered users to be 18 or older.",
         );
-        ui.hyperlink_to("Read Freesound's terms ↗", "https://freesound.org/help/tos_web/");
+        ui.hyperlink_to(
+            "Read Freesound's terms ↗",
+            "https://freesound.org/help/tos_web/",
+        );
 
         ui.horizontal(|ui| {
             let mut query_edit = ui.add(

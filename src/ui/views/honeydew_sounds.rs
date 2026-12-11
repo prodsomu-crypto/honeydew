@@ -17,8 +17,11 @@ use crate::ui::preset_picker::{PickerAction, PresetPicker};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use honeydew_audio::device::AudioCommand;
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 const SEARCH_PAGE_SIZE: u8 = 20;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 const MAX_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 const MAX_ORIGINAL_BYTES: u64 = 256 * 1024 * 1024;
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -28,6 +31,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::thread;
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CatalogProvider {
     Openverse,
@@ -35,6 +39,7 @@ enum CatalogProvider {
     InternetArchive,
     CcMixter,
 }
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 impl CatalogProvider {
     fn label(self) -> &'static str {
         match self {
@@ -341,6 +346,7 @@ fn download_catalogue_response(url: &str, kind: &str, limit: u64) -> Result<Vec<
     result
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn fetch_openverse(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::openverse::search_url(query, page, SEARCH_PAGE_SIZE),
@@ -353,6 +359,7 @@ fn fetch_openverse(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset
     Ok((response.result_count, scanned, assets))
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn fetch_wikimedia(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::wikimedia::search_url(query, page, SEARCH_PAGE_SIZE),
@@ -361,6 +368,7 @@ fn fetch_wikimedia(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset
     crate::content::wikimedia::parse_search(&bytes)
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::internet_archive::search_url(query, page, SEARCH_PAGE_SIZE),
@@ -385,6 +393,7 @@ fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<Sou
     Ok((total, scanned, assets))
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn fetch_ccmixter(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::ccmixter::search_url(query, page, SEARCH_PAGE_SIZE),
@@ -395,6 +404,7 @@ fn fetch_ccmixter(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>
     crate::content::ccmixter::parse_feed(xml)
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn fetch_search_all(query: &str, page: u32) -> Result<AggregateSearch, String> {
     let outcomes = thread::scope(|scope| {
         let openverse = scope.spawn(|| fetch_openverse(query, page));
@@ -435,6 +445,7 @@ fn fetch_search_all(query: &str, page: u32) -> Result<AggregateSearch, String> {
     Ok(AggregateSearch { reports, assets, total, has_more })
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn compact_error(error: &str) -> String {
     let clean = error.lines().next().unwrap_or(error).trim();
     if clean.chars().count() > 72 {
@@ -801,9 +812,7 @@ pub(crate) fn show_in_panel(
                 let original_ready = state.cached_download.as_ref().is_some_and(|item| item.id == asset.id);
                 let original_label = "Download source audio";
                 if ui.add_enabled(
-                    state.search.is_none()
-                        && state.download.is_none()
-
+                    state.search.is_none() && state.download.is_none(),
                     egui::Button::new(original_label),
                 ).clicked() {
                     state.stop_sample(audio);
@@ -1005,68 +1014,38 @@ mod matching_tests {
 }
 
 #[cfg(all(test, not(any(target_arch = "wasm32", target_os = "ios"))))]
-mod live_openverse_tests {
+mod live_sound_source_tests {
     use super::*;
 
-    fn assert_live_search_and_preview_decodes(query: &str) {
-        let (total, scanned, assets) = fetch_search(Provider::Openverse, query, "", 1)
-            .unwrap_or_else(|error| {
-                panic!("Openverse live search for {query:?} failed: {error}");
-            });
-
-        eprintln!(
-            "Openverse smoke query={query:?}: provider_total={total}, scanned={scanned}, reusable={}",
-            assets.len()
-        );
-
-        assert!(
-            scanned > 0,
-            "Openverse returned no raw audio results for {query:?}; provider_total={total}"
-        );
-        assert!(
-            !assets.is_empty(),
-            "Openverse returned {scanned} raw results for {query:?}, but none passed Honeydew's licence/URL checks"
-        );
-
-        let mut usable_preview = None;
-        let mut preview_errors = Vec::new();
-        for asset in assets.iter().take(5) {
-            match fetch_download(asset, false, "") {
-                Ok(preview) if !preview.bytes.is_empty() && preview.sample.frames() > 0 => {
-                    usable_preview = Some((asset, preview));
+    #[test]
+    #[ignore = "requires internet access to the live sound catalogues"]
+    fn all_sources_are_queried_and_a_combined_preview_decodes() {
+        let search = fetch_search_all("kick drum", 1).expect("multi-source search should complete");
+        assert_eq!(search.reports.len(), 4, "every catalogue must be queried");
+        for report in &search.reports {
+            eprintln!(
+                "source={} total={} checked={} reusable={} error={:?}",
+                report.provider.label(), report.total, report.scanned, report.accepted, report.error
+            );
+        }
+        assert!(!search.assets.is_empty(), "combined search returned no reusable licensed audio");
+        let mut failures = Vec::new();
+        let mut decoded = false;
+        for asset in search.assets.iter().take(12) {
+            match fetch_download(asset, false) {
+                Ok(preview) if preview.sample.frames() > 0 && !preview.bytes.is_empty() => {
+                    eprintln!(
+                        "decoded source={} title={:?} frames={} bytes={} format={}",
+                        provider_label(asset), asset.title, preview.sample.frames(),
+                        preview.bytes.len(), preview.extension
+                    );
+                    decoded = true;
                     break;
                 }
-                Ok(_) => preview_errors.push(format!(
-                    "{:?}: downloaded but decoded to no audio frames",
-                    asset.title
-                )),
-                Err(error) => preview_errors.push(format!("{:?}: {error}", asset.title)),
+                Ok(_) => failures.push(format!("{} decoded no frames", asset.id)),
+                Err(error) => failures.push(format!("{}: {error}", asset.id)),
             }
         }
-        let Some((asset, preview)) = usable_preview else {
-            panic!(
-                "Openverse returned results for {query:?}, but none of the first five previews downloaded and decoded: {preview_errors:?}"
-            );
-        };
-        eprintln!(
-            "Openverse smoke preview decoded: title={:?}, bytes={}, frames={}, format={}",
-            asset.title,
-            preview.bytes.len(),
-            preview.sample.frames(),
-            preview.extension
-        );
-    }
-
-    // These live tests are run explicitly by CI's live-smoke job, not by offline developer test runs.
-    #[test]
-    #[ignore = "requires the live Openverse audio API"]
-    fn live_openverse_kick_search_returns_decodable_audio() {
-        assert_live_search_and_preview_decodes("kick drum");
-    }
-
-    #[test]
-    #[ignore = "requires the live Openverse audio API"]
-    fn live_openverse_snare_search_returns_decodable_audio() {
-        assert_live_search_and_preview_decodes("snare drum");
+        assert!(decoded, "No sound preview decoded: {failures:?}");
     }
 }

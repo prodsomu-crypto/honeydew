@@ -121,10 +121,11 @@ fn find_attribute(block: &str, tags: &[&str], attribute: &str) -> Option<String>
 
 fn find_atom_enclosure(block: &str) -> Option<String> {
     for open in block.split("<link").skip(1) {
-        let end = open.find('>')?;
+        let Some(end) = open.find('>') else { continue; };
         let tag = &open[..end];
-        let rel = attribute_value(tag, "rel")?;
-        if rel != "enclosure" { continue; }
+        if attribute_value(tag, "rel").as_deref() != Some("enclosure") {
+            continue;
+        }
         if let Some(href) = attribute_value(tag, "href") {
             return Some(xml_unescape(&href));
         }

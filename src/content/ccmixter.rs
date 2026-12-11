@@ -53,7 +53,7 @@ pub fn parse_feed(xml: &str) -> Result<(u64, usize, Vec<SoundAsset>), String> {
 
 fn parse_item(block: &str) -> Option<SoundAsset> {
     let title = find_tag(block, &["title"])?;
-    let page_url = find_tag(block, &["link", "guid", "id"])?;
+    let page_url = find_tag(block, &["link", "guid", "id"]).or_else(|| find_attribute(block, &["link"], "href"))?;
     let download_url = find_attribute(block, &["enclosure", "media:content", "content"], "url")?;
     let license_raw = find_license_url(block)?;
     let license_id = normalize_license(&license_raw)?;

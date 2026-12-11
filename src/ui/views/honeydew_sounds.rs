@@ -515,7 +515,7 @@ pub(crate) struct ProjectTarget {
 }
 
 /// Shows Honeydew Sounds over the editor. Search/download/decode work is asynchronous on native and Android builds.
-pub fn show_in_panel(
+pub(crate) fn show_in_panel(
     state: &mut State,
     ui: &mut egui::Ui,
     cx: &UiCtx<'_>,

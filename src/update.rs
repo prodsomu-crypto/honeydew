@@ -945,7 +945,7 @@ fn transfer_with_header(
     let escaped = authorization.replace('\\', "\\\\").replace('"', "\\\"");
     let config = format!("header = \"Authorization: {escaped}\"\n");
     let mut curl = Command::new("curl");
-    curl.args(["--fail", "--silent", "--show-error", "--location"])
+    curl.args(["--fail", "--silent", "--show-error", "--location", "--max-redirs", "0"])
         .args(["--proto", "=https", "--proto-redir", "=https"])
         .args(["--connect-timeout", "30", "--max-filesize", "4194304"])
         .args(["--config", "-"])

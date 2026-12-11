@@ -158,6 +158,7 @@ struct Rig {
     press: f32,
     multitrack: bool,
     meters: Vec<ModuleMeter>,
+    freeze_status: std::collections::HashMap<i32, bool>,
     /// Every change since the rig was made, and the last touch.
     changes: Vec<(usize, AutomationTarget, f32)>,
     touch: Option<(usize, Touch)>,
@@ -174,6 +175,7 @@ impl Rig {
             press: 1.0,
             multitrack: false,
             meters: Vec::new(),
+            freeze_status: std::collections::HashMap::new(),
             changes: Vec::new(),
             touch: None,
             shapes: Vec::new(),
@@ -201,6 +203,7 @@ impl Rig {
             meters: Some(&self.meters),
         };
         let clip = r(0.0, 0.0, col.width, 540.0);
+        let freeze_status = self.freeze_status.clone();
         let (song, mut out) = (&mut self.song, Output::default());
         self.shapes = self.screen.frame(events, &mut |ui, cx| {
             out = show(
@@ -209,7 +212,7 @@ impl Rig {
                 song,
                 HeaderRows {
                     tracks: &shown,
-                    freeze_status: &std::collections::HashMap::new(),
+                    freeze_status: &freeze_status,
                 },
                 ROW_H,
                 &col,
@@ -366,6 +369,34 @@ fn a_frozen_track_dims_its_header_icon_and_unfreezing_restores_its_colour() {
     assert!(
         rig.rects().contains(&(row(1, 1.5 * U), normal)),
         "unfreezing should restore the original channel colour"
+    );
+}
+
+#[test]
+fn a_stale_frozen_track_gets_a_red_icon_and_alert_dot() {
+    let mut rig = Rig::new(false);
+    let channel_id = rig.song.channels[1].id;
+    let fingerprint = crate::freeze::fingerprint(&rig.song, channel_id);
+    rig.song.channels[1].file.freeze = Some(crate::song::TrackFreeze {
+        relative_path: "My Samples/Honeydew Freezes/test.wav".into(),
+        sample_rate: 44_100,
+        frames: 44_100,
+        fingerprint: fingerprint ^ 1,
+    });
+    rig.freeze_status.insert(channel_id, true);
+
+    rig.frame(vec![]);
+
+    let warning = Color32::from_rgb(238, 62, 62);
+    assert!(
+        rig.rects().contains(&(row(1, 1.5 * U), warning)),
+        "stale frozen channel's icon backing must be red"
+    );
+    assert!(
+        rig.circles().iter().any(|(_, radius, fill)| {
+            *fill == warning && (*radius - 0.19 * U).abs() < 1e-3
+        }),
+        "stale frozen channel must show the red alert dot"
     );
 }
 

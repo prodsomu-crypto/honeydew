@@ -18,7 +18,7 @@
 //!   closes the menu; `Attach` hides it and leaves the menu open (the monitor is the app's: it keeps its state over a
 //!   song load).
 //! - The menu has no `Quit`: the desktop window's own close button asks [`quit_question`], which the app answers
-//!   (closing the window on `Yes`). `Help` is disabled.
+//!   (closing the window on `Yes`). `Help` opens What's New and the quick links; SOUNDS is a separate top-level tab.
 //! - SETTINGS shows the user folder and the Original Content folder in it ([`ProjectFiles::content_dir`]); `Open user
 //!   folder` and `Open folder` show them in the system's file manager (the SONGS `Show in file browser...` helper),
 //!   and a failure shows its message.

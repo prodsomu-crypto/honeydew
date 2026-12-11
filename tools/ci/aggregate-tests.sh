@@ -34,6 +34,7 @@ run_check() {
 }
 
 run_check "Aggregate script shell syntax" "shell-syntax" bash -n tools/ci/aggregate-tests.sh
+run_check "Aggregate script shell syntax" "shell-syntax" bash -n tools/ci/aggregate-tests.sh
 run_check "Rust formatting" "format" cargo fmt --all -- --check
 run_check "Workspace compile (all targets)" "workspace-check" cargo check --workspace --all-targets --locked
 run_check "Audio crate unit tests" "audio-unit" cargo test --no-fail-fast -p honeydew-audio --lib --locked -- --test-threads=1

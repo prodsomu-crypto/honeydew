@@ -39,6 +39,12 @@ use crate::ui::main_screen::{TrackRow, armed_dot};
 use crate::ui::mixer;
 use crate::ui::widgets::{self, Button, Control, ParamMenu, Pill, toggle_on};
 
+/// The playlist rows and the cached validity state drawn by the header column.
+pub struct HeaderRows<'a> {
+    pub tracks: &'a [(TrackRow, f32)],
+    pub freeze_status: &'a std::collections::HashMap<i32, bool>,
+}
+
 /// The leaves of a row. The strip controls' ids are their channel param indices.
 pub const LEVEL: NodeId = 0;
 pub const PAN: NodeId = 1;
@@ -177,11 +183,10 @@ pub fn show(
     ui: &mut Ui,
     cx: &UiCtx,
     song: &mut Song,
-    rows: &[(TrackRow, f32)],
+    headers: HeaderRows<'_>,
     row_h: f32,
     col: &Column,
     clip: Rect,
-    freeze_status: &std::collections::HashMap<i32, bool>,
 ) -> Output {
     let (m, c) = (cx.m, &cx.theme.colors);
     let mut ui = ui.new_child(UiBuilder::new().max_rect(clip));
@@ -191,8 +196,8 @@ pub fn show(
     let mut unsolo = false;
     let current = col.current.0;
     // The current channel's rows last, on top of the others.
-    let order = (rows.iter().filter(|r| r.0.channel != current))
-        .chain(rows.iter().filter(|r| r.0.channel == current));
+    let order = (headers.tracks.iter().filter(|r| r.0.channel != current))
+        .chain(headers.tracks.iter().filter(|r| r.0.channel == current));
     for &(row, top) in order {
         let rect = Rect::from_x_y_ranges(
             col.left..=col.left + col.width,
@@ -201,7 +206,11 @@ pub fn show(
         let kind = RowKind::of(song, &row);
         let channel_id = song.channels[row.channel].id;
         let has_freeze = song.channels[row.channel].file.freeze.is_some();
-        let freeze_invalid = freeze_status.get(&channel_id).copied().unwrap_or(false);
+        let freeze_invalid = headers
+            .freeze_status
+            .get(&channel_id)
+            .copied()
+            .unwrap_or(false);
         let ink = channel_color(song.channels[row.channel].hue, cx.theme).to_color32();
         // Keep valid frozen tracks subdued; make stale freezes immediately obvious until re-frozen.
         let icon_tint = if freeze_invalid {

@@ -806,11 +806,13 @@ impl MainScreen {
             ui,
             &cx,
             app.song,
-            &shown,
+            mini_mixer::HeaderRows {
+                tracks: &shown,
+                freeze_status,
+            },
             row_h,
             &col,
             column,
-            freeze_status,
         );
         // A hidden track's header dimmed, as its clips are ([`Clips::show`]).
         let veil = (c.background.to_color32()).gamma_multiply(crate::ui::clips::HIDDEN_VEIL);

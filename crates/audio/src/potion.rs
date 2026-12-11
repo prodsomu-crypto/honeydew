@@ -577,26 +577,25 @@ impl PotionEngine {
                 } else {
                     params.filter_mode
                 };
+                let coefficients = SvfCoefficients {
+                    a1,
+                    a2,
+                    a3,
+                    k,
+                    mode: filter_mode,
+                };
                 let (filtered_l, filtered_r) = (
                     svf(
                         dry_l,
                         &mut voice.filter_ic1_left,
                         &mut voice.filter_ic2_left,
-                        a1,
-                        a2,
-                        a3,
-                        k,
-                        filter_mode,
+                        coefficients,
                     ),
                     svf(
                         dry_r,
                         &mut voice.filter_ic1_right,
                         &mut voice.filter_ic2_right,
-                        a1,
-                        a2,
-                        a3,
-                        k,
-                        filter_mode,
+                        coefficients,
                     ),
                 );
                 let velocity = (voice.velocity + voice.slide_velocity).clamp(0.0, 1.0);
@@ -641,26 +640,26 @@ fn lfo_value(phase: f64, shape: u8) -> f32 {
     }
 }
 
-#[inline]
-fn svf(
-    input: f32,
-    ic1: &mut f32,
-    ic2: &mut f32,
+#[derive(Clone, Copy)]
+struct SvfCoefficients {
     a1: f32,
     a2: f32,
     a3: f32,
     k: f32,
     mode: u8,
-) -> f32 {
+}
+
+#[inline]
+fn svf(input: f32, ic1: &mut f32, ic2: &mut f32, coefficients: SvfCoefficients) -> f32 {
     let v3 = input - *ic2;
-    let v1 = a1 * *ic1 + a2 * v3;
-    let v2 = *ic2 + a2 * *ic1 + a3 * v3;
+    let v1 = coefficients.a1 * *ic1 + coefficients.a2 * v3;
+    let v2 = *ic2 + coefficients.a2 * *ic1 + coefficients.a3 * v3;
     *ic1 = 2.0 * v1 - *ic1;
     *ic2 = 2.0 * v2 - *ic2;
-    match mode.min(3) {
+    match coefficients.mode.min(3) {
         1 => v1,
-        2 => input - k * v1 - v2,
-        3 => input - k * v1,
+        2 => input - coefficients.k * v1 - v2,
+        3 => input - coefficients.k * v1,
         _ => v2,
     }
 }
@@ -698,8 +697,10 @@ mod tests {
     fn tempo_synced_lfo_tracks_host_and_free_lfo_keeps_running() {
         let t = table();
         let mut engine = PotionEngine::new(48_000.0, [t.clone(), t.clone(), t]);
-        let mut params = PotionParams::default();
-        params.lfo_sync = [true, false];
+        let params = PotionParams {
+            lfo_sync: [true, false],
+            ..PotionParams::default()
+        };
         engine.note_on(69, 1.0);
         let mut left = vec![0.0; 256];
         let mut right = left.clone();
@@ -721,8 +722,10 @@ mod tests {
         engine.note_off(69);
         let mut tail = vec![0.0; 48_000];
         let mut tail_r = tail.clone();
-        let mut params = PotionParams::default();
-        params.release_seconds = 0.05;
+        let params = PotionParams {
+            release_seconds: 0.05,
+            ..PotionParams::default()
+        };
         engine.render(&mut tail, &mut tail_r, &params);
         assert_eq!(engine.active_voices(), 0);
     }
@@ -741,9 +744,11 @@ mod tests {
     fn mono_legato_reuses_voice_and_tracks_pitch() {
         let t = table();
         let mut engine = PotionEngine::new(48_000.0, [t.clone(), t.clone(), t]);
-        let mut params = PotionParams::default();
-        params.voice_mode = 2;
-        params.glide_seconds = 0.2;
+        let params = PotionParams {
+            voice_mode: 2,
+            glide_seconds: 0.2,
+            ..PotionParams::default()
+        };
         engine.note_on_with_params(60, 1.0, 0.5, &params);
         let mut left = vec![0.0; 128];
         let mut right = left.clone();
@@ -758,13 +763,15 @@ mod tests {
     fn pitch_envelope_has_its_own_attack_and_decay() {
         let t = table();
         let mut engine = PotionEngine::new(48_000.0, [t.clone(), t.clone(), t]);
-        let mut params = PotionParams::default();
-        params.attack_seconds = 0.001;
-        params.sustain = 1.0;
-        params.pitch_attack_seconds = 0.1;
-        params.pitch_decay_seconds = 0.1;
-        params.pitch_sustain = 0.0;
-        params.pitch_env_amount = 12.0;
+        let params = PotionParams {
+            attack_seconds: 0.001,
+            sustain: 1.0,
+            pitch_attack_seconds: 0.1,
+            pitch_decay_seconds: 0.1,
+            pitch_sustain: 0.0,
+            pitch_env_amount: 12.0,
+            ..PotionParams::default()
+        };
         engine.note_on_with_params(69, 1.0, 0.5, &params);
         let mut left = vec![0.0; 48];
         let mut right = left.clone();
@@ -777,11 +784,13 @@ mod tests {
     fn filter_envelope_has_its_own_attack_time() {
         let t = table();
         let mut engine = PotionEngine::new(48_000.0, [t.clone(), t.clone(), t]);
-        let mut params = PotionParams::default();
-        params.attack_seconds = 0.001;
-        params.sustain = 1.0;
-        params.filter_attack_seconds = 0.1;
-        params.filter_sustain = 0.0;
+        let params = PotionParams {
+            attack_seconds: 0.001,
+            sustain: 1.0,
+            filter_attack_seconds: 0.1,
+            filter_sustain: 0.0,
+            ..PotionParams::default()
+        };
         engine.note_on_with_params(69, 1.0, 0.5, &params);
         let mut left = vec![0.0; 48];
         let mut right = left.clone();
@@ -796,17 +805,21 @@ mod tests {
         let mut engine = PotionEngine::new(48_000.0, [t.clone(), t.clone(), t]);
         engine.note_on(69, 1.0);
         for mode in 0..=2 {
-            let mut params = PotionParams::default();
-            params.filter_mode = mode;
-            params.filter_resonance = 0.95;
+            let params = PotionParams {
+                filter_mode: mode,
+                filter_resonance: 0.95,
+                ..PotionParams::default()
+            };
             let mut left = vec![0.0; 512];
             let mut right = left.clone();
             engine.render(&mut left, &mut right, &params);
             assert!(left.iter().chain(&right).all(|v| v.is_finite()));
         }
-        let mut params = PotionParams::default();
-        params.filter_notch = true;
-        params.filter_resonance = 0.95;
+        let params = PotionParams {
+            filter_notch: true,
+            filter_resonance: 0.95,
+            ..PotionParams::default()
+        };
         let mut left = vec![0.0; 512];
         let mut right = left.clone();
         engine.render(&mut left, &mut right, &params);

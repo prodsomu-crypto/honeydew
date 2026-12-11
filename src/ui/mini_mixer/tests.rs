@@ -207,11 +207,13 @@ impl Rig {
                 ui,
                 cx,
                 song,
-                &shown,
+                HeaderRows {
+                    tracks: &shown,
+                    freeze_status: &std::collections::HashMap::new(),
+                },
                 ROW_H,
                 &col,
                 clip,
-                &std::collections::HashMap::new(),
             );
         });
         self.changes.extend(out.changes);

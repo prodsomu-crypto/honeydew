@@ -1056,7 +1056,7 @@ mod live_openverse_tests {
         );
     }
 
-    // These live tests are run explicitly by the release workflow, not by offline developer test runs.
+    // These live tests are run explicitly by CI's live-smoke job, not by offline developer test runs.
     #[test]
     #[ignore = "requires the live Openverse audio API"]
     fn live_openverse_kick_search_returns_decodable_audio() {

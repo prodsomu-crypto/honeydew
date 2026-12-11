@@ -207,7 +207,7 @@ jobs:
       - name: System libraries
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
       - name: Search the live Openverse API and decode sample previews
-        run: timeout --kill-after=30s 900s cargo test -p honeydew --lib live_openverse_tests -- --ignored --test-threads=1 --nocapture
+        run: timeout --kill-after=30s 900s cargo test --locked -p honeydew --lib live_openverse_tests -- --ignored --test-threads=1 --nocapture
 
   diagnostic-summary:
     if: always()

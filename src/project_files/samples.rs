@@ -579,26 +579,39 @@ mod tests {
         let second = files
             .keep_downloaded_sound(title, "ogg", b"OggS another sample".to_vec(), attribution)
             .unwrap();
-        assert_ne!(first, second, "a repeated import must never overwrite a sample");
+        assert_ne!(
+            first, second,
+            "a repeated import must never overwrite a sample"
+        );
 
         let library = files.sample_library();
         let entries = library.list(first.parent()).unwrap();
-        assert!(entries.iter().any(|entry| entry.path == first && !entry.is_folder));
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry.path == first && !entry.is_folder)
+        );
         assert_eq!(library.read(&first).unwrap(), b"OggS test sample");
     }
 
     #[test]
     fn catalogue_download_rejects_unsupported_or_unattributed_inputs() {
         let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
-        assert!(files
-            .keep_downloaded_sound("Sample", "m4a", b"audio".to_vec(), "Licence")
-            .is_err());
-        assert!(files
-            .keep_downloaded_sound("Sample", "wav", Vec::new(), "Licence")
-            .is_err());
-        assert!(files
-            .keep_downloaded_sound("Sample", "wav", b"audio".to_vec(), " ")
-            .is_err());
+        assert!(
+            files
+                .keep_downloaded_sound("Sample", "m4a", b"audio".to_vec(), "Licence")
+                .is_err()
+        );
+        assert!(
+            files
+                .keep_downloaded_sound("Sample", "wav", Vec::new(), "Licence")
+                .is_err()
+        );
+        assert!(
+            files
+                .keep_downloaded_sound("Sample", "wav", b"audio".to_vec(), " ")
+                .is_err()
+        );
         assert_eq!(files.library_changes(), 0);
     }
 

@@ -44,9 +44,12 @@ impl SoundLicense {
             | "http://creativecommons.org/publicdomain/mark/1.0" => Some(Self::Pdm),
             "cc-by"
             | "cc-by-2.0"
+            | "cc-by-2.5"
             | "cc-by-3.0"
             | "cc-by-4.0"
             | "https://creativecommons.org/licenses/by/2.0"
+            | "https://creativecommons.org/licenses/by/2.5"
+            | "http://creativecommons.org/licenses/by/2.5"
             | "https://creativecommons.org/licenses/by/3.0"
             | "https://creativecommons.org/licenses/by/4.0"
             | "http://creativecommons.org/licenses/by/2.0"
@@ -54,9 +57,12 @@ impl SoundLicense {
             | "http://creativecommons.org/licenses/by/4.0" => Some(Self::CcBy),
             "cc-by-sa"
             | "cc-by-sa-2.0"
+            | "cc-by-sa-2.5"
             | "cc-by-sa-3.0"
             | "cc-by-sa-4.0"
             | "https://creativecommons.org/licenses/by-sa/2.0"
+            | "https://creativecommons.org/licenses/by-sa/2.5"
+            | "http://creativecommons.org/licenses/by-sa/2.5"
             | "https://creativecommons.org/licenses/by-sa/3.0"
             | "https://creativecommons.org/licenses/by-sa/4.0"
             | "http://creativecommons.org/licenses/by-sa/2.0"
@@ -64,9 +70,12 @@ impl SoundLicense {
             | "http://creativecommons.org/licenses/by-sa/4.0" => Some(Self::CcBySa),
             "cc-by-nc"
             | "cc-by-nc-2.0"
+            | "cc-by-nc-2.5"
             | "cc-by-nc-3.0"
             | "cc-by-nc-4.0"
             | "https://creativecommons.org/licenses/by-nc/2.0"
+            | "https://creativecommons.org/licenses/by-nc/2.5"
+            | "http://creativecommons.org/licenses/by-nc/2.5"
             | "https://creativecommons.org/licenses/by-nc/3.0"
             | "https://creativecommons.org/licenses/by-nc/4.0"
             | "http://creativecommons.org/licenses/by-nc/2.0"
@@ -74,9 +83,12 @@ impl SoundLicense {
             | "http://creativecommons.org/licenses/by-nc/4.0" => Some(Self::CcByNc),
             "cc-by-nc-sa"
             | "cc-by-nc-sa-2.0"
+            | "cc-by-nc-sa-2.5"
             | "cc-by-nc-sa-3.0"
             | "cc-by-nc-sa-4.0"
             | "https://creativecommons.org/licenses/by-nc-sa/2.0"
+            | "https://creativecommons.org/licenses/by-nc-sa/2.5"
+            | "http://creativecommons.org/licenses/by-nc-sa/2.5"
             | "https://creativecommons.org/licenses/by-nc-sa/3.0"
             | "https://creativecommons.org/licenses/by-nc-sa/4.0"
             | "http://creativecommons.org/licenses/by-nc-sa/2.0"
@@ -285,6 +297,7 @@ mod tests {
             asset("CC-BY-NC-SA-4.0").accepted_license(),
             Some(SoundLicense::CcByNcSa)
         );
+        assert_eq!(asset("CC-BY-NC-2.5").accepted_license(), Some(SoundLicense::CcByNc));
         assert_eq!(
             asset("CC-BY-NC").accepted_license(),
             Some(SoundLicense::CcByNc)

@@ -23,7 +23,7 @@
 //! cell); the sub-tracks triangle and the current sub-track's triangle show collapsed too (they are neither controls
 //! nor labels); the expanded meters are drawn under the level slider, the left peak on the lower bar.
 
-use eframe::egui::{Align2, Color32, Id, Rect, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
+use eframe::egui::{Align2, Color32, Id, Rect, Sense, Shape, Stroke, Ui, UiBuilder, pos2, vec2};
 use honeydew_audio::device::ModuleMeter;
 
 use crate::icons::{draw_icon, icon_edge};
@@ -181,6 +181,7 @@ pub fn show(
     row_h: f32,
     col: &Column,
     clip: Rect,
+    freeze_status: &std::collections::HashMap<i32, bool>,
 ) -> Output {
     let (m, c) = (cx.m, &cx.theme.colors);
     let mut ui = ui.new_child(UiBuilder::new().max_rect(clip));
@@ -198,10 +199,14 @@ pub fn show(
             top..=top + row_h * row.rows() - 1.0 / m.ppp(),
         );
         let kind = RowKind::of(song, &row);
+        let channel_id = song.channels[row.channel].id;
+        let has_freeze = song.channels[row.channel].file.freeze.is_some();
+        let freeze_invalid = freeze_status.get(&channel_id).copied().unwrap_or(false);
         let ink = channel_color(song.channels[row.channel].hue, cx.theme).to_color32();
-        // Frozen channels keep their mixer controls and labels at full contrast; only the track icon
-        // (or its current-row backing) is dimmed so the cached state is visible without harming readability.
-        let icon_tint = if song.channels[row.channel].file.freeze.is_some() {
+        // Keep valid frozen tracks subdued; make stale freezes immediately obvious until re-frozen.
+        let icon_tint = if freeze_invalid {
+            Color32::from_rgb(238, 62, 62)
+        } else if has_freeze {
             ink.gamma_multiply(0.5)
         } else {
             ink
@@ -233,6 +238,22 @@ pub fn show(
             // Smaller on a collapsed track's thin row (#83).
             let scale = (cell.height() / icon_edge(1.0, m)).min(1.0);
             draw_icon(&painter, cell, row.icon, icon_ink, scale, m);
+            if freeze_invalid {
+                let center = pos2(cell.right() - m.u(0.23), cell.top() + m.u(0.23));
+                let radius = m.u(0.19);
+                painter.circle_filled(center, radius, Color32::from_rgb(238, 62, 62));
+                painter.circle_stroke(
+                    center,
+                    radius,
+                    Stroke::new(m.u(0.04), c.background.to_color32()),
+                );
+                ui.interact(
+                    Rect::from_center_size(center, vec2(radius * 2.4, radius * 2.4)),
+                    Id::new(("invalid_track_freeze", row.channel)),
+                    Sense::hover(),
+                )
+                .on_hover_text("Freeze is out of date. Re-freeze this track.");
+            }
             if col.multitrack && row.armed {
                 let (center, radius) = armed_dot(cell, m);
                 painter.circle_filled(center, radius, icon_ink);

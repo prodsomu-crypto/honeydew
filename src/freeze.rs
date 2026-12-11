@@ -137,6 +137,19 @@ pub fn fingerprint(song: &Song, channel_id: i32) -> u64 {
     hasher.finish()
 }
 
+/// Whether a channel's saved freeze no longer matches the current sound-affecting project state.
+/// A missing freeze is not invalid; this is true only when a cached render exists but is stale.
+pub fn is_invalid(song: &Song, channel_id: i32) -> bool {
+    let Some(channel) = song.channels.iter().find(|channel| channel.id == channel_id) else {
+        return false;
+    };
+    channel
+        .file
+        .freeze
+        .as_ref()
+        .is_some_and(|freeze| freeze.fingerprint != fingerprint(song, channel_id))
+}
+
 /// Whether channel audio is routed into this channel before its rack runs. A freeze captures that
 /// input along with the channel's own source, while the original sends would remain live afterward.
 pub fn has_incoming_audio(song: &Song, channel_id: i32) -> bool {
@@ -159,13 +172,33 @@ pub fn has_incoming_audio(song: &Song, channel_id: i32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::song::{ChannelKind, MidiSend, SynthKind};
+    use crate::song::{ChannelKind, MidiSend, SynthKind, TrackFreeze};
 
     fn song_with_two_synths() -> Song {
         let mut song = Song::default();
         song.add_channel(ChannelKind::Synth(SynthKind::MiniSynth));
         song.add_channel(ChannelKind::Synth(SynthKind::MiniSynth));
         song
+    }
+
+    #[test]
+    fn stale_freeze_status_only_changes_when_sound_state_changes() {
+        let mut song = Song::default();
+        song.add_channel(ChannelKind::Synth(SynthKind::MiniSynth));
+        let id = song.channels[1].id;
+        let saved_fingerprint = fingerprint(&song, id);
+        song.channels[1].file.freeze = Some(TrackFreeze {
+            relative_path: "My Samples/Honeydew Freezes/test.wav".into(),
+            sample_rate: 44_100,
+            frames: 1_024,
+            fingerprint: saved_fingerprint,
+        });
+
+        assert!(!is_invalid(&song, id), "a fresh freeze is valid");
+
+        song.channels[1].rack.modules[0].params[0] += 0.1;
+        assert!(is_invalid(&song, id), "a sound-affecting edit marks it stale");
+        assert!(!is_invalid(&song, 999_999), "a missing channel is not stale");
     }
 
     #[test]

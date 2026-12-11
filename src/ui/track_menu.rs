@@ -105,8 +105,7 @@ pub fn track_menu(song: &Song, channel: usize, lane: usize) -> Vec<PopupItem<Tra
     ];
     let generator = !matches!(ch.kind, ChannelKind::Master | ChannelKind::EffectTrack);
     let freeze = ch.file.freeze.as_ref();
-    let current_freeze =
-        freeze.is_some_and(|f| f.fingerprint == crate::freeze::fingerprint(song, ch.id));
+    let current_freeze = freeze.is_some() && !crate::freeze::is_invalid(song, ch.id);
     let has_live_input = song.channels.iter().any(|channel| {
         channel.file.record_armed
             || channel.file.input_monitoring

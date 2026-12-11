@@ -707,6 +707,10 @@ impl HoneydewApp {
     ///   state but the clipboard, the clip selection and the timeline scroll (they belong to the old song), selects
     ///   the first channel after the master, stops the transport and rebuilds.
     fn song_edited(&mut self, edit: SongEdit, tick: u64) {
+        // Channel-strip fader/pan/mute changes are downstream of a freeze and cannot make its cache stale.
+        if edit != SongEdit::ChannelParam {
+            self.main_screen.invalidate_freeze_status();
+        }
         if edit != SongEdit::Replaced {
             self.rekey(&[]);
             self.count_time();
@@ -840,6 +844,7 @@ impl HoneydewApp {
     /// (no edit), and the audio gets it as an edit's. An active drag is cancelled, or its next frame would apply its
     /// edit again. It sets the song-changed flag.
     fn step(&mut self, ctx: &egui::Context, step: Step, tick: u64) {
+        self.main_screen.invalidate_freeze_status();
         #[cfg(any(target_arch = "wasm32", test))]
         if live::undo(matches!(step, Step::Redo)) {
             return;

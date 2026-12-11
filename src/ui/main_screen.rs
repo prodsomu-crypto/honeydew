@@ -471,6 +471,8 @@ pub struct MainScreen {
     keys_initialized: bool,
     /// Each channel's last piano view, by channel id, and the channel whose view `keys_view` is ([`Self::keys_for`]).
     keys_views: std::collections::HashMap<i32, keyboard::KeyView>,
+    /// Invalid-freeze state, calculated once per song edit rather than hashing the song every frame.
+    freeze_status: Option<std::collections::HashMap<i32, bool>>,
     keys_owner: Option<i32>,
     /// The chord keyboard's fingers, voices and highlights.
     pub(crate) chords: chord_keyboard::ChordKeyboard,
@@ -551,6 +553,11 @@ struct HeaderHold {
 }
 
 impl MainScreen {
+    /// Invalidates cached freeze warnings after a sound-affecting song change.
+    pub(crate) fn invalidate_freeze_status(&mut self) {
+        self.freeze_status = None;
+    }
+
     /// The transport `RAM` readout's last value (`NNN MB`; `--` where the platform does not report it; empty before the
     /// first read).
     pub fn ram_text(&self) -> &str {
@@ -782,7 +789,29 @@ impl MainScreen {
                 .filter(|s| !s.stream_failed)
                 .map(|s| &s.module_meters[..]),
         };
-        let out = mini_mixer::show(ui, &cx, app.song, &shown, row_h, &col, column);
+        let freeze_status = self.freeze_status.get_or_insert_with(|| {
+            app.song
+                .channels
+                .iter()
+                .filter_map(|channel| {
+                    channel
+                        .file
+                        .freeze
+                        .as_ref()
+                        .map(|_| (channel.id, crate::freeze::is_invalid(app.song, channel.id)))
+                })
+                .collect()
+        });
+        let out = mini_mixer::show(
+            ui,
+            &cx,
+            app.song,
+            &shown,
+            row_h,
+            &col,
+            column,
+            freeze_status,
+        );
         // A hidden track's header dimmed, as its clips are ([`Clips::show`]).
         let veil = (c.background.to_color32()).gamma_multiply(crate::ui::clips::HIDDEN_VEIL);
         for &(t, top) in shown.iter().filter(|(t, _)| t.hidden) {

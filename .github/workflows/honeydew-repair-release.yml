@@ -40,8 +40,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
 
-      - name: Format the complete Rust workspace
-        run: cargo fmt --all
+      - name: Format first-party Rust packages only
+        run: |
+          cargo fmt --manifest-path Cargo.toml
+          cargo fmt --manifest-path crates/audio/Cargo.toml
 
       - name: Regenerate the app lockfile and compile every workspace target
         run: cargo check --workspace --all-targets
@@ -49,8 +51,10 @@ jobs:
       - name: Regenerate the separate bundled-content tool lockfile
         run: cargo check --manifest-path tools/content-build/Cargo.toml --all-targets
 
-      - name: Verify formatting
-        run: cargo fmt --all -- --check
+      - name: Verify first-party Rust formatting
+        run: |
+          cargo fmt --manifest-path Cargo.toml -- --check
+          cargo fmt --manifest-path crates/audio/Cargo.toml -- --check
 
       - name: Commit formatting and refreshed lockfiles
         id: commit
@@ -164,8 +168,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Install native build dependencies
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
-      - name: Check formatting
-        run: cargo fmt --all -- --check
+      - name: Check first-party Rust formatting
+        run: |
+          cargo fmt --manifest-path Cargo.toml -- --check
+          cargo fmt --manifest-path crates/audio/Cargo.toml -- --check
       - name: Run strict Clippy across all targets
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Compile the full workspace for WebAssembly

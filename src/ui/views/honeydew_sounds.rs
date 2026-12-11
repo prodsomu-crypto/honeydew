@@ -32,6 +32,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CatalogProvider {
     Openverse,
@@ -39,6 +40,7 @@ enum CatalogProvider {
     InternetArchive,
     CcMixter,
 }
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 impl CatalogProvider {
     fn label(self) -> &'static str {
@@ -1028,6 +1030,10 @@ mod live_sound_source_tests {
     fn all_sources_are_queried_and_a_combined_preview_decodes() {
         let search = fetch_search_all("kick drum", 1).expect("multi-source search should complete");
         assert_eq!(search.reports.len(), 4, "every catalogue must be queried");
+        let failed_sources = search.reports.iter()
+            .filter_map(|report| report.error.as_ref().map(|error| format!("{}: {error}", report.provider.label())))
+            .collect::<Vec<_>>();
+        assert!(failed_sources.is_empty(), "Some catalogues failed live search: {failed_sources:?}");
         for report in &search.reports {
             eprintln!(
                 "source={} total={} checked={} reusable={} error={:?}",
@@ -1037,7 +1043,7 @@ mod live_sound_source_tests {
         assert!(!search.assets.is_empty(), "combined search returned no reusable licensed audio");
         let mut failures = Vec::new();
         let mut decoded = false;
-        for asset in search.assets.iter().take(12) {
+        for asset in search.assets.iter().take(48) {
             match fetch_download(asset, false) {
                 Ok(preview) if preview.sample.frames() > 0 && !preview.bytes.is_empty() => {
                     eprintln!(

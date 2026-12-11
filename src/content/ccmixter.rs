@@ -129,10 +129,10 @@ fn find_atom_link_attribute(block: &str, relation: &str, attribute: &str) -> Opt
     for open in block.split("<link").skip(1) {
         let Some(end) = open.find('>') else { continue; };
         let tag = &open[..end];
-        if attribute_value(tag, "rel").as_deref() == Some(relation) {
-            if let Some(value) = attribute_value(tag, attribute) {
-                return Some(xml_unescape(&value));
-            }
+        if attribute_value(tag, "rel").as_deref() == Some(relation)
+            && let Some(value) = attribute_value(tag, attribute)
+        {
+            return Some(xml_unescape(&value));
         }
     }
     None
@@ -181,16 +181,16 @@ fn find_license_url(block: &str) -> Option<String> {
     for open in block.split("<link").skip(1) {
         let Some(end) = open.find('>') else { continue; };
         let tag = &open[..end];
-        if attribute_value(tag, "rel").as_deref() == Some("license") {
-            if let Some(href) = attribute_value(tag, "href") {
-                return Some(xml_unescape(&href));
-            }
+        if attribute_value(tag, "rel").as_deref() == Some("license")
+            && let Some(href) = attribute_value(tag, "href")
+        {
+            return Some(xml_unescape(&href));
         }
     }
-    if let Some(value) = find_tag(block, &["cc:license", "license", "rights"]) {
-        if value.contains("creativecommons.org") || value.contains("publicdomain") {
-            return Some(value);
-        }
+    if let Some(value) = find_tag(block, &["cc:license", "license", "rights"])
+        && (value.contains("creativecommons.org") || value.contains("publicdomain"))
+    {
+        return Some(value);
     }
     for prefix in [
         "https://creativecommons.org/licenses/",

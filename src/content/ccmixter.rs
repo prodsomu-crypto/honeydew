@@ -1,11 +1,11 @@
 //! ccMixter searchable-upload adapter. Only explicit CC/public-domain licences and direct media enclosures are admitted.
 use super::sounds::{category_from_tags, SoundAsset};
 
-pub const SEARCH_ENDPOINT: &str = "https://ccmixter.org/query";
+pub const SEARCH_ENDPOINT: &str = "https://ccmixter.org/api/pool/search";
 
 pub fn search_url(query: &str, page: u32, page_size: u8) -> String {
     format!(
-        "{SEARCH_ENDPOINT}?type=all&search={}&f=rss&t=search_uploads&limit={}&offset={}",
+        "{SEARCH_ENDPOINT}?query={}&type=all&limit={}&offset={}&format=rss",
         encode_query(query.trim()),
         page_size.clamp(1, 20),
         page.saturating_sub(1) * u32::from(page_size.clamp(1, 20))
@@ -195,7 +195,8 @@ fn normalize_license(value: &str) -> Option<String> {
     if prefix == "CC0" { Some("CC0-1.0".into()) }
     else if prefix == "PDM" { Some("PDM".into()) }
     else {
-        let version = if value.contains("2.0") { "2.0" }
+        let version = if value.contains("2.5") { "2.5" }
+            else if value.contains("2.0") { "2.0" }
             else if value.contains("3.0") { "3.0" }
             else if value.contains("4.0") { "4.0" }
             else { return None; };
@@ -255,7 +256,9 @@ mod tests {
     #[test]
     fn search_url_uses_query_api_and_pagination() {
         let url = search_url("piano & tape", 2, 20);
-        assert!(url.contains("t=search_uploads"));
+        assert!(url.contains("format=rss"));
+        assert!(url.contains("type=all"));
+        assert!(url.contains("query=piano%20%26%20tape"));
         assert!(url.contains("piano%20%26%20tape"));
         assert!(url.contains("offset=20"));
     }

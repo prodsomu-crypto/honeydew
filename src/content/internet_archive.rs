@@ -68,7 +68,7 @@ pub struct ItemMetadata {
     #[serde(default)]
     pub rights: Option<String>,
     #[serde(default)]
-    pub subject: Vec<Value>,
+    pub subject: Option<Value>,
 }
 #[derive(Debug, Deserialize)]
 pub struct ItemFile {
@@ -76,11 +76,11 @@ pub struct ItemFile {
     #[serde(default)]
     pub format: Option<String>,
     #[serde(default)]
-    pub size: Option<String>,
+    pub size: Option<Value>,
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
-    pub private: Option<String>,
+    pub private: Option<Value>,
 }
 
 impl MetadataResponse {
@@ -100,18 +100,16 @@ impl MetadataResponse {
         let creator = value_to_string(metadata.creator)
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "Unknown creator".to_owned());
-        let tags = metadata.subject.into_iter()
-            .filter_map(value_to_string).take(128).collect::<Vec<_>>();
+        let tags = value_to_strings(metadata.subject).into_iter().take(128).collect::<Vec<_>>();
         let selected = self.files.into_iter().filter(|f| {
-            !f.private.as_deref().is_some_and(|p| p == "true" || p == "1")
+            !is_private(f.private.as_ref())
                 && f.source.as_deref().is_none_or(|s| s == "original")
-                && f.size.as_deref().and_then(|s| s.parse::<u64>().ok())
-                    .is_none_or(|n| n <= 32 * 1024 * 1024 && n > 0)
+                && file_size(f.size.as_ref()).is_none_or(|n| n <= 32 * 1024 * 1024 && n > 0)
                 && audio_extension(&f.name, f.format.as_deref()).is_some()
                 && !f.name.contains('/') && !f.name.contains('\\')
                 && f.name != "." && f.name != ".."
         }).min_by_key(|f| std::cmp::Reverse(
-            f.size.as_deref().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0)
+            file_size(f.size.as_ref()).unwrap_or(0)
         ))?;
         let download_url = format!(
             "https://archive.org/download/{identifier}/{}",
@@ -156,6 +154,23 @@ pub fn parse_metadata(bytes: &[u8], identifier: &str) -> Result<Option<SoundAsse
 fn is_safe_identifier(id: &str) -> bool {
     !id.is_empty() && id.len() <= 128
         && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+}
+
+fn value_to_strings(value: Option<Value>) -> Vec<String> {
+    match value {
+        Some(Value::String(s)) => vec![s],
+        Some(Value::Array(values)) => values.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn is_private(value: Option<&Value>) -> bool {
+    matches!(value, Some(Value::Bool(true)))
+        || value.and_then(Value::as_str).is_some_and(|s| s.eq_ignore_ascii_case("true") || s == "1")
+}
+
+fn file_size(value: Option<&Value>) -> Option<u64> {
+    value.and_then(|v| v.as_u64().or_else(|| v.as_str()?.parse::<u64>().ok()))
 }
 
 fn value_to_string(value: Option<Value>) -> Option<String> {

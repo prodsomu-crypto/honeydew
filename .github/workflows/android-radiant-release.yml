@@ -120,7 +120,7 @@ jobs:
           expected_cert=""
           for apk in "${full_apks[0]}" "${base_apks[0]}"; do
             badging=$("$aapt" dump badging "$apk")
-            grep -F "package: name='dev.daijro.honeydew'" <<< "$badging"
+            grep -F "package: name='dev.daijro.honeydew.experimental'" <<< "$badging"
             grep -F "versionCode='$expected_code'" <<< "$badging"
             grep -F "versionName='$version'" <<< "$badging"
             cert=$("$apksigner" verify --verbose --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')

@@ -12,8 +12,7 @@ use super::sounds::{Category, SoundAsset};
 pub const SEARCH_ENDPOINT: &str = "https://freesound.org/apiv2/search/";
 
 /// Fields needed to populate the browser without one API request per result.
-pub const SEARCH_FIELDS: &str =
-    "id,name,username,duration,samplerate,license,previews,tags";
+pub const SEARCH_FIELDS: &str = "id,name,username,duration,samplerate,license,previews,tags";
 
 /// Build the public part of a Freesound search URL. Authentication is intentionally left to the caller.
 pub fn search_url(query: &str, page: u32, page_size: u8) -> String {

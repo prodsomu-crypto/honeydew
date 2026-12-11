@@ -945,16 +945,23 @@ fn transfer_with_header(
     let escaped = authorization.replace('\\', "\\\\").replace('"', "\\\"");
     let config = format!("header = \"Authorization: {escaped}\"\n");
     let mut curl = Command::new("curl");
-    curl.args(["--fail", "--silent", "--show-error", "--location", "--max-redirs", "0"])
-        .args(["--proto", "=https", "--proto-redir", "=https"])
-        .args(["--connect-timeout", "30", "--max-filesize", "4194304"])
-        .args(["--config", "-"])
-        .args(["--output"])
-        .arg(to)
-        .arg(url)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped());
+    curl.args([
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--location",
+        "--max-redirs",
+        "0",
+    ])
+    .args(["--proto", "=https", "--proto-redir", "=https"])
+    .args(["--connect-timeout", "30", "--max-filesize", "4194304"])
+    .args(["--config", "-"])
+    .args(["--output"])
+    .arg(to)
+    .arg(url)
+    .stdin(Stdio::piped())
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut curl, 0x0800_0000);
     let mut child = curl.spawn()?;

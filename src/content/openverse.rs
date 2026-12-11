@@ -169,8 +169,14 @@ mod tests {
             normalized_license("by-nc", "3.0"),
             Some("CC-BY-NC-3.0".into())
         );
-        assert_eq!(normalized_license("by-sa", "4.0"), Some("CC-BY-SA-4.0".into()));
-        assert_eq!(normalized_license("by-nc-sa", "4.0"), Some("CC-BY-NC-SA-4.0".into()));
+        assert_eq!(
+            normalized_license("by-sa", "4.0"),
+            Some("CC-BY-SA-4.0".into())
+        );
+        assert_eq!(
+            normalized_license("by-nc-sa", "4.0"),
+            Some("CC-BY-NC-SA-4.0".into())
+        );
         assert_eq!(normalized_license("pdm", ""), Some("PDM".into()));
         assert_eq!(normalized_license("by-nd", "4.0"), None);
         assert_eq!(normalized_license("sampling+", "1.0"), None);
@@ -216,7 +222,10 @@ mod tests {
             .into_asset()
             .expect("Openverse BY-NC-SA results are reusable with their terms retained");
         assert_eq!(asset.license_id, "CC-BY-NC-SA-4.0");
-        assert_eq!(asset.accepted_license(), Some(crate::content::sounds::SoundLicense::CcByNcSa));
+        assert_eq!(
+            asset.accepted_license(),
+            Some(crate::content::sounds::SoundLicense::CcByNcSa)
+        );
         assert!(asset.attribution_text().unwrap().contains("Maker"));
     }
 

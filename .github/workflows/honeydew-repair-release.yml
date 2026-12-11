@@ -202,6 +202,36 @@ jobs:
       - name: Run multicore parity test with the refreshed lockfile
         run: cargo test --locked --lib parallel_racks_match_sequential_through_sends_and_live_toggle
 
+  openverse-live-smoke:
+    name: Live Openverse kick/snare search and preview decode
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Install native test dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
+      - name: Run both live sound searches and decode previews
+        shell: bash
+        run: |
+          set +e
+          timeout 600s cargo test -p honeydew --lib live_openverse_ -- --ignored --test-threads=1 --nocapture
+          status=$?
+          {
+            echo "## Live Openverse audio smoke test"
+            echo "| Test group | Exit status |"
+            echo "|---|---:|"
+            echo "| kick drum + snare drum search and preview decode | $status |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ $status -ne 0 ]]; then
+            echo "::error::Openverse live search/preview smoke tests failed. Inspect the provider response and per-query logs."
+            exit 1
+          fi
+
   android-release:
     name: Build and verify signed arm64 release APKs
     needs: prepare
@@ -307,6 +337,7 @@ jobs:
       - content-tool-tests
       - static-analysis-and-wasm
       - native-multicore
+      - openverse-live-smoke
       - android-release
     runs-on: ubuntu-24.04
     steps:
@@ -318,6 +349,7 @@ jobs:
           CONTENT: ${{ needs.content-tool-tests.result }}
           STATIC: ${{ needs.static-analysis-and-wasm.result }}
           NATIVE: ${{ needs.native-multicore.result }}
+          OPENVERSE: ${{ needs.openverse-live-smoke.result }}
           ANDROID: ${{ needs.android-release.result }}
         shell: bash
         run: |
@@ -331,9 +363,10 @@ jobs:
             echo "| Bundled-content tests | $CONTENT |"
             echo "| Formatting, strict Clippy and WASM | $STATIC |"
             echo "| Windows/macOS multicore parity | $NATIVE |"
+            echo "| Live Openverse audio search and preview decode | $OPENVERSE |"
             echo "| Signed Android release APKs | $ANDROID |"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$PREPARE" != success || "$WORKSPACE" != success || "$FOCUSED" != success || "$CONTENT" != success || "$STATIC" != success || "$NATIVE" != success || "$ANDROID" != success ]]; then
+          if [[ "$PREPARE" != success || "$WORKSPACE" != success || "$FOCUSED" != success || "$CONTENT" != success || "$STATIC" != success || "$NATIVE" != success || "$OPENVERSE" != success || "$ANDROID" != success ]]; then
             echo "::error::At least one validation or release stage did not succeed. Inspect all job logs."
             exit 1
           fi

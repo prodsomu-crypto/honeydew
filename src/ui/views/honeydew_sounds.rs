@@ -651,6 +651,26 @@ pub(crate) fn show_in_panel(
         ui.label("Online catalogue search is not enabled in this build. Your installed and imported sounds remain available.");
     }
 
+    // Keep provider errors and empty-result explanations visible on compact phone layouts.
+    // Previously this status was placed after the entire result list and could be below the fold.
+    if !state.status.trim().is_empty() {
+        let status_lower = state.status.to_ascii_lowercase();
+        let color = if status_lower.contains("failed")
+            || status_lower.contains("stopped unexpectedly")
+            || status_lower.contains("could not")
+        {
+            ui.visuals().error_fg_color
+        } else if status_lower.contains("no sounds")
+            || status_lower.contains("none passed")
+            || status_lower.contains("no results")
+        {
+            ui.visuals().warn_fg_color
+        } else {
+            ui.visuals().text_color()
+        };
+        ui.colored_label(color, &state.status);
+    }
+
     ui.horizontal_wrapped(|ui| {
         for (label, category) in [
             ("All", None),
@@ -860,7 +880,6 @@ pub(crate) fn show_in_panel(
     }
 
     ui.separator();
-    ui.label(&state.status);
     ui.horizontal(|ui| {
         ui.label(format!(
             "Page {} · {} provider results",
@@ -951,5 +970,64 @@ mod matching_tests {
         assert!(key_root_matches_project("B major", -1));
         assert!(key_root_matches_project("Possible C# minor", 1));
         assert!(!key_root_matches_project("D major", 1));
+    }
+}
+
+
+#[cfg(all(test, not(any(target_arch = "wasm32", target_os = "ios"))))]
+mod live_openverse_tests {
+    use super::*;
+
+    fn assert_live_search_and_preview_decodes(query: &str) {
+        let (total, scanned, assets) =
+            fetch_search(Provider::Openverse, query, "", 1)
+                .unwrap_or_else(|error| {
+                    panic!("Openverse live search for {query:?} failed: {error}");
+                });
+
+        eprintln!(
+            "Openverse smoke query={query:?}: provider_total={total}, scanned={scanned}, reusable={}",
+            assets.len()
+        );
+
+        assert!(
+            scanned > 0,
+            "Openverse returned no raw audio results for {query:?}; provider_total={total}"
+        );
+        assert!(
+            !assets.is_empty(),
+            "Openverse returned {scanned} raw results for {query:?}, but none passed Honeydew's licence/URL checks"
+        );
+
+        let asset = &assets[0];
+        let preview = fetch_download(asset, false, "").unwrap_or_else(|error| {
+            panic!(
+                "Openverse search returned an asset for {query:?}, but its preview failed to download/decode: {error}"
+            );
+        });
+        assert!(
+            !preview.bytes.is_empty() && preview.sample.frames() > 0,
+            "Openverse preview for {query:?} downloaded but decoded to no audio frames"
+        );
+        eprintln!(
+            "Openverse smoke preview decoded: title={:?}, bytes={}, frames={}, format={}",
+            asset.title,
+            preview.bytes.len(),
+            preview.sample.frames(),
+            preview.extension
+        );
+    }
+
+    // These live tests are run explicitly by the release workflow, not by offline developer test runs.
+    #[test]
+    #[ignore = "requires the live Openverse audio API"]
+    fn live_openverse_kick_search_returns_decodable_audio() {
+        assert_live_search_and_preview_decodes("kick drum");
+    }
+
+    #[test]
+    #[ignore = "requires the live Openverse audio API"]
+    fn live_openverse_snare_search_returns_decodable_audio() {
+        assert_live_search_and_preview_decodes("snare drum");
     }
 }

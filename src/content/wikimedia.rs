@@ -148,13 +148,13 @@ fn normalize_license(value: &str) -> Option<String> {
     } else if value.contains("creativecommons.org/publicdomain/mark") || value.contains("public domain mark") {
         ("PDM", None)
     } else if value.contains("/by-nc-sa/") || value.starts_with("cc by-nc-sa") || value.starts_with("cc-by-nc-sa") {
-        ("CC-BY-NC-SA", Some("4.0"))
+        ("CC-BY-NC-SA", license_version(&value))
     } else if value.contains("/by-nc/") || value.starts_with("cc by-nc") || value.starts_with("cc-by-nc") {
-        ("CC-BY-NC", Some("4.0"))
+        ("CC-BY-NC", license_version(&value))
     } else if value.contains("/by-sa/") || value.starts_with("cc by-sa") || value.starts_with("cc-by-sa") {
-        ("CC-BY-SA", Some("4.0"))
+        ("CC-BY-SA", license_version(&value))
     } else if value.contains("/by/") || value.starts_with("cc by") || value.starts_with("cc-by") {
-        ("CC-BY", Some("4.0"))
+        ("CC-BY", license_version(&value))
     } else {
         return None;
     };
@@ -164,6 +164,12 @@ fn normalize_license(value: &str) -> Option<String> {
         (p, Some(v)) => format!("{p}-{v}"),
         (p, None) => p.to_owned(),
     })
+}
+
+fn license_version(value: &str) -> Option<&'static str> {
+    if value.contains("2.0") { Some("2.0") }
+    else if value.contains("3.0") { Some("3.0") }
+    else { Some("4.0") }
 }
 
 fn trusted_host(url: &str, expected: &str) -> bool {

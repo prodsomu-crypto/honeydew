@@ -3,7 +3,7 @@
 # Deliberately avoid set -e: a failed command must not skip later checks.
 set -uo pipefail
 
-LOG_DIR="\${RUNNER_TEMP:-\${TMPDIR:-/tmp}}/honeydew-aggregate"
+LOG_DIR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/honeydew-aggregate"
 mkdir -p "$LOG_DIR"
 
 declare -a LABELS=()
@@ -33,6 +33,7 @@ run_check() {
     LOGS+=("$log")
 }
 
+run_check "Aggregate script shell syntax" "shell-syntax" bash -n tools/ci/aggregate-tests.sh
 run_check "Rust formatting" "format" cargo fmt --all -- --check
 run_check "Workspace compile (all targets)" "workspace-check" cargo check --workspace --all-targets --locked
 run_check "Audio crate unit tests" "audio-unit" cargo test --no-fail-fast -p honeydew-audio --lib --locked -- --test-threads=1
@@ -49,36 +50,36 @@ failed=0
     echo
     echo "| Validation group | Result | Exit code |"
     echo "|---|---:|---:|"
-    for i in "\${!LABELS[@]}"; do
-        if [[ "\${STATUSES[$i]}" -eq 0 ]]; then
+    for i in "${!LABELS[@]}"; do
+        if [[ "${STATUSES[$i]}" -eq 0 ]]; then
             result="PASS"
         else
             result="FAIL"
             failed=$((failed + 1))
         fi
-        echo "| \${LABELS[$i]} | $result | \${STATUSES[$i]} |"
+        echo "| ${LABELS[$i]} | $result | ${STATUSES[$i]} |"
     done
     echo
-    echo "**Failed groups: $failed / \${#LABELS[@]}**"
+    echo "**Failed groups: $failed / ${#LABELS[@]}**"
     echo "Full logs are attached as the aggregate-validation-logs artifact."
-} >> "\${GITHUB_STEP_SUMMARY:-/dev/null}"
+} >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
 if [[ "$failed" -gt 0 ]]; then
     echo
     echo "================ ALL VALIDATION FAILURES ================"
-    for i in "\${!LABELS[@]}"; do
-        if [[ "\${STATUSES[$i]}" -ne 0 ]]; then
+    for i in "${!LABELS[@]}"; do
+        if [[ "${STATUSES[$i]}" -ne 0 ]]; then
             echo
-            echo "===== \${LABELS[$i]} (exit \${STATUSES[$i]}) ====="
-            grep -nE '(^error:|error\\[|FAILED|failures:|test result:|could not compile|warning:)' "\${LOGS[$i]}" || {
+            echo "===== ${LABELS[$i]} (exit ${STATUSES[$i]}) ====="
+            grep -nE '(^error:|error\[|FAILED|failures:|test result:|could not compile|warning:)' "${LOGS[$i]}" || {
                 echo "No standard diagnostic marker found; final log output:"
-                tail -n 100 "\${LOGS[$i]}"
+                tail -n 100 "${LOGS[$i]}"
             }
-            echo "Complete log: \${LOGS[$i]}"
+            echo "Complete log: ${LOGS[$i]}"
         fi
     done
     echo "========================================================="
     exit 1
 fi
 
-echo "All \${#LABELS[@]} aggregate validation groups passed."
+echo "All ${#LABELS[@]} aggregate validation groups passed."

@@ -180,8 +180,9 @@ fn trusted_host(url: &str, expected: &str) -> bool {
 }
 fn is_audio_mime(mime: &str) -> bool {
     matches!(mime.to_ascii_lowercase().as_str(),
-        "audio/wav" | "audio/x-wav" | "audio/flac" | "audio/x-flac" |
-        "audio/ogg" | "audio/mpeg" | "audio/mp3" | "audio/aiff" | "audio/x-aiff")
+        "audio/wav" | "audio/x-wav" | "audio/wave" | "audio/flac" | "audio/x-flac" |
+        "audio/ogg" | "application/ogg" | "audio/vorbis" | "audio/x-vorbis+ogg" |
+        "audio/mpeg" | "audio/mp3" | "audio/aiff" | "audio/x-aiff")
 }
 fn clean_html(value: &str) -> String {
     let mut out = String::with_capacity(value.len());

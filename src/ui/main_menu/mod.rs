@@ -203,9 +203,9 @@ pub const HELP_LINKS: [(&str, &str); 2] = [
     ),
 ];
 
-/// The Help menu at `at`: What's new (0), Honeydew Sounds (1), then [`HELP_LINKS`].
+/// The Help menu at `at`: What's new (0), then [`HELP_LINKS`].
 fn help_menu(ctx: &eframe::egui::Context, cx: &UiCtx, id: Id, at: Pos2) -> PopupResult<usize> {
-    let labels = ["What's new", "Honeydew Sounds"]
+    let labels = ["What's new"]
         .into_iter()
         .chain(HELP_LINKS.iter().map(|l| l.0));
     let items: Vec<PopupItem<usize>> = (labels.enumerate())
@@ -454,8 +454,7 @@ impl MainMenu {
             }
             match picked.selected {
                 Some(0) => action = Some(MainMenuAction::WhatsNew),
-                Some(1) => self.tab = Tab::Sounds,
-                Some(i) => action = Some(MainMenuAction::OpenLink(HELP_LINKS[i - 2].1.into())),
+                Some(i) => action = Some(MainMenuAction::OpenLink(HELP_LINKS[i - 1].1.into())),
                 None => {}
             }
         }

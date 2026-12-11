@@ -407,7 +407,16 @@ fn fetch_ccmixter(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>
     )?;
     let xml = std::str::from_utf8(&bytes)
         .map_err(|e| format!("ccMixter returned invalid UTF-8 XML: {e}"))?;
-    crate::content::ccmixter::parse_feed(xml)
+    let (reported_total, scanned, assets) = crate::content::ccmixter::parse_feed(xml)?;
+    // The Sample Pool RSS/Atom feed often omits a global count. Treat a full page as
+    // evidence that another page may exist, while a short page ends pagination.
+    let offset = u64::from(page.saturating_sub(1)) * u64::from(SEARCH_PAGE_SIZE);
+    let inferred_total = if scanned >= usize::from(SEARCH_PAGE_SIZE) {
+        offset + u64::from(SEARCH_PAGE_SIZE) + 1
+    } else {
+        offset + scanned as u64
+    };
+    Ok((reported_total.max(inferred_total), scanned, assets))
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]

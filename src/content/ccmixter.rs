@@ -1,0 +1,221 @@
+//! ccMixter searchable-upload adapter. Only explicit CC/public-domain licences and direct media enclosures are admitted.
+use super::sounds::{category_from_tags, SoundAsset};
+
+pub const SEARCH_ENDPOINT: &str = "https://ccmixter.org/query";
+
+pub fn search_url(query: &str, page: u32, page_size: u8) -> String {
+    format!(
+        "{SEARCH_ENDPOINT}?type=all&search={}&f=rss&t=search_uploads&limit={}&offset={}",
+        encode_query(query.trim()),
+        page_size.clamp(1, 20),
+        page.saturating_sub(1) * u32::from(page_size.clamp(1, 20))
+    )
+}
+
+fn encode_query(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+pub fn parse_feed(xml: &str) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+    if !xml.trim_start().starts_with("<?xml") && !xml.contains("<rss") && !xml.contains("<feed") {
+        return Err("ccMixter returned a response that is not an RSS/Atom feed.".into());
+    }
+    let mut assets = Vec::new();
+    let mut scanned = 0usize;
+    for item in xml.split("</item>").filter(|s| s.contains("<item")) {
+        scanned += 1;
+        if let Some(asset) = parse_item(item) {
+            assets.push(asset);
+        }
+    }
+    if scanned == 0 {
+        for item in xml.split("</entry>").filter(|s| s.contains("<entry")) {
+            scanned += 1;
+            if let Some(asset) = parse_item(item) {
+                assets.push(asset);
+            }
+        }
+    }
+    let total = find_tag(xml, &["total", "opensearch:totalresults"])
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(scanned as u64);
+    Ok((total, scanned, assets))
+}
+
+fn parse_item(block: &str) -> Option<SoundAsset> {
+    let title = find_tag(block, &["title"])?;
+    let page_url = find_tag(block, &["link", "guid", "id"])?;
+    let download_url = find_attribute(block, &["enclosure", "media:content", "content"], "url")?;
+    let license_raw = find_license_url(block)?;
+    let license_id = normalize_license(&license_raw)?;
+    if !trusted_ccmixter_url(&page_url) || !trusted_ccmixter_url(&download_url) {
+        return None;
+    }
+    let creator = find_tag(block, &["dc:creator", "creator", "author"])
+        .unwrap_or_else(|| "Unknown creator".into());
+    let description = find_tag(block, &["description", "summary"]).unwrap_or_default();
+    let tags = if description.is_empty() {
+        Vec::new()
+    } else {
+        vec![description.chars().take(80).collect()]
+    };
+    let attribution = find_tag(block, &["cc:license", "license"]);
+    let asset = SoundAsset {
+        id: format!("ccmixter:{}", stable_id(&page_url)),
+        title,
+        creator,
+        category: category_from_tags(&tags),
+        duration_seconds: None,
+        sample_rate: None,
+        page_url,
+        download_url,
+        license_id,
+        license_url: Some(secure_url(&license_raw)),
+        attribution,
+        tags,
+    };
+    asset.is_downloadable().then_some(asset)
+}
+
+fn find_tag(block: &str, names: &[&str]) -> Option<String> {
+    for name in names {
+        let prefix = format!("<{name}");
+        let Some(start) = block.find(&prefix) else { continue; };
+        let Some(open_end) = block[start..].find('>').map(|n| n + start + 1) else { continue; };
+        let close = format!("</{name}>");
+        let Some(end) = block[open_end..].find(&close).map(|n| n + open_end) else { continue; };
+        let value = block[open_end..end].trim();
+        if !value.is_empty() {
+            return Some(xml_unescape(value));
+        }
+    }
+    None
+}
+
+fn find_attribute(block: &str, tags: &[&str], attribute: &str) -> Option<String> {
+    for tag in tags {
+        let needle = format!("<{tag}");
+        let Some(start) = block.find(&needle) else { continue; };
+        let Some(end) = block[start..].find('>').map(|n| n + start) else { continue; };
+        let open = &block[start..=end];
+        let attr = format!("{attribute}=");
+        let Some(at) = open.find(&attr).map(|n| n + attr.len()) else { continue; };
+        let Some(quote) = open.as_bytes().get(at).copied() else { continue; };
+        if quote != b'\\'' && quote != b'"' { continue; }
+        let rest = &open[at + 1..];
+        let Some(stop) = rest.find(quote as char) else { continue; };
+        return Some(xml_unescape(&rest[..stop]));
+    }
+    None
+}
+
+fn find_license_url(block: &str) -> Option<String> {
+    if let Some(value) = find_attribute(block, &["cc:license", "license"], "rdf:resource") {
+        return Some(value);
+    }
+    if let Some(value) = find_tag(block, &["cc:license", "license", "rights"]) {
+        if value.contains("creativecommons.org") || value.contains("publicdomain") {
+            return Some(value);
+        }
+    }
+    for prefix in [
+        "https://creativecommons.org/licenses/",
+        "http://creativecommons.org/licenses/",
+        "https://creativecommons.org/publicdomain/zero/",
+        "http://creativecommons.org/publicdomain/zero/",
+    ] {
+        if let Some(start) = block.find(prefix) {
+            let rest = &block[start..];
+            let end = rest.find(['"', '\'', '<', ' ', '&']).unwrap_or(rest.len());
+            return Some(rest[..end].to_owned());
+        }
+    }
+    None
+}
+
+fn normalize_license(value: &str) -> Option<String> {
+    let value = value.trim().to_ascii_lowercase();
+    let prefix = if value.contains("publicdomain/zero") || value == "cc0" {
+        "CC0"
+    } else if value.contains("publicdomain/mark") || value.contains("public domain mark") {
+        "PDM"
+    } else if value.contains("/by-nc-sa/") || value.contains("cc-by-nc-sa") {
+        "CC-BY-NC-SA"
+    } else if value.contains("/by-nc/") || value.contains("cc-by-nc") {
+        "CC-BY-NC"
+    } else if value.contains("/by-sa/") || value.contains("cc-by-sa") {
+        "CC-BY-SA"
+    } else if value.contains("/by/") || value.contains("cc-by") {
+        "CC-BY"
+    } else {
+        return None;
+    };
+    if prefix == "CC0" { Some("CC0-1.0".into()) }
+    else if prefix == "PDM" { Some("PDM".into()) }
+    else {
+        let version = if value.contains("2.0") { "2.0" } else if value.contains("3.0") { "3.0" } else { "4.0" };
+        Some(format!("{prefix}-{version}"))
+    }
+}
+
+fn secure_url(url: &str) -> String {
+    url.replace("http://", "https://")
+}
+
+fn trusted_ccmixter_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://") else { return false; };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default().to_ascii_lowercase();
+    host == "ccmixter.org" || host.ends_with(".ccmixter.org")
+}
+
+fn stable_id(url: &str) -> String {
+    let path = url.strip_prefix("https://ccmixter.org/").unwrap_or(url);
+    let clean = path.chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .take(120).collect::<String>();
+    if clean.is_empty() { "sound".into() } else { clean }
+}
+
+fn xml_unescape(s: &str) -> String {
+    s.replace("&amp;", "&").replace("&quot;", "\"")
+        .replace("&apos;", "'").replace("&#39;", "'")
+        .replace("&lt;", "<").replace("&gt;", ">")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_url_uses_query_api_and_pagination() {
+        let url = search_url("piano & tape", 2, 20);
+        assert!(url.contains("t=search_uploads"));
+        assert!(url.contains("piano%20%26%20tape"));
+        assert!(url.contains("offset=20"));
+    }
+    #[test]
+    fn parses_enclosed_cc_audio_and_preserves_attribution() {
+        let xml = r#"<?xml version="1.0"?><rss><channel><item><title>Warm Keys</title><link>https://ccmixter.org/files/maker/123</link><guid>https://ccmixter.org/files/maker/123</guid><dc:creator>maker</dc:creator><enclosure url="https://ccmixter.org/content/maker/123.mp3" type="audio/mpeg"/><cc:license rdf:resource="http://creativecommons.org/licenses/by/4.0/"/></item></channel></rss>"#;
+        let (total, scanned, assets) = parse_feed(xml).unwrap();
+        assert_eq!((total, scanned, assets.len()), (1, 1, 1));
+        assert!(assets[0].id.starts_with("ccmixter:"));
+        assert_eq!(assets[0].license_id, "CC-BY-4.0");
+        assert!(assets[0].attribution_text().unwrap().contains("maker"));
+    }
+    #[test]
+    fn skips_unlicensed_unsupported_and_untrusted_feed_entries() {
+        let bad = r#"<?xml version="1.0"?><rss><channel><item><title>x</title><link>https://ccmixter.org/files/x/1</link><enclosure url="https://ccmixter.org/x.mp3"/><cc:license rdf:resource="https://creativecommons.org/licenses/by-nd/4.0/"/></item></channel></rss>"#;
+        assert!(parse_feed(bad).unwrap().2.is_empty());
+        let untrusted = r#"<?xml version="1.0"?><rss><channel><item><title>x</title><link>https://evil.test/x</link><enclosure url="https://evil.test/x.mp3"/><cc:license rdf:resource="https://creativecommons.org/licenses/by/4.0/"/></item></channel></rss>"#;
+        assert!(parse_feed(untrusted).unwrap().2.is_empty());
+    }
+}

@@ -16,63 +16,84 @@ pub enum Category {
     Textures,
 }
 
-/// Licences accepted for a personal-use sound catalogue. Non-commercial use is permitted by the app's
-/// personal-use policy; no-derivatives licences remain excluded because they can conflict with normal DAW editing.
+/// Licences accepted for a personal-use sound catalogue. Non-commercial use is permitted for
+/// personal projects; ShareAlike terms are surfaced to the user, and no-derivatives licences remain excluded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SoundLicense {
     Cc0,
+    Pdm,
     CcBy,
+    CcBySa,
     CcByNc,
+    CcByNcSa,
 }
 
 impl SoundLicense {
     pub fn parse(value: &str) -> Option<Self> {
         let value = value.trim().trim_end_matches('/').to_ascii_lowercase();
         match value.as_str() {
-            "cc0"
-            | "cc0-1.0"
+            "cc0" | "cc0-1.0"
             | "https://creativecommons.org/publicdomain/zero/1.0"
             | "http://creativecommons.org/publicdomain/zero/1.0" => Some(Self::Cc0),
-            "cc-by"
-            | "cc-by-2.0"
-            | "cc-by-3.0"
-            | "cc-by-4.0"
+            "pdm" | "public-domain-mark" | "publicdomainmark"
+            | "https://creativecommons.org/publicdomain/mark/1.0"
+            | "http://creativecommons.org/publicdomain/mark/1.0" => Some(Self::Pdm),
+            "cc-by" | "cc-by-2.0" | "cc-by-3.0" | "cc-by-4.0"
             | "https://creativecommons.org/licenses/by/2.0"
             | "https://creativecommons.org/licenses/by/3.0"
             | "https://creativecommons.org/licenses/by/4.0"
             | "http://creativecommons.org/licenses/by/2.0"
             | "http://creativecommons.org/licenses/by/3.0"
             | "http://creativecommons.org/licenses/by/4.0" => Some(Self::CcBy),
-            "cc-by-nc"
-            | "cc-by-nc-2.0"
-            | "cc-by-nc-3.0"
-            | "cc-by-nc-4.0"
+            "cc-by-sa" | "cc-by-sa-2.0" | "cc-by-sa-3.0" | "cc-by-sa-4.0"
+            | "https://creativecommons.org/licenses/by-sa/2.0"
+            | "https://creativecommons.org/licenses/by-sa/3.0"
+            | "https://creativecommons.org/licenses/by-sa/4.0"
+            | "http://creativecommons.org/licenses/by-sa/2.0"
+            | "http://creativecommons.org/licenses/by-sa/3.0"
+            | "http://creativecommons.org/licenses/by-sa/4.0" => Some(Self::CcBySa),
+            "cc-by-nc" | "cc-by-nc-2.0" | "cc-by-nc-3.0" | "cc-by-nc-4.0"
             | "https://creativecommons.org/licenses/by-nc/2.0"
             | "https://creativecommons.org/licenses/by-nc/3.0"
             | "https://creativecommons.org/licenses/by-nc/4.0"
             | "http://creativecommons.org/licenses/by-nc/2.0"
             | "http://creativecommons.org/licenses/by-nc/3.0"
             | "http://creativecommons.org/licenses/by-nc/4.0" => Some(Self::CcByNc),
+            "cc-by-nc-sa" | "cc-by-nc-sa-2.0" | "cc-by-nc-sa-3.0" | "cc-by-nc-sa-4.0"
+            | "https://creativecommons.org/licenses/by-nc-sa/2.0"
+            | "https://creativecommons.org/licenses/by-nc-sa/3.0"
+            | "https://creativecommons.org/licenses/by-nc-sa/4.0"
+            | "http://creativecommons.org/licenses/by-nc-sa/2.0"
+            | "http://creativecommons.org/licenses/by-nc-sa/3.0"
+            | "http://creativecommons.org/licenses/by-nc-sa/4.0" => Some(Self::CcByNcSa),
             _ => None,
         }
     }
 
     pub fn requires_attribution(self) -> bool {
-        matches!(self, Self::CcBy | Self::CcByNc)
+        matches!(self, Self::CcBy | Self::CcBySa | Self::CcByNc | Self::CcByNcSa)
     }
 
     /// Whether the asset must only be used for non-commercial purposes.
     pub fn is_non_commercial(self) -> bool {
-        matches!(self, Self::CcByNc)
+        matches!(self, Self::CcByNc | Self::CcByNcSa)
+    }
+
+    /// Whether adaptations must be shared under the same or a compatible licence.
+    pub fn is_share_alike(self) -> bool {
+        matches!(self, Self::CcBySa | Self::CcByNcSa)
     }
 
     /// A short, human-readable label for result rows and download confirmations.
     pub fn label(self) -> &'static str {
         match self {
             Self::Cc0 => "CC0",
+            Self::Pdm => "PDM · Public domain",
             Self::CcBy => "CC BY",
+            Self::CcBySa => "CC BY-SA",
             Self::CcByNc => "CC BY-NC · personal use",
+            Self::CcByNcSa => "CC BY-NC-SA · personal use",
         }
     }
 }
@@ -112,10 +133,10 @@ impl SoundAsset {
         if self.id.is_empty() || self.id.len() > 160 || !self.id.is_ascii() {
             return Err("invalid asset id");
         }
-        if self.title.trim().is_empty() || self.title.len() > 512 {
+        if self.title.trim().is_empty() || self.title.len() > 2_048 {
             return Err("invalid title");
         }
-        if self.creator.trim().is_empty() || self.creator.len() > 256 {
+        if self.creator.trim().is_empty() || self.creator.len() > 2_048 {
             return Err("invalid creator");
         }
         if !https_url(&self.page_url) || !https_url(&self.download_url) {
@@ -216,6 +237,15 @@ mod tests {
             asset("https://creativecommons.org/licenses/by-nc/4.0/").accepted_license(),
             Some(SoundLicense::CcByNc)
         );
+        assert_eq!(asset("PDM").accepted_license(), Some(SoundLicense::Pdm));
+        assert_eq!(
+            asset("https://creativecommons.org/licenses/by-sa/4.0/").accepted_license(),
+            Some(SoundLicense::CcBySa)
+        );
+        assert_eq!(
+            asset("CC-BY-NC-SA-4.0").accepted_license(),
+            Some(SoundLicense::CcByNcSa)
+        );
         assert_eq!(
             asset("CC-BY-NC").accepted_license(),
             Some(SoundLicense::CcByNc)
@@ -227,9 +257,13 @@ mod tests {
                 .contains("Example creator")
         );
         assert!(SoundLicense::CcByNc.is_non_commercial());
+        assert!(SoundLicense::CcByNcSa.is_non_commercial());
         assert_eq!(SoundLicense::CcByNc.label(), "CC BY-NC · personal use");
+        assert!(SoundLicense::CcBySa.is_share_alike());
+        assert!(SoundLicense::CcByNcSa.is_share_alike());
         assert!(!SoundLicense::CcBy.is_non_commercial());
         assert!(!asset("CC-BY-ND").is_downloadable());
+        assert!(!asset("CC-BY-NC-ND-4.0").is_downloadable());
     }
 
     #[test]
@@ -240,6 +274,10 @@ mod tests {
         let mut item = asset("CC0");
         item.duration_seconds = Some(f32::NAN);
         assert_eq!(item.validate(), Err("invalid duration"));
+        let mut long_but_valid = asset("CC0");
+        long_but_valid.title = "t".repeat(2_000);
+        long_but_valid.creator = "c".repeat(2_000);
+        assert!(long_but_valid.validate().is_ok());
     }
 
     #[test]

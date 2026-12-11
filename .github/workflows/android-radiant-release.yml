@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/radiant-effects-track-freeze
+      - build/old-android-release-after-search-fix-2026-12-11
     paths:
       - 'crates/audio/**'
       - 'vendor/radiant-adapter/**'

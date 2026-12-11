@@ -145,6 +145,15 @@ fn find_license_url(block: &str) -> Option<String> {
     if let Some(value) = find_attribute(block, &["cc:license", "license"], "rdf:resource") {
         return Some(value);
     }
+    for open in block.split("<link").skip(1) {
+        let Some(end) = open.find('>') else { continue; };
+        let tag = &open[..end];
+        if attribute_value(tag, "rel").as_deref() == Some("license") {
+            if let Some(href) = attribute_value(tag, "href") {
+                return Some(xml_unescape(&href));
+            }
+        }
+    }
     if let Some(value) = find_tag(block, &["cc:license", "license", "rights"]) {
         if value.contains("creativecommons.org") || value.contains("publicdomain") {
             return Some(value);
@@ -223,9 +232,19 @@ fn xml_unescape(s: &str) -> String {
     let value = trimmed.strip_prefix("<![CDATA[")
         .and_then(|inner| inner.strip_suffix("]]>"))
         .unwrap_or(trimmed);
-    value.replace("&amp;", "&").replace("&quot;", "\"")
+    let mut clean = String::with_capacity(value.len());
+    let mut in_tag = false;
+    for ch in value.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => clean.push(ch),
+            _ => {}
+        }
+    }
+    clean.replace("&amp;", "&").replace("&quot;", "\"")
         .replace("&apos;", "'").replace("&#39;", "'")
-        .replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&lt;", "<").replace("&gt;", ">").trim().to_owned()
 }
 
 #[cfg(test)]
@@ -253,8 +272,10 @@ mod tests {
         let atom = r#"<?xml version="1.0"?><feed><entry><title><![CDATA[Soft Piano]]></title><id>https://ccmixter.org/files/artist/55</id><author><name>Maker</name></author><link rel="enclosure" href="http://ccmixter.org/content/artist/55.mp3"/><link rel="license" href="https://creativecommons.org/licenses/by/4.0/"/><rights>CC BY</rights></entry></feed>"#;
         let (_, scanned, assets) = parse_feed(atom).unwrap();
         assert_eq!(scanned, 1);
-        // The feed does not expose a recognized license tag in this fixture, so it is rejected safely.
-        assert!(assets.is_empty());
+        assert_eq!(assets.len(), 1);
+        assert_eq!(assets[0].title, "Soft Piano");
+        assert_eq!(assets[0].creator, "Maker");
+        assert_eq!(assets[0].download_url, "https://ccmixter.org/content/artist/55.mp3");
     }
     #[test]
     fn skips_unlicensed_unsupported_and_untrusted_feed_entries() {

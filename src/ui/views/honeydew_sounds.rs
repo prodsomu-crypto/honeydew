@@ -7,13 +7,14 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use eframe::egui;
-use honeydew_audio::device::AudioCommand;
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+use honeydew_audio::device::AudioCommand;
 use super::sample_picker;
 use crate::audio_link::AudioLink;
+use crate::content::sounds::{Category, SoundAsset};
 use crate::project_files::ProjectFiles;
 use crate::ui::UiCtx;
-use crate::content::sounds::{Category, SoundAsset};
 use crate::ui::preset_picker::{PickerAction, PresetPicker};
 
 const SEARCH_PAGE_SIZE: u8 = 30;
@@ -50,7 +51,7 @@ pub struct State {
     status: String,
     local_browser: bool,
     local_picker: Option<PresetPicker>,
-    local_loading: Option<(PathBuf, Receiver<sample_picker::Decoded>)>,
+    local_loading: Option<(PathBuf, sample_picker::Decoding)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     api_key: String,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -78,7 +79,7 @@ impl State {
         }
     }
 
-    pub(super) fn leave(&mut self, files: &mut ProjectFiles, audio: &mut AudioLink) {
+    pub(super) fn leave(&mut self, _files: &mut ProjectFiles, audio: &mut AudioLink) {
         self.stop_sample(audio);
         self.close_local(files, audio);
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -88,7 +89,7 @@ impl State {
         }
     }
 
-    fn close_local(&mut self, files: &mut ProjectFiles, audio: &mut AudioLink) {
+    fn close_local(&mut self, _files: &mut ProjectFiles, audio: &mut AudioLink) {
         if let Some(picker) = &mut self.local_picker {
             picker.closing();
             sample_picker::preview(picker, audio);
@@ -98,12 +99,12 @@ impl State {
         self.local_browser = false;
     }
 
-    fn poll_local(&mut self, files: &mut ProjectFiles, audio: &mut AudioLink) {
+    fn poll_local(&mut self, _files: &mut ProjectFiles, audio: &mut AudioLink) {
         // Existing local sample picks use the same worker decode and waveform preview as Honeydew's other pickers.
         let local_result = self
             .local_loading
             .as_ref()
-            .map(|(_, receiver)| receiver.try_recv());
+            .map(|(_, decoding)| decoding.done());
         if let Some(result) = local_result {
             match result {
                 Ok(decoded) => {
@@ -383,7 +384,10 @@ pub fn show_in_panel(
     }
 
     ui.horizontal_wrapped(|ui| {
-        ui.label(egui::RichText::new("Find sounds. Preview them. Bring them into your project.").strong());
+        ui.label(
+            egui::RichText::new("Find sounds. Preview them. Bring them into your project.")
+                .strong(),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Browse installed sounds").clicked() {
                 state.stop_sample(audio);
@@ -432,7 +436,15 @@ pub fn show_in_panel(
             );
             crate::android_text::edit(&mut query_edit, &mut state.query, 256);
             let searching = state.search.is_some();
-            if ui.add_enabled(!searching && !state.query.trim().is_empty() && !state.api_key.trim().is_empty(), egui::Button::new(if searching { "Searching…" } else { "Search" })).clicked() {
+            if ui
+                .add_enabled(
+                    !searching
+                        && !state.query.trim().is_empty()
+                        && !state.api_key.trim().is_empty(),
+                    egui::Button::new(if searching { "Searching…" } else { "Search" }),
+                )
+                .clicked()
+            {
                 state.page = 1;
                 state.begin_search();
             }
@@ -453,7 +465,10 @@ pub fn show_in_panel(
             ("FX", Some(Category::Fx)),
             ("Textures", Some(Category::Textures)),
         ] {
-            if ui.selectable_label(state.category == category, label).clicked() {
+            if ui
+                .selectable_label(state.category == category, label)
+                .clicked()
+            {
                 state.category = category;
             }
         }
@@ -489,12 +504,29 @@ pub fn show_in_panel(
         state.selected = Some(index);
     }
 
-    if let Some(asset) = state.selected.and_then(|index| state.results.get(index)).cloned() {
+    if let Some(asset) = state
+        .selected
+        .and_then(|index| state.results.get(index))
+        .cloned()
+    {
         ui.separator();
         ui.label(egui::RichText::new(&asset.title).heading());
-        ui.label(format!("{} · {} · {}", asset.creator, category_name(asset.category), asset.accepted_license().map_or("Licence unavailable", |l| l.label())));
-        if asset.accepted_license().is_some_and(|license| license.is_non_commercial()) {
-            ui.colored_label(ui.visuals().warn_fg_color, "Non-commercial licence: personal-use projects only.");
+        ui.label(format!(
+            "{} · {} · {}",
+            asset.creator,
+            category_name(asset.category),
+            asset
+                .accepted_license()
+                .map_or("Licence unavailable", |l| l.label())
+        ));
+        if asset
+            .accepted_license()
+            .is_some_and(|license| license.is_non_commercial())
+        {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                "Non-commercial licence: personal-use projects only.",
+            );
         }
         ui.horizontal_wrapped(|ui| {
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -534,11 +566,20 @@ pub fn show_in_panel(
     ui.separator();
     ui.label(&state.status);
     ui.horizontal(|ui| {
-        ui.label(format!("Page {} · {} provider results", state.page, state.total));
+        ui.label(format!(
+            "Page {} · {} provider results",
+            state.page, state.total
+        ));
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let searching = state.search.is_some();
-            if ui.add_enabled(!searching && (state.page as u64) * u64::from(SEARCH_PAGE_SIZE) < state.total, egui::Button::new("Load more")).clicked() {
+            if ui
+                .add_enabled(
+                    !searching && (state.page as u64) * u64::from(SEARCH_PAGE_SIZE) < state.total,
+                    egui::Button::new("Load more"),
+                )
+                .clicked()
+            {
                 state.page += 1;
                 state.begin_search();
             }

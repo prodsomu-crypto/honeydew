@@ -20,8 +20,8 @@ use eframe::egui::{
 use crate::APP_NAME;
 use crate::icons::{IconId, draw_icon};
 use crate::metrics::{FontSize, Metrics};
-use crate::settings::Settings;
 use crate::project_files::ProjectFiles;
+use crate::settings::Settings;
 use crate::theme::DISABLED_ALPHA;
 use crate::ui::buttons::{
     boxed_circle_button, close_x, filled_circle_button, outline_circle_button,
@@ -101,7 +101,13 @@ pub enum Tab {
 
 impl Tab {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    pub const ALL: [Tab; 5] = [Tab::Songs, Tab::Project, Tab::Settings, Tab::Updates, Tab::Sounds];
+    pub const ALL: [Tab; 5] = [
+        Tab::Songs,
+        Tab::Project,
+        Tab::Settings,
+        Tab::Updates,
+        Tab::Sounds,
+    ];
     #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
     pub const ALL: [Tab; 4] = [Tab::Songs, Tab::Project, Tab::Settings, Tab::Sounds];
 
@@ -362,7 +368,17 @@ impl MainMenu {
         (ui.painter()).rect_filled(screen, 0.0, anim::dim(c.background.to_color32(), dim));
         let slide = |x: f32| TSTransform::from_translation(vec2(x, 0.0));
         ui.with_visual_transform(slide(dx), |ui| {
-            self.panel(ui, cx, &l, id, page_dx, files, project, settings, &mut show_sounds)
+            self.panel(
+                ui,
+                cx,
+                &l,
+                id,
+                page_dx,
+                files,
+                project,
+                settings,
+                &mut show_sounds,
+            )
         })
         .inner
     }
@@ -520,10 +536,9 @@ impl MainMenu {
                 #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
                 Tab::Updates => None,
                 Tab::Sounds => {
-                    ui.scope_builder(
-                        eframe::egui::UiBuilder::new().max_rect(l.content),
-                        |ui| show_sounds(ui, files),
-                    );
+                    ui.scope_builder(eframe::egui::UiBuilder::new().max_rect(l.content), |ui| {
+                        show_sounds(ui, files)
+                    });
                     None
                 }
             })

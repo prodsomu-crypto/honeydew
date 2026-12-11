@@ -973,17 +973,15 @@ mod matching_tests {
     }
 }
 
-
 #[cfg(all(test, not(any(target_arch = "wasm32", target_os = "ios"))))]
 mod live_openverse_tests {
     use super::*;
 
     fn assert_live_search_and_preview_decodes(query: &str) {
-        let (total, scanned, assets) =
-            fetch_search(Provider::Openverse, query, "", 1)
-                .unwrap_or_else(|error| {
-                    panic!("Openverse live search for {query:?} failed: {error}");
-                });
+        let (total, scanned, assets) = fetch_search(Provider::Openverse, query, "", 1)
+            .unwrap_or_else(|error| {
+                panic!("Openverse live search for {query:?} failed: {error}");
+            });
 
         eprintln!(
             "Openverse smoke query={query:?}: provider_total={total}, scanned={scanned}, reusable={}",

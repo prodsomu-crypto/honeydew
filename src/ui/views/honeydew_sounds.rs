@@ -445,27 +445,14 @@ fn compact_error(error: &str) -> String {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_download(asset: &SoundAsset, original: bool, oauth_token: &str) -> DownloadResult {
+fn fetch_download(asset: &SoundAsset, original: bool) -> DownloadResult {
     use crate::update;
     let path = temporary_file("audio");
-    let freesound_id = asset.id.strip_prefix("freesound:");
-    let limit = if original {
-        MAX_ORIGINAL_BYTES
-    } else {
-        MAX_PREVIEW_BYTES
-    };
-    let downloaded = if original && let Some(id) = freesound_id {
-        let url = format!("https://freesound.org/apiv2/sounds/{id}/download/");
-        update::get_freesound_original(&url, &path, oauth_token, &|_| ())
-            .map_err(|err| err.to_string())
-    } else {
-        update::get_with_limit(&asset.download_url, &path, limit, &|_| ())
-            .map_err(|err| err.to_string())
-    };
+    let limit = if original { MAX_ORIGINAL_BYTES } else { MAX_PREVIEW_BYTES };
+    let downloaded = update::get_with_limit(&asset.download_url, &path, limit, &|_| ())
+        .map_err(|err| err.to_string());
     let result = downloaded.and_then(|_| {
-        let size = std::fs::metadata(&path)
-            .map_err(|err| err.to_string())?
-            .len();
+        let size = std::fs::metadata(&path).map_err(|err| err.to_string())?.len();
         if size == 0 || size > limit {
             return Err(format!(
                 "Audio file is empty or larger than {} MiB.",
@@ -479,23 +466,12 @@ fn fetch_download(asset: &SoundAsset, original: bool, oauth_token: &str) -> Down
         let sample = honeydew_audio::sample::decode(&bytes)
             .map_err(|err| format!("Honeydew could not decode this audio file: {err:?}"))?;
         let tempo_bpm = honeydew_audio::analysis::tempo::detect(&sample)
-            .map(|estimate| estimate.bpm)
-            .or(sample.meta.tempo);
-        let key =
-            honeydew_audio::analysis::key::detect(&sample, 0..sample.frames()).map(|estimate| {
-                if estimate.sure {
-                    estimate.key.name()
-                } else {
-                    format!("Possible {}", estimate.key.name())
-                }
-            });
+            .map(|estimate| estimate.bpm).or(sample.meta.tempo);
+        let key = honeydew_audio::analysis::key::detect(&sample, 0..sample.frames()).map(|estimate| {
+            if estimate.sure { estimate.key.name() } else { format!("Possible {}", estimate.key.name()) }
+        });
         Ok(DownloadReady {
-            sample,
-            bytes,
-            extension: extension.to_owned(),
-            original,
-            tempo_bpm,
-            key,
+            sample, bytes, extension: extension.to_owned(), original, tempo_bpm, key
         })
     });
     let _ = std::fs::remove_file(&path);
@@ -553,17 +529,17 @@ fn temporary_file(kind: &str) -> PathBuf {
 }
 
 fn provider_label(asset: &SoundAsset) -> String {
-    if asset.id.starts_with("freesound:") {
-        return "Freesound".into();
+    if asset.id.starts_with("wikimedia:") {
+        return "Wikimedia Commons".into();
     }
-    let source = asset
-        .tags
-        .iter()
-        .find_map(|tag| tag.strip_prefix("source:"));
-    let provider = asset
-        .tags
-        .iter()
-        .find_map(|tag| tag.strip_prefix("provider:"));
+    if asset.id.starts_with("archive:") {
+        return "Internet Archive".into();
+    }
+    if asset.id.starts_with("ccmixter:") {
+        return "ccMixter".into();
+    }
+    let source = asset.tags.iter().find_map(|tag| tag.strip_prefix("source:"));
+    let provider = asset.tags.iter().find_map(|tag| tag.strip_prefix("provider:"));
     match (source, provider) {
         (Some(source), Some(provider)) if source != provider => {
             format!("Openverse · {source} · {provider}")

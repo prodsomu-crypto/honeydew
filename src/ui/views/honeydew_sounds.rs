@@ -325,69 +325,123 @@ impl State {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_search(provider: Provider, query: &str, key: &str, page: u32) -> SearchResult {
+fn download_catalogue_response(url: &str, kind: &str, limit: u64) -> Result<Vec<u8>, String> {
     use crate::update;
-    let path = temporary_file("search");
-    let downloaded = match provider {
-        Provider::Freesound => {
-            let authorization =
-                crate::content::freesound::authorization_value(key).map_err(|err| err.to_string());
-            match authorization {
-                Ok(authorization) => update::get_with_header(
-                    &crate::content::freesound::search_url(query, page, SEARCH_PAGE_SIZE),
-                    &path,
-                    &authorization,
-                    &|_| (),
-                )
-                .map_err(|err| err.to_string()),
-                Err(err) => Err(err),
+    let path = temporary_file(kind);
+    let result = update::get_with_limit(url, &path, limit, &|_| ())
+        .map_err(|err| err.to_string())
+        .and_then(|_| {
+            let size = std::fs::metadata(&path).map_err(|err| err.to_string())?.len();
+            if size == 0 || size > limit {
+                return Err("Source returned an empty or oversized catalogue response.".into());
             }
-        }
-        Provider::Openverse => update::get_with_limit(
-            &crate::content::openverse::search_url(query, page, SEARCH_PAGE_SIZE),
-            &path,
-            4 * 1024 * 1024,
-            &|_| (),
-        )
-        .map_err(|err| err.to_string()),
-    };
-    let result = downloaded.and_then(|_| {
-        let size = std::fs::metadata(&path)
-            .map_err(|err| err.to_string())?
-            .len();
-        if size == 0 || size > 4 * 1024 * 1024 {
-            return Err("Provider returned an empty or oversized catalogue response.".into());
-        }
-        let bytes = std::fs::read(&path).map_err(|err| err.to_string())?;
-        match provider {
-            Provider::Freesound => {
-                let response: crate::content::freesound::SearchResponse =
-                    serde_json::from_slice(&bytes)
-                        .map_err(|err| format!("Could not read Freesound results: {err}"))?;
-                let scanned = response.results.len();
-                let assets = response
-                    .results
-                    .into_iter()
-                    .filter_map(|result| result.into_asset())
-                    .collect();
-                Ok((response.count, scanned, assets))
-            }
-            Provider::Openverse => {
-                let response: crate::content::openverse::SearchResponse =
-                    serde_json::from_slice(&bytes)
-                        .map_err(|err| format!("Could not read Openverse results: {err}"))?;
-                let scanned = response.results.len();
-                let assets = response
-                    .results
-                    .into_iter()
-                    .filter_map(|result| result.into_asset())
-                    .collect();
-                Ok((response.result_count, scanned, assets))
-            }
-        }
-    });
+            std::fs::read(&path).map_err(|err| err.to_string())
+        });
     let _ = std::fs::remove_file(&path);
     result
+}
+
+fn fetch_openverse(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+    let bytes = download_catalogue_response(
+        &crate::content::openverse::search_url(query, page, SEARCH_PAGE_SIZE),
+        "openverse-search", 4 * 1024 * 1024
+    )?;
+    let response: crate::content::openverse::SearchResponse = serde_json::from_slice(&bytes)
+        .map_err(|e| format!("Invalid Openverse response: {e}"))?;
+    let scanned = response.results.len();
+    let assets = response.results.into_iter().filter_map(|item| item.into_asset()).collect();
+    Ok((response.result_count, scanned, assets))
+}
+
+fn fetch_wikimedia(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+    let bytes = download_catalogue_response(
+        &crate::content::wikimedia::search_url(query, page, SEARCH_PAGE_SIZE),
+        "wikimedia-search", 6 * 1024 * 1024
+    )?;
+    crate::content::wikimedia::parse_search(&bytes)
+}
+
+fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+    let bytes = download_catalogue_response(
+        &crate::content::internet_archive::search_url(query, page, SEARCH_PAGE_SIZE),
+        "archive-search", 6 * 1024 * 1024
+    )?;
+    let (total, identifiers) = crate::content::internet_archive::parse_search(&bytes)?;
+    let scanned = identifiers.len();
+    let assets = thread::scope(|scope| {
+        let workers = identifiers.into_iter().map(|identifier| {
+            scope.spawn(move || {
+                let url = crate::content::internet_archive::metadata_url(&identifier)
+                    .ok_or_else(|| format!("Invalid Internet Archive identifier: {identifier}"))?;
+                let bytes = download_catalogue_response(&url, "archive-item", 6 * 1024 * 1024)?;
+                crate::content::internet_archive::parse_metadata(&bytes, &identifier)
+            })
+        }).collect::<Vec<_>>();
+        workers.into_iter().filter_map(|worker| match worker.join() {
+            Ok(Ok(Some(asset))) => Some(asset),
+            _ => None,
+        }).collect::<Vec<_>>()
+    });
+    Ok((total, scanned, assets))
+}
+
+fn fetch_ccmixter(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+    let bytes = download_catalogue_response(
+        &crate::content::ccmixter::search_url(query, page, SEARCH_PAGE_SIZE),
+        "ccmixter-search", 6 * 1024 * 1024
+    )?;
+    let xml = std::str::from_utf8(&bytes)
+        .map_err(|e| format!("ccMixter returned invalid UTF-8 XML: {e}"))?;
+    crate::content::ccmixter::parse_feed(xml)
+}
+
+fn fetch_search_all(query: &str, page: u32) -> Result<AggregateSearch, String> {
+    let outcomes = thread::scope(|scope| {
+        let openverse = scope.spawn(|| fetch_openverse(query, page));
+        let wikimedia = scope.spawn(|| fetch_wikimedia(query, page));
+        let archive = scope.spawn(|| fetch_internet_archive(query, page));
+        let ccmixter = scope.spawn(|| fetch_ccmixter(query, page));
+        vec![
+            (CatalogProvider::Openverse, openverse.join()),
+            (CatalogProvider::WikimediaCommons, wikimedia.join()),
+            (CatalogProvider::InternetArchive, archive.join()),
+            (CatalogProvider::CcMixter, ccmixter.join()),
+        ]
+    });
+
+    let mut reports = Vec::with_capacity(outcomes.len());
+    let mut assets = Vec::new();
+    let mut total = 0u64;
+    let mut has_more = false;
+    for (provider, outcome) in outcomes {
+        let result = outcome.unwrap_or_else(|_| Err("provider worker panicked".into()));
+        match result {
+            Ok((count, scanned, found)) => {
+                total = total.saturating_add(count);
+                has_more |= count > u64::from(page) * u64::from(SEARCH_PAGE_SIZE);
+                let accepted = found.len();
+                assets.extend(found);
+                reports.push(ProviderReport {
+                    provider, total: count, scanned, accepted, error: None
+                });
+            }
+            Err(error) => reports.push(ProviderReport {
+                provider, total: 0, scanned: 0, accepted: 0, error: Some(error)
+            }),
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    assets.retain(|asset| seen.insert(asset.id.clone()));
+    Ok(AggregateSearch { reports, assets, total, has_more })
+}
+
+fn compact_error(error: &str) -> String {
+    let clean = error.lines().next().unwrap_or(error).trim();
+    if clean.chars().count() > 72 {
+        format!("{}…", clean.chars().take(71).collect::<String>())
+    } else {
+        clean.to_owned()
+    }
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]

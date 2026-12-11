@@ -143,14 +143,9 @@ impl Rig {
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(ctx, |ui| {
-                    action = menu.show(
-                        ui,
-                        &cx,
-                        files,
-                        info,
-                        (&mut *tab, &mut *settings),
-                        |_, _| *sounds_panel_opened = true,
-                    )
+                    action = menu.show(ui, &cx, files, info, (&mut *tab, &mut *settings), |_, _| {
+                        *sounds_panel_opened = true
+                    })
                 });
         });
         self.shapes = output.shapes;
@@ -363,7 +358,10 @@ fn the_sounds_tab_is_a_top_level_page_and_invokes_its_panel() {
     let mut rig = Rig::new(Tab::Songs);
     assert_eq!(rig.click_text("SOUNDS"), None);
     assert_eq!(rig.menu.tab, Tab::Sounds);
-    assert!(rig.sounds_panel_opened, "Sounds panel callback was not invoked");
+    assert!(
+        rig.sounds_panel_opened,
+        "Sounds panel callback was not invoked"
+    );
 }
 
 #[test]
@@ -663,7 +661,10 @@ fn a_long_press_selects_and_the_bar_counts_the_selection_and_acts_on_it() {
         Some(MainMenuAction::ConfirmDelete(question.into()))
     );
     assert_eq!(rig.names(None), ["A.flm", "B.flm", "C.flm"]);
-    assert_eq!(rig.menu.delete_answered(true, &mut *rig.files.library), None);
+    assert_eq!(
+        rig.menu.delete_answered(true, &mut *rig.files.library),
+        None
+    );
     assert_eq!(rig.names(None), ["C.flm", "Recently Deleted"]);
 }
 
@@ -681,7 +682,8 @@ fn my_tracks_lists_the_renders_a_tap_previews_one_and_a_long_press_selects_it() 
     }
     let mut rig = Rig::new(Tab::Songs);
     rig.files.library = Box::new(NativeLibrary::at(tmp.0.join(SONGS_FOLDER)));
-    rig.menu.show_render(&tracks.join("Mix.wav"), &*rig.files.library);
+    rig.menu
+        .show_render(&tracks.join("Mix.wav"), &*rig.files.library);
     rig.frame(vec![]);
     assert_eq!(rig.menu.songs_folder(), Some(tracks.as_path()));
     assert!(rig.has("Mix.wav") && rig.has("Mix.MP3"));
@@ -1359,14 +1361,20 @@ fn delete_permanently_asks_first_and_removes_on_yes_only() {
         rig.pick("Delete permanently"),
         Some(MainMenuAction::ConfirmDelete("Delete 2 files?".into()))
     );
-    assert_eq!(rig.menu.delete_answered(false, &mut *rig.files.library), None);
+    assert_eq!(
+        rig.menu.delete_answered(false, &mut *rig.files.library),
+        None
+    );
     assert_eq!(
         rig.names(rig.files.library.trash().as_deref()),
         ["A.flm", "B.flm"]
     );
     rig.pick("Select all");
     rig.pick("Delete permanently");
-    assert_eq!(rig.menu.delete_answered(true, &mut *rig.files.library), None);
+    assert_eq!(
+        rig.menu.delete_answered(true, &mut *rig.files.library),
+        None
+    );
     assert!(rig.names(rig.files.library.trash().as_deref()).is_empty());
     rig.frame(vec![]);
     assert!(!rig.has("A.flm") && !rig.has("B.flm"));

@@ -13,7 +13,7 @@ pub const SEARCH_ENDPOINT: &str = "https://freesound.org/apiv2/search/";
 
 /// Fields needed to populate the browser without one API request per result.
 pub const SEARCH_FIELDS: &str =
-    "id,name,username,duration,samplerate,license,license_url,url,previews,tags";
+    "id,name,username,duration,samplerate,license,previews,tags";
 
 /// Build the public part of a Freesound search URL. Authentication is intentionally left to the caller.
 pub fn search_url(query: &str, page: u32, page_size: u8) -> String {
@@ -76,6 +76,8 @@ pub struct Previews {
     pub high_quality_mp3: Option<String>,
     #[serde(rename = "preview-lq-mp3")]
     pub low_quality_mp3: Option<String>,
+    #[serde(rename = "preview-lq-ogg")]
+    pub low_quality_ogg: Option<String>,
 }
 
 impl SoundResult {
@@ -86,6 +88,7 @@ impl SoundResult {
         let preview = [
             self.previews.high_quality_ogg,
             self.previews.high_quality_mp3,
+            self.previews.low_quality_ogg,
             self.previews.low_quality_mp3,
         ]
         .into_iter()
@@ -102,12 +105,23 @@ impl SoundResult {
             sample_rate: self.samplerate,
             page_url: format!("https://freesound.org/s/{}/", self.id),
             download_url: preview,
-            license_id: self.license,
+            license_id: normalized_license(&self.license),
             license_url: self.license_url,
             attribution: None,
             tags: self.tags,
         };
         asset.is_downloadable().then_some(asset)
+    }
+}
+
+/// Convert Freesound's API licence labels to provider-neutral Creative Commons identifiers.
+/// These are the actual values documented by the API, not licence URLs.
+fn normalized_license(value: &str) -> String {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "attribution" => "CC-BY".into(),
+        "attribution noncommercial" | "attribution non-commercial" => "CC-BY-NC".into(),
+        "creative commons 0" | "creative commons zero" => "CC0".into(),
+        _ => value.trim().to_owned(),
     }
 }
 
@@ -161,6 +175,8 @@ mod tests {
         assert!(url.contains("query=lo-fi%20kick%20%26%20snare"));
         assert!(url.contains("page=1&page_size=50"));
         assert!(url.contains("fields=id%2Cname%2Cusername"));
+        assert!(url.contains("previews"));
+        assert!(!url.contains("license_url"));
     }
 
     #[test]
@@ -168,8 +184,7 @@ mod tests {
         let json = r#"{
             "id": 42, "name": "Warm kick", "username": "maker",
             "duration": 0.8, "samplerate": 48000,
-            "license": "https://creativecommons.org/licenses/by/4.0/",
-            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+            "license": "Attribution",
             "previews": {"preview-hq-ogg": "https://cdn.freesound.org/preview/42.ogg"},
             "tags": ["kick", "drum"]
         }"#;
@@ -178,7 +193,27 @@ mod tests {
         assert_eq!(asset.id, "freesound:42");
         assert_eq!(asset.category, Category::Drums);
         assert_eq!(asset.sample_rate, Some(48_000));
+        assert_eq!(asset.license_id, "CC-BY");
         assert!(asset.attribution_text().unwrap().contains("maker"));
+    }
+
+    #[test]
+    fn maps_each_official_freesound_license_label() {
+        for (label, expected) in [
+            ("Attribution", "CC-BY"),
+            ("Attribution NonCommercial", "CC-BY-NC"),
+            ("Creative Commons 0", "CC0"),
+        ] {
+            assert_eq!(normalized_license(label), expected);
+        }
+
+        let by_nc = r#"{"id":3,"name":"Room tone","username":"maker","license":"Attribution NonCommercial","previews":{"preview-lq-ogg":"https://cdn.freesound.org/low.ogg"}}"#;
+        let asset = serde_json::from_str::<SoundResult>(by_nc)
+            .unwrap()
+            .into_asset()
+            .unwrap();
+        assert_eq!(asset.license_id, "CC-BY-NC");
+        assert!(asset.download_url.ends_with("low.ogg"));
     }
 
     #[test]

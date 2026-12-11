@@ -25,11 +25,13 @@ use crate::ui::main_menu::{SongEntry, SongLibrary};
 pub mod bundle;
 mod chord_sets;
 mod demo;
-pub mod freesound;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod install;
 pub mod kits;
+pub mod ccmixter;
+pub mod internet_archive;
 pub mod openverse;
+pub mod wikimedia;
 mod presets;
 mod samples;
 pub mod sounds;

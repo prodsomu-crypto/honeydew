@@ -21,6 +21,7 @@ use crate::APP_NAME;
 use crate::icons::{IconId, draw_icon};
 use crate::metrics::{FontSize, Metrics};
 use crate::settings::Settings;
+use crate::project_files::ProjectFiles;
 use crate::theme::DISABLED_ALPHA;
 use crate::ui::buttons::{
     boxed_circle_button, close_x, filled_circle_button, outline_circle_button,
@@ -92,15 +93,17 @@ pub enum Tab {
     Settings,
     /// In-app updates (`updates.rs`); not on the web.
     Updates,
+    /// The built-in sound catalogue.
+    Sounds,
     /// SETTINGS' theme creator ([`theme_creator`]): no cell of the tab row, which keeps SETTINGS underlined.
     ThemeCreator,
 }
 
 impl Tab {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    pub const ALL: [Tab; 4] = [Tab::Songs, Tab::Project, Tab::Settings, Tab::Updates];
+    pub const ALL: [Tab; 5] = [Tab::Songs, Tab::Project, Tab::Settings, Tab::Updates, Tab::Sounds];
     #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
-    pub const ALL: [Tab; 3] = [Tab::Songs, Tab::Project, Tab::Settings];
+    pub const ALL: [Tab; 4] = [Tab::Songs, Tab::Project, Tab::Settings, Tab::Sounds];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -108,6 +111,7 @@ impl Tab {
             Tab::Project => "PROJECT",
             Tab::Settings => "SETTINGS",
             Tab::Updates => "UPDATES",
+            Tab::Sounds => "SOUNDS",
             Tab::ThemeCreator => "THEME CREATOR",
         }
     }
@@ -184,7 +188,7 @@ pub enum MainMenuAction {
     ClearPerformance,
 }
 
-/// The Help menu's links, after `What's new`: the project's own pages.
+/// The Help menu's links, after its built-in entries: the project's own pages.
 pub const HELP_LINKS: [(&str, &str); 2] = [
     ("User manual", "https://github.com/daijro/honeydew#readme"),
     (
@@ -193,9 +197,11 @@ pub const HELP_LINKS: [(&str, &str); 2] = [
     ),
 ];
 
-/// The Help menu at `at`: `What's new` (item 0), then [`HELP_LINKS`].
+/// The Help menu at `at`: What's new (0), Honeydew Sounds (1), then [`HELP_LINKS`].
 fn help_menu(ctx: &eframe::egui::Context, cx: &UiCtx, id: Id, at: Pos2) -> PopupResult<usize> {
-    let labels = std::iter::once("What's new").chain(HELP_LINKS.iter().map(|l| l.0));
+    let labels = ["What's new", "Honeydew Sounds"]
+        .into_iter()
+        .chain(HELP_LINKS.iter().map(|l| l.0));
     let items: Vec<PopupItem<usize>> = (labels.enumerate())
         .map(|(row, label)| PopupItem::new(row, 0, row, label))
         .collect();
@@ -320,9 +326,10 @@ impl MainMenu {
         &mut self,
         ui: &mut Ui,
         cx: &UiCtx,
-        library: &mut dyn SongLibrary,
+        files: &mut ProjectFiles,
         project: &mut ProjectInfo,
         settings: (&mut SettingsTab, &mut Settings),
+        mut show_sounds: impl FnMut(&mut Ui, &mut ProjectFiles),
     ) -> Option<MainMenuAction> {
         let m = cx.m;
         let c = &cx.theme.colors;
@@ -355,7 +362,7 @@ impl MainMenu {
         (ui.painter()).rect_filled(screen, 0.0, anim::dim(c.background.to_color32(), dim));
         let slide = |x: f32| TSTransform::from_translation(vec2(x, 0.0));
         ui.with_visual_transform(slide(dx), |ui| {
-            self.panel(ui, cx, &l, id, page_dx, library, project, settings)
+            self.panel(ui, cx, &l, id, page_dx, files, project, settings, &mut show_sounds)
         })
         .inner
     }
@@ -369,9 +376,10 @@ impl MainMenu {
         l: &ShellLayout,
         id: Id,
         page_dx: f32,
-        library: &mut dyn SongLibrary,
+        files: &mut ProjectFiles,
         project: &mut ProjectInfo,
         settings: (&mut SettingsTab, &mut Settings),
+        show_sounds: &mut impl FnMut(&mut Ui, &mut ProjectFiles),
     ) -> Option<MainMenuAction> {
         let m = cx.m;
         let c = &cx.theme.colors;
@@ -428,10 +436,12 @@ impl MainMenu {
             if picked.close {
                 self.help_menu = None;
             }
-            action = picked.selected.map(|i| match i {
-                0 => MainMenuAction::WhatsNew,
-                i => MainMenuAction::OpenLink(HELP_LINKS[i - 1].1.into()),
-            });
+            match picked.selected {
+                Some(0) => action = Some(MainMenuAction::WhatsNew),
+                Some(1) => self.tab = Tab::Sounds,
+                Some(i) => action = Some(MainMenuAction::OpenLink(HELP_LINKS[i - 2].1.into())),
+                None => {}
+            }
         }
 
         // Tab row: equal cells, each label 10 pt and centred in its cell, a middle ellipsis keeping 5 tail characters
@@ -479,7 +489,7 @@ impl MainMenu {
                     // Its sort is the stored `SongBrowserOrdering`, and a pick from its menu is stored there.
                     let (_, settings) = settings;
                     self.songs.set_sort(settings.song_ordering());
-                    let action = self.songs.show(ui, cx, l.content, library);
+                    let action = self.songs.show(ui, cx, l.content, &mut *files.library);
                     settings.song_browser_ordering = self.songs.sort.id();
                     action
                 }
@@ -509,6 +519,13 @@ impl MainMenu {
                 Tab::Updates => self.updates.show(ui, cx, l.content, settings.1),
                 #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
                 Tab::Updates => None,
+                Tab::Sounds => {
+                    ui.scope_builder(
+                        eframe::egui::UiBuilder::new().max_rect(l.content),
+                        |ui| show_sounds(ui, files),
+                    );
+                    None
+                }
             })
             .inner;
         action = tab_action.or(action);

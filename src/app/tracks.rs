@@ -1211,6 +1211,7 @@ impl HoneydewApp {
             | Overlay::ModuleSamplePicker { channel, .. }
             | Overlay::InstrumentBuilder { channel, .. }
             | Overlay::LemonEditor { channel, .. }
+            | Overlay::PotionEditor { channel, .. }
             | Overlay::CcPicker(channel) => rekey(channel),
             // The clip's track.
             Overlay::ClipSamplePicker(key) | Overlay::ReplaceSamplePicker(key) => rk
@@ -1236,6 +1237,7 @@ impl HoneydewApp {
             | Overlay::MidiImport
             | Overlay::MidiPicker(_)
             | Overlay::Credits
+            | Overlay::HoneydewSounds
             | Overlay::WhatsNew
             | Overlay::Versions
             | Overlay::SectionSettings { .. } => true,

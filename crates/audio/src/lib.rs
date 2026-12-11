@@ -34,6 +34,8 @@ pub mod pitcher;
 pub mod pitcher2;
 pub mod playback;
 pub mod radiant;
+pub mod potion;
+pub mod potion_instrument;
 mod reverbs;
 pub mod sample;
 pub mod sample_edit;
@@ -50,6 +52,7 @@ pub mod transistor_bass;
 pub mod voice;
 pub mod wav_writer;
 pub mod waveshaper;
+pub mod wavetable;
 
 use biquad::{Biquad, DenormalGuard, Response, flush, flush_block};
 use comb::CombState;

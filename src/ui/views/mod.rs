@@ -49,6 +49,7 @@ pub mod tempo_editor;
 mod wrap;
 // The fine tune dialog.
 pub mod fine_tune;
+pub mod honeydew_sounds;
 // The `Sound credits` screen.
 pub mod credits;
 // The What's New dialog.
@@ -61,6 +62,8 @@ pub mod instrument_builder;
 pub mod versions;
 // A Lemon plugin's editor full screen (#68).
 pub mod lemon_editor;
+// Potion's visual wavetable editor full screen.
+pub mod potion_editor;
 // A song section's dialog (#80).
 pub mod section_settings;
 // `Import MIDI Tracks`' picker (#113).
@@ -179,6 +182,8 @@ pub enum Overlay {
     /// The editor of the built-in Lemon plugin module with instance id `module` on `channel`, full screen (#68, its rack
     /// card's full screen button).
     LemonEditor { channel: usize, module: i32 },
+    /// Potion's native visual synth workspace for module instance `module` on `channel`.
+    PotionEditor { channel: usize, module: i32 },
     /// Song section `section`'s dialog (#80: the playlist ruler's `Section…`, or a tap on its name), with its name field's
     /// text.
     SectionSettings { section: usize, name: String },
@@ -569,6 +574,8 @@ pub struct Slots {
     pub performance: Performance,
     /// The `Sound credits` screen's lines, made when it first shows.
     pub credits: credits::State,
+    /// The Honeydew Sounds catalogue, preview and local-library browser.
+    pub honeydew_sounds: honeydew_sounds::State,
     /// The What's New dialog's scroll.
     pub whats_new: whats_new::State,
     /// The MIDI CC picker's panel and pick.
@@ -579,6 +586,8 @@ pub struct Slots {
     pub versions: versions::State,
     /// The full screen Lemon editor's texture and pointer.
     pub lemon_editor: lemon_editor::State,
+    /// Potion's full-screen page selection and visual editor state.
+    pub potion_editor: potion_editor::State,
     /// `Import MIDI Tracks`' picker.
     pub midi_picker: midi_picker::State,
 }
@@ -679,9 +688,13 @@ impl Slots {
         if !(overlays.iter()).any(|o| matches!(o, Overlay::SoundFontPicker { .. })) {
             soundfont_picker::stop(&mut self.soundfont_picker, app.audio);
         }
+        if !(overlays.iter()).any(|o| matches!(o, Overlay::MainMenu(MenuTab::Sounds))) {
+            self.honeydew_sounds.leave(&mut *app.files, app.audio);
+        }
         let top = overlays.len().saturating_sub(1);
         self.rack.full = overlays.iter().find_map(|o| match o {
-            Overlay::LemonEditor { channel, module } => Some((*channel, *module)),
+            Overlay::LemonEditor { channel, module }
+            | Overlay::PotionEditor { channel, module } => Some((*channel, *module)),
             _ => None,
         });
         let above = (overlays.iter())
@@ -722,6 +735,7 @@ impl Slots {
         match overlay {
             Overlay::MainMenu(tab) => main_menu::show(
                 &mut self.main_menu,
+                &mut self.honeydew_sounds,
                 &mut self.settings_tab,
                 &mut self.performance,
                 ui,
@@ -842,6 +856,9 @@ impl Slots {
             Overlay::LemonEditor { channel, module } => {
                 top.then(|| lemon_editor::show(&mut self.lemon_editor, ui, app, *channel, *module))?
             }
+            Overlay::PotionEditor { channel, module } => top.then(|| {
+                potion_editor::show(&mut self.potion_editor, ui, app, *channel, *module)
+            })?,
             Overlay::SectionSettings { section, name } => {
                 section_settings::show(ui, app, *section, name)
             }

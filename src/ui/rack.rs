@@ -50,7 +50,7 @@ use crate::icons::{IconId, draw_icon};
 use crate::metrics::{FontSize, Metrics};
 use crate::midi::links;
 use crate::panels::inst::soundfont_player::{self, Press, SoundFonts};
-use crate::panels::inst::{slicer, three_osc};
+use crate::panels::inst::{potion, slicer, three_osc};
 use crate::panels::{self, PanelState, cstm};
 use crate::params::{COMMON_PARAMS, ParamSpec, Role, module_spec};
 use crate::project_files::PresetSource;
@@ -159,6 +159,7 @@ pub fn ui_height(type_id: u16) -> Option<f32> {
         33 => 8.5,
         39 => 10.0,
         52 => 8.5,
+        53 => 16.0,
         // Effects and note effects.
         3 | 7 | 26 | 30 | 51 => 10.0,
         4 | 35 | 36 | 43 | 46 => 9.0,
@@ -1236,11 +1237,13 @@ pub struct RackActions {
     pub create_send: Option<usize>,
     /// A DW Sampler's `New from samples…`: open the instrument builder for the module with this instance id.
     pub builder: Option<i32>,
-    /// Issue #68: a Lemon card's full screen button: show the editor of the module with this instance id full screen.
+    /// Issue #68: a Lemon card's full screen button: show its editor full screen.
     pub lemon_full: Option<i32>,
     /// A Honeydew change (#183, #184): a tap on a send row's target name: make the channel with this id current, whose rack the
     /// open rack then shows.
     pub open_channel: Option<i32>,
+    /// Potion's visual editor requested its full-screen workspace.
+    pub potion_full: Option<i32>,
 }
 
 /// A card's panel state, and its module's `CSTM` blob as the state last matched it: a card is seeded from the blob
@@ -1267,7 +1270,7 @@ struct CardEdits {
     press: Option<Press>,
     /// The MIDI CCs a SoundFont Player's SFZ controls sent, as (channel param, value).
     ccs: Vec<(i32, f32)>,
-    /// A Slicer asked for a loop ([`slicer::asks_for_loop`]), or a Lemon plugin's editor for a file
+    /// A Slicer or Potion asked for an audio/wavetable file, or a Lemon plugin's editor for a file
     /// ([`lemon_card::wants_file`]).
     sample: bool,
     /// A Slicer's `AUTO` was pressed ([`slicer::auto_pressed`]).
@@ -1282,6 +1285,8 @@ struct CardEdits {
     double_tap: bool,
     /// Issue #68: a Lemon card's full screen button was clicked.
     full: bool,
+    /// Potion's dedicated full-screen editor button was clicked.
+    potion_full: bool,
 }
 
 /// A card held to reorder it.
@@ -2257,6 +2262,9 @@ impl RackPanel {
         if edits.full {
             actions.lemon_full = Some(id);
         }
+        if edits.potion_full {
+            actions.potion_full = Some(id);
+        }
         let ccs = edits.ccs.into_iter().map(|(param, value)| ParamChange {
             channel: index,
             instance_id: 0,
@@ -2349,7 +2357,8 @@ impl RackPanel {
         let radiant = honeydew_audio::radiant::definition(module.type_id).is_some();
         let full = radiant
             || (lemon.is_some() && crate::plugins::lemon_open(self.channel_id, id).is_some());
-        let has_popout = window.is_some() || full;
+        let potion_editor = module.type_id == 53;
+        let has_popout = window.is_some() || full || potion_editor;
         let preset = module.file.preset_name.clone();
         let preset_w = preset_width(text_width(ui, &preset, m.font_id(FontSize::Pt10)), m.u(1.0));
         let [
@@ -2495,6 +2504,11 @@ impl RackPanel {
                     edits.full = true;
                 }
             }
+            crate::ui::tooltip::tip(ui, popout, "Full screen", None);
+        }
+        if potion_editor {
+            let b = icon_button(base.with("potion full screen"), popout, IconId::Expand);
+            edits.potion_full = widgets::button(ui, cx, &b, true).clicked();
             crate::ui::tooltip::tip(ui, popout, "Full screen", None);
         }
         let b = icon_button(base.with("menu"), menu, IconId::Menu);
@@ -2763,6 +2777,9 @@ impl RackPanel {
             let asked = slicer::asks_for_loop(ui, id, module, state, content, u, &shown.settings);
             edits.sample = asked;
             edits.auto = slicer::auto_pressed(state, &shown.settings);
+        }
+        if module.type_id == 53 {
+            edits.sample = potion::asks_for_wavetable(state, &shown.settings);
         }
         if soundfont {
             let fonts = &self.soundfonts;

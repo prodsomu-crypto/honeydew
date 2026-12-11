@@ -15,8 +15,9 @@
 //!   [`drop_clip`]).
 //! - `Replace sample...` in the playlist clip's `More...` ([`show_replace`], issue #64): every clip playing the clip's
 //!   sample takes the pick, once confirmed.
-//! - A module's sample ([`show_module`]): `Custom` picked in a 3x Osc Shape menu, or the Slicer's `LOAD SAMPLE` or a
-//!   tap on its waveform. The root lists `My Files`, then our own factory folder (3x Osc `Shapes`, Slicer `Loops`:
+//! - A module's sample ([`show_module`]): `Custom` picked in a 3x Osc Shape menu, the Slicer's `LOAD SAMPLE` or a
+//!   tap on its waveform, or Potion's `LOAD WAV TABLE` action. Potion imports one audio file as a single-cycle table.
+//!   The root lists `My Files`, then our own factory folder (3x Osc `Shapes`, Slicer `Loops`:
 //!   listed from code, rendered only when played) and imported content's (`3xOsc Shapes`, `Loop Samples`) when it
 //!   is there, its folders first at the root as every factory folder is. Ours list in index order (a factory folder
 //!   keeps it). The pick sets the module's `CSTM` `PATH`.
@@ -831,9 +832,9 @@ pub fn show_module(
         return Some(Nav::Close);
     };
     let make = |files: &ProjectFiles| module_picker(files, type_id);
-    // A 3x Osc's closes on a pick, so no sample strip: hidden, it waits for the pick to land. Any other previews its
+    // 3x Osc and Potion close on a wavetable pick, so no sample strip: hidden, they wait for the table to land. Any other previews its
     // picks in the strip and loads the last one on its close.
-    let shape = type_id == three_osc::TYPE_ID;
+    let shape = type_id == three_osc::TYPE_ID || type_id == 53;
     let into = |song: &Song, path: &Path, files: &ProjectFiles| {
         slicer_pick(song.find_module(channel, module)?, path, files)
     };

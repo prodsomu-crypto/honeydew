@@ -210,7 +210,7 @@ impl SoundAsset {
 pub(crate) fn category_from_tags(tags: &[String]) -> Category {
     let has = |words: &[&str]| tags.iter().any(|tag| {
         let tag = tag.to_ascii_lowercase();
-        words.iter().any(|word| tag.contains(word))
+        words.iter().any(|word| tag.contains(*word))
     });
     if has(&["drum", "kick", "snare", "hat", "cymbal", "percussion"]) {
         Category::Drums

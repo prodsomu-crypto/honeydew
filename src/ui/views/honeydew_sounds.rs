@@ -32,7 +32,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CatalogProvider {
     Openverse,
@@ -40,7 +39,6 @@ enum CatalogProvider {
     InternetArchive,
     CcMixter,
 }
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 impl CatalogProvider {
     fn label(self) -> &'static str {

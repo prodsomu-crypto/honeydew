@@ -162,14 +162,14 @@ fn normalize_license(value: &str) -> Option<String> {
         ("CC0", _) => "CC0-1.0".to_owned(),
         ("PDM", _) => "PDM".to_owned(),
         (p, Some(v)) => format!("{p}-{v}"),
-        (p, None) => p.to_owned(),
+        (_, None) => return None,
     })
 }
 
 fn license_version(value: &str) -> Option<&'static str> {
     if value.contains("2.0") { Some("2.0") }
     else if value.contains("3.0") { Some("3.0") }
-    else { Some("4.0") }
+    else { None }
 }
 
 fn trusted_host(url: &str, expected: &str) -> bool {

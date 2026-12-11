@@ -53,12 +53,18 @@ pub fn parse_feed(xml: &str) -> Result<(u64, usize, Vec<SoundAsset>), String> {
 
 fn parse_item(block: &str) -> Option<SoundAsset> {
     let title = find_tag(block, &["title"])?;
-    let page_raw = find_tag(block, &["link", "guid", "id"])
-        .or_else(|| find_attribute(block, &["link"], "href"))?;
+    let page_raw = find_tag(block, &["guid", "id"])
+        .or_else(|| find_tag(block, &["link"]))
+        .or_else(|| find_atom_link_attribute(block, "alternate", "href"))?;
     let page_url = normalize_ccmixter_url(&page_raw)?;
     let download_raw = find_attribute(block, &["enclosure", "media:content", "content"], "url")
         .or_else(|| find_atom_enclosure(block))?;
     let download_url = normalize_ccmixter_url(&download_raw)?;
+    let mime = find_attribute(block, &["enclosure", "media:content"], "type")
+        .or_else(|| find_atom_link_attribute(block, "enclosure", "type"));
+    if !supported_audio_resource(&download_url, mime.as_deref()) {
+        return None;
+    }
     let license_raw = find_license_url(block)?;
     let license_id = normalize_license(&license_raw)?;
     let creator = find_tag(block, &["dc:creator", "creator", "author"])
@@ -117,6 +123,32 @@ fn find_attribute(block: &str, tags: &[&str], attribute: &str) -> Option<String>
         return Some(xml_unescape(&rest[..stop]));
     }
     None
+}
+
+fn find_atom_link_attribute(block: &str, relation: &str, attribute: &str) -> Option<String> {
+    for open in block.split("<link").skip(1) {
+        let Some(end) = open.find('>') else { continue; };
+        let tag = &open[..end];
+        if attribute_value(tag, "rel").as_deref() == Some(relation) {
+            if let Some(value) = attribute_value(tag, attribute) {
+                return Some(xml_unescape(&value));
+            }
+        }
+    }
+    None
+}
+
+fn supported_audio_resource(url: &str, mime: Option<&str>) -> bool {
+    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    let extension_ok = [".wav", ".wave", ".flac", ".ogg", ".mp3", ".aif", ".aiff"]
+        .iter().any(|extension| path.ends_with(extension));
+    let mime_ok = mime.is_some_and(|value| matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "audio/wav" | "audio/x-wav" | "audio/flac" | "audio/x-flac" |
+        "audio/ogg" | "application/ogg" | "audio/mpeg" | "audio/mp3" |
+        "audio/aiff" | "audio/x-aiff"
+    ));
+    extension_ok || mime_ok
 }
 
 fn find_atom_enclosure(block: &str) -> Option<String> {
@@ -279,6 +311,7 @@ mod tests {
         assert_eq!(assets.len(), 1);
         assert_eq!(assets[0].title, "Soft Piano");
         assert_eq!(assets[0].creator, "Maker");
+        assert_eq!(assets[0].page_url, "https://ccmixter.org/files/artist/55");
         assert_eq!(assets[0].download_url, "https://ccmixter.org/content/artist/55.mp3");
     }
     #[test]

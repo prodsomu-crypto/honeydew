@@ -4,7 +4,10 @@
 //! the audio callback; imported previews are written into the user's My Samples folder with a licence/source sidecar.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::TryRecvError;
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+use std::sync::mpsc::Receiver;
 
 use eframe::egui;
 
@@ -79,7 +82,7 @@ impl State {
         }
     }
 
-    pub(super) fn leave(&mut self, _files: &mut ProjectFiles, audio: &mut AudioLink) {
+    pub(super) fn leave(&mut self, files: &mut ProjectFiles, audio: &mut AudioLink) {
         self.stop_sample(audio);
         self.close_local(files, audio);
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]

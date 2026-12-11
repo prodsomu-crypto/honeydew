@@ -196,6 +196,19 @@ jobs:
       - name: Build Android native library with Radiant JUCE editors (no APK)
         run: cargo build --locked --release --lib --target aarch64-linux-android
 
+  openverse-live-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
+      - name: Search the live Openverse API and decode sample previews
+        run: timeout --kill-after=30s 900s cargo test -p honeydew --lib live_openverse_tests -- --ignored --test-threads=1 --nocapture
+
   diagnostic-summary:
     if: always()
     needs:
@@ -207,6 +220,7 @@ jobs:
       - content-tool
       - native-multicore
       - android-radiant-juce
+      - openverse-live-smoke
     runs-on: ubuntu-latest
     steps:
       - name: Summarize every check
@@ -219,6 +233,7 @@ jobs:
           CONTENT: ${{ needs.content-tool.result }}
           NATIVE: ${{ needs.native-multicore.result }}
           ANDROID: ${{ needs.android-radiant-juce.result }}
+          OPENVERSE: ${{ needs.openverse-live-smoke.result }}
         run: |
           {
             echo "## CI diagnostic summary"
@@ -232,8 +247,9 @@ jobs:
             echo "| Content tool tests | $CONTENT |"
             echo "| Windows/macOS native tests | $NATIVE |"
             echo "| Android Radiant JUCE build | $ANDROID |"
+            echo "| Live Openverse search and preview decode | $OPENVERSE |"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$FORMAT $PITCH $CLIPPY $WORKSPACE $WASM $CONTENT $NATIVE $ANDROID" =~ (failure|cancelled) ]]; then
+          if [[ "$FORMAT $PITCH $CLIPPY $WORKSPACE $WASM $CONTENT $NATIVE $ANDROID $OPENVERSE" =~ (failure|cancelled) ]]; then
             echo "::error::One or more CI checks failed. See the per-job logs and summary table."
             exit 1
           fi

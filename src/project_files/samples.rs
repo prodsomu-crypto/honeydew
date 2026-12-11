@@ -202,7 +202,7 @@ impl ProjectFiles {
         }
         let stem = stem.trim().trim_matches('.');
         let stem = if stem.is_empty() {
-            "Freesound sample"
+            "Downloaded sample"
         } else {
             stem
         };
@@ -555,6 +555,51 @@ mod tests {
         files.audio_imported(Path::new(".wav"), b"RIFF".to_vec());
         assert_eq!(files.message.take().unwrap(), [IMPORT_FAILED, ".wav"]);
         assert_eq!((files.library_changes(), files.take_flash()), (0, None));
+    }
+
+    #[test]
+    fn catalogue_download_is_saved_with_attribution_and_unique_sample_names() {
+        let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
+        let user = files.user_dir().unwrap().to_owned();
+        let title = "../../Warm kick: 01 / room";
+        let bytes = b"OggS test sample".to_vec();
+        let attribution = "Title: Warm kick\nCreator: Example maker\nLicence: CC BY 4.0\n";
+
+        let first = files
+            .keep_downloaded_sound(title, "OGG", bytes.clone(), attribution)
+            .unwrap();
+        assert!(first.starts_with(user.join(SAMPLES_FOLDER)));
+        assert_eq!(first.extension().and_then(|ext| ext.to_str()), Some("ogg"));
+        assert_eq!(files.read_user_file(&first).unwrap(), bytes);
+        assert_eq!(
+            files.read_user_file(&first.with_extension("txt")).unwrap(),
+            attribution.as_bytes()
+        );
+
+        let second = files
+            .keep_downloaded_sound(title, "ogg", b"OggS another sample".to_vec(), attribution)
+            .unwrap();
+        assert_ne!(first, second, "a repeated import must never overwrite a sample");
+
+        let library = files.sample_library();
+        let entries = library.list(first.parent()).unwrap();
+        assert!(entries.iter().any(|entry| entry.path == first && !entry.is_folder));
+        assert_eq!(library.read(&first).unwrap(), b"OggS test sample");
+    }
+
+    #[test]
+    fn catalogue_download_rejects_unsupported_or_unattributed_inputs() {
+        let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
+        assert!(files
+            .keep_downloaded_sound("Sample", "m4a", b"audio".to_vec(), "Licence")
+            .is_err());
+        assert!(files
+            .keep_downloaded_sound("Sample", "wav", Vec::new(), "Licence")
+            .is_err());
+        assert!(files
+            .keep_downloaded_sound("Sample", "wav", b"audio".to_vec(), " ")
+            .is_err());
+        assert_eq!(files.library_changes(), 0);
     }
 
     #[test]

@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - integration/radiant-effects-track-freeze
+      - fix/honeydew-sounds-openverse-complete-2026-12-11
     paths:
       - 'crates/audio/**'
       - 'vendor/radiant-adapter/**'
@@ -16,6 +17,12 @@ on:
       - 'src/ui/main_menu/updates.rs'
       - 'src/app/updates.rs'
       - 'src/update.rs'
+      - 'src/ui/views/honeydew_sounds.rs'
+      - 'src/content/openverse.rs'
+      - 'src/content/sounds.rs'
+      - 'src/project_files/samples.rs'
+      - 'tools/ci/aggregate-tests.sh'
+      - '.github/workflows/ci.yml'
       - 'src/android.rs'
       - 'src/audio_engine/**'
       - 'src/app/tracks.rs'

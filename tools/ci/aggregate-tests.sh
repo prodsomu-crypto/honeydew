@@ -36,6 +36,10 @@ run_check() {
 run_check "Aggregate script shell syntax" "shell-syntax" bash -n tools/ci/aggregate-tests.sh
 run_check "Rust formatting" "format" cargo fmt --all -- --check
 run_check "Workspace compile (all targets)" "workspace-check" cargo check --workspace --all-targets --locked
+run_check "Openverse API adapter tests" "openverse-adapter" cargo test --no-fail-fast -p honeydew --lib content::openverse --locked -- --test-threads=1 --nocapture
+run_check "Shared sound metadata and licence tests" "sound-metadata" cargo test --no-fail-fast -p honeydew --lib content::sounds --locked -- --test-threads=1 --nocapture
+run_check "Downloaded sample import and provenance tests" "sample-import" cargo test --no-fail-fast -p honeydew --lib project_files::samples --locked -- --test-threads=1 --nocapture
+run_check "Honeydew Sounds UI and worker tests" "sounds-ui" cargo test --no-fail-fast -p honeydew --lib honeydew_sounds --locked -- --test-threads=1 --nocapture
 run_check "Audio crate unit tests" "audio-unit" cargo test --no-fail-fast -p honeydew-audio --lib --locked -- --test-threads=1
 run_check "Audio crate integration tests" "audio-integration" cargo test --no-fail-fast -p honeydew-audio --tests --locked -- --test-threads=1
 run_check "Application crate unit tests" "app-unit" cargo test --no-fail-fast -p honeydew --lib --locked -- --test-threads=1

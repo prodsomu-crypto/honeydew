@@ -171,6 +171,10 @@ impl State {
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn begin_search(&mut self) {
+        if self.search.is_some() || self.download.is_some() {
+            self.status = "Wait for the current sound operation to finish.".into();
+            return;
+        }
         let query = self.query.trim().to_owned();
         if query.is_empty() {
             self.status = "Enter a sound search first.".into();
@@ -203,6 +207,10 @@ impl State {
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn begin_download(&mut self, asset: &SoundAsset, original: bool) {
+        if self.search.is_some() || self.download.is_some() {
+            self.status = "Wait for the current sound operation to finish.".into();
+            return;
+        }
         if original && asset.id.starts_with("freesound:") && self.oauth_token.trim().is_empty() {
             self.status = "Freesound original downloads require a separate OAuth access token. Your API key only authenticates search.".into();
             return;
@@ -632,12 +640,20 @@ pub(crate) fn show_in_panel(
             );
             crate::android_text::edit(&mut query_edit, &mut state.query, 256);
             let searching = state.search.is_some();
+            let downloading = state.download.is_some();
+            let busy = searching || downloading;
             let needs_key =
                 state.provider == Provider::Freesound && state.api_key.trim().is_empty();
             if ui
                 .add_enabled(
-                    !searching && !state.query.trim().is_empty() && !needs_key,
-                    egui::Button::new(if searching { "Searching…" } else { "Search" }),
+                    !busy && !state.query.trim().is_empty() && !needs_key,
+                    egui::Button::new(if searching {
+                        "Searching…"
+                    } else if downloading {
+                        "Loading…"
+                    } else {
+                        "Search"
+                    }),
                 )
                 .clicked()
             {
@@ -768,14 +784,22 @@ pub(crate) fn show_in_panel(
             let has_oauth = !state.oauth_token.trim().is_empty();
             let is_freesound = asset.id.starts_with("freesound:");
             ui.horizontal_wrapped(|ui| {
-                if ui.button("Preview").clicked() {
+                if ui
+                    .add_enabled(
+                        state.search.is_none() && state.download.is_none(),
+                        egui::Button::new("Preview"),
+                    )
+                    .clicked()
+                {
                     state.stop_sample(audio);
                     state.begin_download(&asset, false);
                 }
                 let original_ready = state.cached_download.as_ref().is_some_and(|item| item.id == asset.id);
                 let original_label = if is_freesound { "Download original" } else { "Download source audio" };
                 if ui.add_enabled(
-                    state.download.is_none() && (!is_freesound || has_oauth),
+                    state.search.is_none()
+                        && state.download.is_none()
+                        && (!is_freesound || has_oauth),
                     egui::Button::new(original_label),
                 ).clicked() {
                     state.stop_sample(audio);
@@ -802,11 +826,15 @@ pub(crate) fn show_in_panel(
                         cached.key.as_deref().unwrap_or("Not detected"),
                     );
                     let attribution = format!(
-                        "Title: {}\nCreator: {}\nProvider: {}\nSource: {}\nLicence: {}\nLicence URL: {}\nDownload: {}\n{}Honeydew Sounds.\n",
+                        "Title: {}\nCreator: {}\nProvider: {}\nSource: {}\nAttribution: {}\nLicence: {}\nLicence URL: {}\nDownload: {}\n{}Honeydew Sounds.\n",
                         asset.title,
                         asset.creator,
                         provider_label(&asset),
                         asset.page_url,
+                        asset
+                            .attribution_text()
+                            .as_deref()
+                            .unwrap_or("Not required for this licence"),
                         license,
                         asset.license_url.as_deref().unwrap_or("Not supplied"),
                         if cached.original { "Original source audio" } else { "Preview copy" },
@@ -890,7 +918,9 @@ pub(crate) fn show_in_panel(
             let searching = state.search.is_some();
             if ui
                 .add_enabled(
-                    !searching && (state.page as u64) * u64::from(SEARCH_PAGE_SIZE) < state.total,
+                    !searching
+                        && state.download.is_none()
+                        && (state.page as u64) * u64::from(SEARCH_PAGE_SIZE) < state.total,
                     egui::Button::new("Load more"),
                 )
                 .clicked()
@@ -997,16 +1027,26 @@ mod live_openverse_tests {
             "Openverse returned {scanned} raw results for {query:?}, but none passed Honeydew's licence/URL checks"
         );
 
-        let asset = &assets[0];
-        let preview = fetch_download(asset, false, "").unwrap_or_else(|error| {
+        let mut usable_preview = None;
+        let mut preview_errors = Vec::new();
+        for asset in assets.iter().take(5) {
+            match fetch_download(asset, false, "") {
+                Ok(preview) if !preview.bytes.is_empty() && preview.sample.frames() > 0 => {
+                    usable_preview = Some((asset, preview));
+                    break;
+                }
+                Ok(_) => preview_errors.push(format!(
+                    "{:?}: downloaded but decoded to no audio frames",
+                    asset.title
+                )),
+                Err(error) => preview_errors.push(format!("{:?}: {error}", asset.title)),
+            }
+        }
+        let Some((asset, preview)) = usable_preview else {
             panic!(
-                "Openverse search returned an asset for {query:?}, but its preview failed to download/decode: {error}"
+                "Openverse returned results for {query:?}, but none of the first five previews downloaded and decoded: {preview_errors:?}"
             );
-        });
-        assert!(
-            !preview.bytes.is_empty() && preview.sample.frames() > 0,
-            "Openverse preview for {query:?} downloaded but decoded to no audio frames"
-        );
+        };
         eprintln!(
             "Openverse smoke preview decoded: title={:?}, bytes={}, frames={}, format={}",
             asset.title,

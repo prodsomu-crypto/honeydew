@@ -661,25 +661,35 @@ pub(crate) fn show_in_panel(
     {
         ui.label("Searching all catalogues: Openverse · Wikimedia Commons · Internet Archive · ccMixter");
         ui.horizontal(|ui| {
-            let mut query_edit = ui.add(
-                egui::TextEdit::singleline(&mut state.query)
-                    .desired_width(f32::INFINITY)
-                    .hint_text("Search kicks, one-shots, piano, textures…"),
-            );
-            crate::android_text::edit(&mut query_edit, &mut state.query, 256);
             let searching = state.search.is_some();
             let downloading = state.download.is_some();
             let busy = searching || downloading;
-            if ui.add_enabled(
-                !busy && !state.query.trim().is_empty(),
-                egui::Button::new(if searching {
-                    "Searching all sources…"
-                } else if downloading {
-                    "Loading…"
-                } else {
-                    "Search all sources"
-                }),
-            ).clicked() {
+            // Reserve room for the action button. An infinite-width TextEdit consumed
+            // the whole row on Android, leaving the Search button outside the panel.
+            let button_width = 112.0;
+            let query_width =
+                (ui.available_width() - button_width - ui.spacing().item_spacing.x).max(120.0);
+            let mut query_edit = ui.add(
+                egui::TextEdit::singleline(&mut state.query)
+                    .desired_width(query_width)
+                    .hint_text("Search kicks, one-shots, piano, textures…"),
+            );
+            crate::android_text::edit(&mut query_edit, &mut state.query, 256);
+            let submit_from_keyboard =
+                query_edit.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+            let clicked = ui
+                .add_enabled(
+                    !busy && !state.query.trim().is_empty(),
+                    egui::Button::new(if searching {
+                        "Searching…"
+                    } else if downloading {
+                        "Loading…"
+                    } else {
+                        "Search"
+                    }),
+                )
+                .clicked();
+            if (clicked || submit_from_keyboard) && !busy && !state.query.trim().is_empty() {
                 state.page = 1;
                 state.begin_search();
             }

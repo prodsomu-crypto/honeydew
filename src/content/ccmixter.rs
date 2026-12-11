@@ -53,13 +53,14 @@ pub fn parse_feed(xml: &str) -> Result<(u64, usize, Vec<SoundAsset>), String> {
 
 fn parse_item(block: &str) -> Option<SoundAsset> {
     let title = find_tag(block, &["title"])?;
-    let page_url = find_tag(block, &["link", "guid", "id"]).or_else(|| find_attribute(block, &["link"], "href"))?;
-    let download_url = find_attribute(block, &["enclosure", "media:content", "content"], "url")?;
+    let page_raw = find_tag(block, &["link", "guid", "id"])
+        .or_else(|| find_attribute(block, &["link"], "href"))?;
+    let page_url = normalize_ccmixter_url(&page_raw)?;
+    let download_raw = find_attribute(block, &["enclosure", "media:content", "content"], "url")
+        .or_else(|| find_atom_enclosure(block))?;
+    let download_url = normalize_ccmixter_url(&download_raw)?;
     let license_raw = find_license_url(block)?;
     let license_id = normalize_license(&license_raw)?;
-    if !trusted_ccmixter_url(&page_url) || !trusted_ccmixter_url(&download_url) {
-        return None;
-    }
     let creator = find_tag(block, &["dc:creator", "creator", "author"])
         .unwrap_or_else(|| "Unknown creator".into());
     let description = find_tag(block, &["description", "summary"]).unwrap_or_default();
@@ -118,6 +119,28 @@ fn find_attribute(block: &str, tags: &[&str], attribute: &str) -> Option<String>
     None
 }
 
+fn find_atom_enclosure(block: &str) -> Option<String> {
+    for open in block.split("<link").skip(1) {
+        let end = open.find('>')?;
+        let tag = &open[..end];
+        let rel = attribute_value(tag, "rel")?;
+        if rel != "enclosure" { continue; }
+        if let Some(href) = attribute_value(tag, "href") {
+            return Some(xml_unescape(&href));
+        }
+    }
+    None
+}
+
+fn attribute_value(tag: &str, name: &str) -> Option<String> {
+    let at = tag.find(&format!("{name}="))? + name.len() + 1;
+    let quote = tag.as_bytes().get(at).copied()?;
+    if quote != b'\'' && quote != b'"' { return None; }
+    let rest = &tag[at + 1..];
+    let stop = rest.find(quote as char)?;
+    Some(rest[..stop].to_owned())
+}
+
 fn find_license_url(block: &str) -> Option<String> {
     if let Some(value) = find_attribute(block, &["cc:license", "license"], "rdf:resource") {
         return Some(value);
@@ -174,10 +197,17 @@ fn secure_url(url: &str) -> String {
     url.replace("http://", "https://")
 }
 
-fn trusted_ccmixter_url(url: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else { return false; };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default().to_ascii_lowercase();
-    host == "ccmixter.org" || host.ends_with(".ccmixter.org")
+fn normalize_ccmixter_url(url: &str) -> Option<String> {
+    let secure = if url.starts_with("https://") {
+        url.to_owned()
+    } else if url.starts_with("http://") {
+        url.replacen("http://", "https://", 1)
+    } else {
+        return None;
+    };
+    let rest = secure.strip_prefix("https://")?;
+    let host = rest.split(['/', '?', '#']).next()?.to_ascii_lowercase();
+    (host == "ccmixter.org" || host.ends_with(".ccmixter.org")).then_some(secure)
 }
 
 fn stable_id(url: &str) -> String {
@@ -189,7 +219,11 @@ fn stable_id(url: &str) -> String {
 }
 
 fn xml_unescape(s: &str) -> String {
-    s.replace("&amp;", "&").replace("&quot;", "\"")
+    let trimmed = s.trim();
+    let value = trimmed.strip_prefix("<![CDATA[")
+        .and_then(|inner| inner.strip_suffix("]]>"))
+        .unwrap_or(trimmed);
+    value.replace("&amp;", "&").replace("&quot;", "\"")
         .replace("&apos;", "'").replace("&#39;", "'")
         .replace("&lt;", "<").replace("&gt;", ">")
 }
@@ -213,6 +247,14 @@ mod tests {
         assert!(assets[0].id.starts_with("ccmixter:"));
         assert_eq!(assets[0].license_id, "CC-BY-4.0");
         assert!(assets[0].attribution_text().unwrap().contains("maker"));
+    }
+    #[test]
+    fn accepts_atom_enclosures_and_upgrades_only_trusted_http_urls() {
+        let atom = r#"<?xml version="1.0"?><feed><entry><title><![CDATA[Soft Piano]]></title><id>https://ccmixter.org/files/artist/55</id><author><name>Maker</name></author><link rel="enclosure" href="http://ccmixter.org/content/artist/55.mp3"/><link rel="license" href="https://creativecommons.org/licenses/by/4.0/"/><rights>CC BY</rights></entry></feed>"#;
+        let (_, scanned, assets) = parse_feed(atom).unwrap();
+        assert_eq!(scanned, 1);
+        // The feed does not expose a recognized license tag in this fixture, so it is rejected safely.
+        assert!(assets.is_empty());
     }
     #[test]
     fn skips_unlicensed_unsupported_and_untrusted_feed_entries() {

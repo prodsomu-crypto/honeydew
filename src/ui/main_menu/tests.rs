@@ -1150,6 +1150,7 @@ impl Rig {
     /// The root's names, sorted.
     fn names(&self, folder: Option<&Path>) -> Vec<String> {
         let mut names: Vec<_> = self
+            .files
             .library
             .list(folder)
             .unwrap()

@@ -28,20 +28,37 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::thread;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Provider {
-    Freesound,
-    #[default]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CatalogProvider {
     Openverse,
+    WikimediaCommons,
+    InternetArchive,
+    CcMixter,
 }
-
-impl Provider {
+impl CatalogProvider {
     fn label(self) -> &'static str {
         match self {
-            Self::Freesound => "Freesound",
             Self::Openverse => "Openverse",
+            Self::WikimediaCommons => "Wikimedia Commons",
+            Self::InternetArchive => "Internet Archive",
+            Self::CcMixter => "ccMixter",
         }
     }
+}
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+struct ProviderReport {
+    provider: CatalogProvider,
+    total: u64,
+    scanned: usize,
+    accepted: usize,
+    error: Option<String>,
+}
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+struct AggregateSearch {
+    reports: Vec<ProviderReport>,
+    assets: Vec<SoundAsset>,
+    total: u64,
+    has_more: bool,
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -65,7 +82,7 @@ struct CachedDownload {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-type SearchResult = Result<(u64, usize, Vec<SoundAsset>), String>;
+type SearchResult = Result<AggregateSearch, String>;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 type DownloadResult = Result<DownloadReady, String>;
 
@@ -73,28 +90,19 @@ type DownloadResult = Result<DownloadReady, String>;
 #[derive(Default)]
 pub struct State {
     query: String,
-    provider: Provider,
     category: Option<Category>,
     results: Vec<SoundAsset>,
     selected: Option<usize>,
     page: u32,
     total: u64,
+    has_more: bool,
+    provider_status: String,
     status: String,
     local_browser: bool,
     local_picker: Option<PresetPicker>,
     local_loading: Option<(PathBuf, sample_picker::Decoding)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    api_key: String,
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    key_loaded: bool,
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    oauth_token: String,
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    oauth_loaded: bool,
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     search: Option<Receiver<SearchResult>>,
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    search_provider: Option<Provider>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     download: Option<(String, Receiver<DownloadResult>)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -180,27 +188,24 @@ impl State {
             self.status = "Enter a sound search first.".into();
             return;
         }
-        if self.provider == Provider::Freesound && self.api_key.trim().is_empty() {
-            self.status =
-                "Add your Freesound API key, or switch to Openverse for free anonymous search."
-                    .into();
+        if query.len() > 256 {
+            self.status = "Search text is too long (maximum 256 characters).".into();
             return;
         }
         if self.page <= 1 {
             self.results.clear();
             self.selected = None;
             self.total = 0;
+            self.has_more = false;
             self.cached_download = None;
+            self.provider_status.clear();
         }
-        let provider = self.provider;
         let page = self.page.max(1);
-        let key = self.api_key.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        self.status = format!("Searching {}…", provider.label());
-        self.search_provider = Some(provider);
+        self.status = "Searching all sound sources…".into();
         self.search = Some(rx);
         thread::spawn(move || {
-            let result = fetch_search(provider, &query, &key, page);
+            let result = fetch_search_all(&query, page);
             let _ = tx.send(result);
         });
     }
@@ -211,12 +216,7 @@ impl State {
             self.status = "Wait for the current sound operation to finish.".into();
             return;
         }
-        if original && asset.id.starts_with("freesound:") && self.oauth_token.trim().is_empty() {
-            self.status = "Freesound original downloads require a separate OAuth access token. Your API key only authenticates search.".into();
-            return;
-        }
         let asset = asset.clone();
-        let token = self.oauth_token.clone();
         let id = asset.id.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         self.cached_download = None;
@@ -230,7 +230,7 @@ impl State {
             format!("Loading preview from {}…", provider_label(&asset))
         };
         thread::spawn(move || {
-            let result = fetch_download(&asset, original, &token);
+            let result = fetch_download(&asset, original);
             let _ = tx.send(result);
         });
     }
@@ -240,37 +240,43 @@ impl State {
         let search_result = self.search.as_ref().map(|search| search.try_recv());
         if let Some(result) = search_result {
             match result {
-                Ok(Ok((count, scanned, results))) => {
-                    let provider = self.search_provider.take().unwrap_or(self.provider);
+                Ok(Ok(search)) => {
                     self.search = None;
-                    self.total = count;
-                    let accepted = results.len();
-                    self.results.extend(results);
+                    self.total = search.total;
+                    self.has_more = search.has_more;
+                    let mut seen = self.results.iter().map(|asset| asset.id.clone())
+                        .collect::<std::collections::HashSet<_>>();
+                    for asset in search.assets {
+                        if seen.insert(asset.id.clone()) {
+                            self.results.push(asset);
+                        }
+                    }
                     if self.selected.is_none() {
                         self.selected = (!self.results.is_empty()).then_some(0);
                     }
-                    self.status = if scanned == 0 {
-                        format!("{} returned no sounds for that search.", provider.label())
+                    self.provider_status = search.reports.iter().map(|report| {
+                        match &report.error {
+                            Some(error) => format!("{}: unavailable ({})", report.provider.label(), compact_error(error)),
+                            None => format!("{}: {} usable / {} checked", report.provider.label(), report.accepted, report.scanned),
+                        }
+                    }).collect::<Vec<_>>().join("  •  ");
+                    let successful = search.reports.iter().filter(|r| r.error.is_none()).count();
+                    let accepted = self.results.len();
+                    self.status = if successful == 0 {
+                        "All sound sources failed. Check the connection and try again.".into()
                     } else if accepted == 0 {
-                        format!(
-                            "{} returned {scanned} results, but none passed Honeydew's supported licence and secure-audio checks.",
-                            provider.label()
-                        )
+                        "Sources responded, but no results passed Honeydew's licence, audio-format and secure-URL checks.".into()
                     } else {
-                        format!(
-                            "Showing {accepted} reusable sounds · {scanned} checked on this page."
-                        )
+                        format!("Found {accepted} reusable sounds across {successful} available sources.")
                     };
                 }
                 Ok(Err(err)) => {
                     self.search = None;
-                    self.search_provider = None;
                     self.status = format!("Sound search failed: {err}");
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
                     self.search = None;
-                    self.search_provider = None;
                     self.status = "Sound search stopped unexpectedly.".into();
                 }
             }

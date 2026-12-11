@@ -23,6 +23,8 @@
 
 use std::fs;
 use std::io;
+#[cfg(not(target_os = "android"))]
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};

@@ -247,9 +247,9 @@ jobs:
             echo "| Content tool tests | $CONTENT |"
             echo "| Windows/macOS native tests | $NATIVE |"
             echo "| Android Radiant JUCE build | $ANDROID |"
-            echo "| Live Openverse search and preview decode | $OPENVERSE |"
+            echo "| Live multi-source search and preview decode | $SOURCES |"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$FORMAT $PITCH $CLIPPY $WORKSPACE $WASM $CONTENT $NATIVE $ANDROID $OPENVERSE" =~ (failure|cancelled) ]]; then
+          if [[ "$FORMAT $PITCH $CLIPPY $WORKSPACE $WASM $CONTENT $NATIVE $ANDROID $SOURCES" =~ (failure|cancelled) ]]; then
             echo "::error::One or more CI checks failed. See the per-job logs and summary table."
             exit 1
           fi

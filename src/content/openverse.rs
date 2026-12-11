@@ -1,8 +1,7 @@
 //! Openverse's anonymous audio-search adapter. Result URLs, licences and metadata are untrusted.
 use serde::Deserialize;
 
-use super::freesound::category_from_tags;
-use super::sounds::SoundAsset;
+use super::sounds::{category_from_tags, SoundAsset};
 
 pub const SEARCH_ENDPOINT: &str = "https://api.openverse.org/v1/audio/";
 

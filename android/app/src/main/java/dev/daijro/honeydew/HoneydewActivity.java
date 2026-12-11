@@ -585,6 +585,8 @@ public final class HoneydewActivity extends NativeActivity {
         File file = new File(path);
         try {
             HttpURLConnection http = (HttpURLConnection) new URL(url).openConnection();
+            // Never forward a Freesound API key if the authenticated endpoint redirects.
+            http.setInstanceFollowRedirects(authorization == null);
             http.setConnectTimeout(30000);
             http.setReadTimeout(60000);
             http.setRequestProperty("User-Agent", "Honeydew");

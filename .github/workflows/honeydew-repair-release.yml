@@ -1,0 +1,333 @@
+name: Honeydew Repair, Full Validation & Android Release
+
+concurrency:
+  group: honeydew-repair-release-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  push:
+    branches:
+      - integration/radiant-freeze-honeydew-sounds
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Format, regenerate lockfiles and pin the tested commit
+    runs-on: ubuntu-24.04
+    outputs:
+      commit_sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          submodules: recursive
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          components: rustfmt
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
+
+      - name: Format the complete Rust workspace
+        run: cargo fmt --all
+
+      - name: Regenerate the app lockfile and compile every workspace target
+        run: cargo check --workspace --all-targets
+
+      - name: Regenerate the separate bundled-content tool lockfile
+        run: cargo check --manifest-path tools/content-build/Cargo.toml --all-targets
+
+      - name: Verify formatting
+        run: cargo fmt --all -- --check
+
+      - name: Commit formatting and refreshed lockfiles
+        id: commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- '*.rs' Cargo.lock tools/content-build/Cargo.lock
+          if ! git diff --cached --quiet; then
+            git commit -m "Format sources and refresh Rust lockfiles"
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "All test and APK jobs will use $(git rev-parse HEAD)."
+
+  workspace-tests:
+    name: Full Rust workspace tests
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Install native test dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
+      - name: Run the entire workspace suite without stopping at the first failing target
+        run: cargo test --workspace --no-fail-fast -- --test-threads=1
+
+  focused-regressions:
+    name: Pitch, stereo-stretch and render-sharing regressions
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Install native test dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
+      - name: Run each focused test and collect every exit status
+        shell: bash
+        run: |
+          set +e
+          timeout 600s cargo test -p honeydew-audio --lib drums::tests::streamed_pitch_render_is_safe_across_multiple_fills -- --exact --test-threads=1 --nocapture
+          native_status=$?
+          timeout 600s cargo test -p honeydew-audio --test drums a_stretch_streamed_in_pieces_renders_what_the_whole_stretch_renders -- --exact --test-threads=1 --nocapture
+          stereo_status=$?
+          timeout 600s cargo test -p honeydew-audio --test drums a_synced_loop_stretches_to_its_length_and_keeps_its_tones -- --exact --test-threads=1 --nocapture
+          tonal_status=$?
+          timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_length_changing_op_refits_the_clip_without_an_output -- --exact --test-threads=1 --nocapture
+          length_status=$?
+          timeout 600s cargo test -p honeydew --lib app::tests::audio_edit::a_pitched_clip_edits_and_saves_its_source -- --exact --test-threads=1 --nocapture
+          pitch_status=$?
+          timeout 600s cargo test -p honeydew --lib app::tests::editor_wiring::a_second_pad_on_the_same_file_and_ratio_shares_the_render_and_rebuilds_at_once -- --exact --test-threads=1 --nocapture
+          sharing_status=$?
+          {
+            echo "## Focused regression results"
+            echo "| Test | Exit status |"
+            echo "|---|---:|"
+            echo "| Streamed low-rate pitch renderer | $native_status |"
+            echo "| Stereo streamed stretching | $stereo_status |"
+            echo "| Synced-loop tonal preservation | $tonal_status |"
+            echo "| Length-changing audio edit | $length_status |"
+            echo "| Pitched clip edit/save | $pitch_status |"
+            echo "| Shared sample render | $sharing_status |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ $native_status -ne 0 || $stereo_status -ne 0 || $tonal_status -ne 0 || $length_status -ne 0 || $pitch_status -ne 0 || $sharing_status -ne 0 ]]; then
+            echo "::error::At least one focused regression failed; all six were run."
+            exit 1
+          fi
+
+  content-tool-tests:
+    name: Bundled-content tool tests
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            tools/content-build
+      - name: Install native test dependency
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Run every content-tool test
+        run: cargo test --no-fail-fast --manifest-path tools/content-build/Cargo.toml
+
+  static-analysis-and-wasm:
+    name: Formatting, strict Clippy and WebAssembly build
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Install native build dependencies
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libclang-dev
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run strict Clippy across all targets
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Compile the full workspace for WebAssembly
+        run: cargo check --workspace --target wasm32-unknown-unknown
+
+  native-multicore:
+    name: Windows and macOS multicore regression
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+      - uses: Swatinem/rust-cache@v2
+      - name: Configure libclang on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $llvm = 'C:\Program Files\LLVM\bin'
+          if (-not (Test-Path "$llvm\libclang.dll")) { choco install llvm -y --no-progress }
+          "LIBCLANG_PATH=$llvm" >> $env:GITHUB_ENV
+      - name: Run multicore parity test with the refreshed lockfile
+        run: cargo test --locked --lib parallel_racks_match_sequential_through_sends_and_live_toggle
+
+  android-release:
+    name: Build and verify signed arm64 release APKs
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.commit_sha }}
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@1.91.0
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+      - name: Install Android platform, build tools and pinned NDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.0.13004108'
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Generate a temporary release signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/honeydew-temporary-release.jks"
+          storepass=$(openssl rand -hex 24)
+          alias="honeydew-temporary"
+          umask 077
+          keytool -genkeypair -noprompt             -storetype JKS -keystore "$key" -storepass "$storepass" -keypass "$storepass"             -alias "$alias" -keyalg RSA -keysize 2048 -validity 2             -dname "CN=Honeydew Temporary Build,O=Honeydew,C=US"
+          {
+            echo "ANDROID_KEYSTORE_FILE=$key"
+            echo "ANDROID_KEYSTORE_PASSWORD=$storepass"
+            echo "ANDROID_KEY_ALIAS=$alias"
+            echo "ANDROID_KEY_PASSWORD=$storepass"
+          } >> "$GITHUB_ENV"
+      - name: Build full and base release APKs
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.0.13004108"
+          tools/android-dist.sh --release
+          tools/android-dist.sh --release --base
+      - name: Verify manifest, version and common signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' Cargo.toml | head -n 1)
+          [[ -n "$version" ]] || { echo "::error::Could not read app version"; exit 1; }
+          IFS=. read -r major minor patch <<< "$version"
+          expected_code=$((major * 1000000 + minor * 1000 + patch))
+          aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          mapfile -t full_apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm64.apk' ! -name '*-base.apk' | sort)
+          mapfile -t base_apks < <(find target -maxdepth 1 -type f -name 'honeydew-android-*-arm64-base.apk' | sort)
+          [[ ${#full_apks[@]} -eq 1 ]] || { echo "::error::Expected one full APK, found ${#full_apks[@]}"; exit 1; }
+          [[ ${#base_apks[@]} -eq 1 ]] || { echo "::error::Expected one base APK, found ${#base_apks[@]}"; exit 1; }
+          expected_cert=""
+          for apk in "${full_apks[0]}" "${base_apks[0]}"; do
+            badging=$("$aapt" dump badging "$apk")
+            grep -F "package: name='dev.daijro.honeydew'" <<< "$badging"
+            grep -F "versionCode='$expected_code'" <<< "$badging"
+            grep -F "versionName='$version'" <<< "$badging"
+            cert=$("$apksigner" verify --verbose --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            [[ -n "$cert" ]] || { echo "::error::No signer certificate found for $apk"; exit 1; }
+            if [[ -z "$expected_cert" ]]; then
+              expected_cert="$cert"
+            elif [[ "$cert" != "$expected_cert" ]]; then
+              echo "::error::Full and base APKs have different signing certificates"
+              exit 1
+            fi
+            echo "Verified $apk; signer SHA-256: $cert"
+          done
+          cp "${full_apks[0]}" honeydew-arm64-release.apk
+          cp "${base_apks[0]}" honeydew-arm64-base-release.apk
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/honeydew-temporary-release.jks"
+      - name: Upload full arm64 release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: honeydew-arm64-release
+          path: honeydew-arm64-release.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload base arm64 release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: honeydew-arm64-base-release
+          path: honeydew-arm64-base-release.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  diagnostic-summary:
+    name: Aggregate test and release outcomes
+    if: always()
+    needs:
+      - prepare
+      - workspace-tests
+      - focused-regressions
+      - content-tool-tests
+      - static-analysis-and-wasm
+      - native-multicore
+      - android-release
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Report every job result
+        env:
+          PREPARE: ${{ needs.prepare.result }}
+          WORKSPACE: ${{ needs.workspace-tests.result }}
+          FOCUSED: ${{ needs.focused-regressions.result }}
+          CONTENT: ${{ needs.content-tool-tests.result }}
+          STATIC: ${{ needs.static-analysis-and-wasm.result }}
+          NATIVE: ${{ needs.native-multicore.result }}
+          ANDROID: ${{ needs.android-release.result }}
+        shell: bash
+        run: |
+          {
+            echo "## Honeydew validation and APK summary"
+            echo "| Stage | Result |"
+            echo "|---|---|"
+            echo "| Format, lockfile refresh and compilation | $PREPARE |"
+            echo "| Full workspace tests | $WORKSPACE |"
+            echo "| Focused pitch/audio regressions | $FOCUSED |"
+            echo "| Bundled-content tests | $CONTENT |"
+            echo "| Formatting, strict Clippy and WASM | $STATIC |"
+            echo "| Windows/macOS multicore parity | $NATIVE |"
+            echo "| Signed Android release APKs | $ANDROID |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$PREPARE" != success || "$WORKSPACE" != success || "$FOCUSED" != success || "$CONTENT" != success || "$STATIC" != success || "$NATIVE" != success || "$ANDROID" != success ]]; then
+            echo "::error::At least one validation or release stage did not succeed. Inspect all job logs."
+            exit 1
+          fi

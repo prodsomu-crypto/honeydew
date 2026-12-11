@@ -238,8 +238,8 @@ fn rows_names_defaults_and_kinds() {
             ),
         }
     }
-    // The reference table covers the original instruments except SoundFont Player (52) and Potion (53),
-    // whose 76 controls have their own registry and dedicated audio/UI tests.
+    // The reference table covers the original instruments except SoundFont Player (52) and the later-added
+    // Potion (53), whose 76-control specification is maintained separately.
     let tabled: usize = OVERVIEW
         .iter()
         .filter(|o| o.0 != 52 && o.0 != 53)

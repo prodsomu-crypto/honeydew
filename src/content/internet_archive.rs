@@ -7,7 +7,7 @@ pub const SEARCH_ENDPOINT: &str = "https://archive.org/advancedsearch.php";
 pub const METADATA_ENDPOINT: &str = "https://archive.org/metadata/";
 
 pub fn search_url(query: &str, page: u32, page_size: u8) -> String {
-    let escaped = query.trim().replace('\\', "\\\\").replace('"', "\\"");
+    let escaped = query.trim().replace('\\', "\\\\").replace('"', "\\\"");
     let q = format!("mediatype:audio AND \"{escaped}\"");
     format!(
         "{SEARCH_ENDPOINT}?q={}&fl%5B%5D=identifier&rows={}&page={}&output=json",

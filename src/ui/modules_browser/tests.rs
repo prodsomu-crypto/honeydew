@@ -385,15 +385,19 @@ fn search_keeps_matching_entries_and_hides_empty_sections() {
             "Citrus",
             "Lemon Trio",
             "Lemon Formula Controller",
-            "Lemon Limiter",
             "Lemon Parametric EQ",
             "Lemon Peak Controller",
             "Lemon Transient Processor",
         ],
         "only names containing the query are included"
     );
-    // The limiter's name does not contain "tr"; it remains searchable by its own name.
-    assert!(!names(&rows("tr")).contains(&"Lemon Limiter"));
+    // The limiter's name does not contain "tr"; it must be absent here but searchable by its own name.
+    let tr = rows("tr");
+    assert!(!names(&tr).contains(&"Lemon Limiter"));
+    assert!(tr.iter().all(|row| match row {
+        Row::Item(entry) => entry.search_name().to_lowercase().contains("tr"),
+        Row::Section(_) => true,
+    }));
     assert!(names(&rows("lim")).contains(&"Lemon Limiter"));
     assert!(rows("zzz").is_empty());
 }

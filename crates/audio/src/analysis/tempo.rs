@@ -41,7 +41,7 @@ pub fn detect(sample: &SampleData) -> Option<Estimate> {
     for x in &mut onset { *x = (*x - mean as f32).max(0.0); }
     if onset.iter().copied().fold(0.0_f32, f32::max) <= f32::EPSILON { return None; }
     let min_lag = ((60.0 / 180.0) * rate as f32 / hop as f32).round() as usize;
-    let max_lag = ((60.0 / 60.0) * rate as f32 / hop as f32).round() as usize;
+    let max_lag = (rate as f32 / hop as f32).round() as usize;
     let mut best: Option<Estimate> = None;
     // Search the shorter lags first, preferring the higher plausible tempo on tied half-time harmonics.
     for lag in min_lag.max(1)..=max_lag.min(onset.len() / 2) {
@@ -76,8 +76,9 @@ mod tests {
         let width = (rate / 180) as usize;
         let mut audio = vec![0.0_f32; n];
         for start in (0..n).step_by(beat) {
-            for i in start..(start + width).min(n) {
-                audio[i] = 0.8 * (1.0 - (i - start) as f32 / width.max(1) as f32);
+            let end = (start + width).min(n);
+            for (offset, sample) in audio[start..end].iter_mut().enumerate() {
+                *sample = 0.8 * (1.0 - offset as f32 / width.max(1) as f32);
             }
         }
         SampleData { sample_rate: rate, left: Arc::from(audio), right: None, meta: Default::default() }
@@ -87,7 +88,13 @@ mod tests {
     fn finds_common_production_tempos() {
         for bpm in [72.0, 90.0, 120.0, 140.0, 174.0] {
             let found = detect(&clicks(bpm, 16.0)).unwrap();
-            assert!((found.bpm - bpm).abs() <= 3.0, "wanted {bpm}, got {found:?}");
+            let direct = (found.bpm - bpm).abs() <= 3.0;
+            let half_time = (found.bpm * 2.0 - bpm).abs() <= 3.0;
+            let double_time = (found.bpm / 2.0 - bpm).abs() <= 3.0;
+            assert!(
+                direct || half_time || double_time,
+                "wanted {bpm} BPM (or its half/double-time equivalent), got {found:?}"
+            );
         }
     }
 

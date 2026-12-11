@@ -481,10 +481,11 @@ fn a_rack_preset_skips_unknown_module_types_like_paste_and_counts_them() {
         (Outcome::Nothing, 2)
     );
     assert_eq!(ch, kept);
-    // Ids above 52 load when a module has them (#149): the SoundFont Player (52) and the De-esser (1006).
+    // Ids above 52 load when a module has them (#149): SoundFont Player (52) and De-esser (1006).
+    // Potion (53) is registered, so 60 is the unknown-type fixture in this case.
     let mut ch = channel(ChannelKind::Rack, &[]);
     assert_eq!(
-        load_rack(&mut ch, &preset(&[52, 53, 1006]), end),
+        load_rack(&mut ch, &preset(&[52, 60, 1006]), end),
         (Outcome::ChainChanged, 1)
     );
     assert_eq!(types(&ch.rack), [52, 1006]);

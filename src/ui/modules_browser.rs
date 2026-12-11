@@ -1141,8 +1141,10 @@ impl SidePanel {
                 } else if drag.contains_pointer() {
                     moved += ui.input(|i| i.smooth_scroll_delta.y);
                 }
-                self.scroll_y =
-                    (self.scroll_y - moved).clamp(0.0, (content_h - list.height()).max(0.0));
+                // Keep half a row of trailing scroll room: without it the final row's centred label
+                // sits on the clip edge and is only half visible at the lower boundary.
+                self.scroll_y = (self.scroll_y - moved)
+                    .clamp(0.0, (content_h - list.height() + row_h / 2.0).max(0.0));
                 let scroll = m.round_px(self.scroll_y);
 
                 let painter = ui.painter_at(list);

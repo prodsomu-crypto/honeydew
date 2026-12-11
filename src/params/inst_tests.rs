@@ -238,8 +238,13 @@ fn rows_names_defaults_and_kinds() {
             ),
         }
     }
-    // Every instrument param but the SoundFont Player's has a row.
-    let tabled: usize = OVERVIEW.iter().filter(|o| o.0 != 52).map(|o| o.3).sum();
+    // The reference table covers the original instruments except SoundFont Player (52) and Potion (53),
+    // whose 76 controls have their own registry and dedicated audio/UI tests.
+    let tabled: usize = OVERVIEW
+        .iter()
+        .filter(|o| o.0 != 52 && o.0 != 53)
+        .map(|o| o.3)
+        .sum();
     assert_eq!(ROWS.len(), tabled);
     for &(id, idx, want) in KIND_NOTES {
         let row = ROWS.iter().find(|r| (r.0, r.1) == (id, idx));

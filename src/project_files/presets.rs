@@ -66,11 +66,13 @@ pub fn preset_exts(type_id: u16) -> &'static [&'static str] {
             "flac",
             "mp3",
             "ogg",
+            "aif",
+            "aiff",
         ],
-        33 => &[PRESET_EXT, "wav", "flac", "mp3", "ogg"],
-        39 => &[PRESET_EXT, super::FST_EXT, "wav", "flac", "mp3", "ogg"],
+        33 => &[PRESET_EXT, "wav", "flac", "mp3", "ogg", "aif", "aiff"],
+        39 => &[PRESET_EXT, super::FST_EXT, "wav", "flac", "mp3", "ogg", "aif", "aiff"],
         52 => &[PRESET_EXT, super::SF2_EXT, super::SFZ_EXT],
-        53 => &[PRESET_EXT, "wav", "flac", "ogg", "mp3"],
+        53 => &[PRESET_EXT, "wav", "flac", "ogg", "mp3", "aif", "aiff"],
         _ => &[PRESET_EXT],
     }
 }

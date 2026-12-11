@@ -599,19 +599,7 @@ pub(crate) fn show_in_panel(
     {
         ui.horizontal(|ui| {
             ui.label("Provider:");
-            if ui
-                .selectable_label(state.provider == Provider::Freesound, "Freesound")
-                .clicked()
-                && state.search.is_none()
-                && state.download.is_none()
-            {
-                state.provider = Provider::Freesound;
-                state.results.clear();
-                state.selected = None;
-                state.page = 1;
-                state.total = 0;
-                state.cached_download = None;
-            }
+            ui.add_enabled(false, egui::Button::new("Freesound · 18+"));
             if ui
                 .selectable_label(state.provider == Provider::Openverse, "Openverse")
                 .clicked()
@@ -625,64 +613,13 @@ pub(crate) fn show_in_panel(
                 state.total = 0;
                 state.cached_download = None;
             }
-            ui.weak(match state.provider {
-                Provider::Freesound => "API key required · previews work with the key",
-                Provider::Openverse => "No API key needed · anonymous search",
-            });
+            ui.weak("Openverse search works without an account or API key.");
         });
-
-        if state.provider == Provider::Freesound {
-            ui.collapsing("Freesound connection", |ui| {
-                ui.label("The API key enables Freesound search and previews. A separate OAuth access token is only needed for original-quality downloads.");
-                ui.hyperlink_to("Get a Freesound API key ↗", "https://freesound.org/apiv2/apply");
-                ui.horizontal(|ui| {
-                    let mut key_edit = ui.add(
-                        egui::TextEdit::singleline(&mut state.api_key)
-                            .password(true)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Freesound API key"),
-                    );
-                    crate::android_text::edit(&mut key_edit, &mut state.api_key, 512);
-                    if ui.button("Save key").clicked() {
-                        match crate::settings::save_sounds_api_key(&state.api_key) {
-                            Ok(()) => state.status = "Freesound API key saved privately.".into(),
-                            Err(err) => state.status = format!("Could not save API key: {err}"),
-                        }
-                    }
-                    if ui.button("Forget key").clicked() {
-                        state.api_key.clear();
-                        match crate::settings::save_sounds_api_key("") {
-                            Ok(()) => state.status = "Saved API key removed from this device.".into(),
-                            Err(err) => state.status = format!("Could not remove API key: {err}"),
-                        }
-                    }
-                });
-                ui.horizontal(|ui| {
-                    let mut token_edit = ui.add(
-                        egui::TextEdit::singleline(&mut state.oauth_token)
-                            .password(true)
-                            .desired_width(f32::INFINITY)
-                            .hint_text("Freesound OAuth access token"),
-                    );
-                    crate::android_text::edit(&mut token_edit, &mut state.oauth_token, 4096);
-                    if ui.button("Save OAuth token").clicked() {
-                        match crate::settings::save_sounds_oauth_token(&state.oauth_token) {
-                            Ok(()) => state.status = "Freesound OAuth token saved privately.".into(),
-                            Err(err) => state.status = format!("Could not save OAuth token: {err}"),
-                        }
-                    }
-                    if ui.button("Forget token").clicked() {
-                        state.oauth_token.clear();
-                        match crate::settings::save_sounds_oauth_token("") {
-                            Ok(()) => state.status = "Saved OAuth token removed from this device.".into(),
-                            Err(err) => state.status = format!("Could not remove OAuth token: {err}"),
-                        }
-                    }
-                });
-                ui.hyperlink_to("Freesound OAuth2 instructions ↗", "https://freesound.org/docs/api/authentication.html");
-                ui.weak("Paste an already-issued OAuth access token only if you need original files. Honeydew never embeds a client secret.");
-            });
-        }
+        ui.colored_label(
+            ui.visuals().warn_fg_color,
+            "Freesound is disabled in this personal build: its Terms require registered users to be 18 or older.",
+        );
+        ui.hyperlink_to("Read Freesound's terms ↗", "https://freesound.org/help/tos_web/");
 
         ui.horizontal(|ui| {
             let mut query_edit = ui.add(

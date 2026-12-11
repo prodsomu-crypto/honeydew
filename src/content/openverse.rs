@@ -8,7 +8,7 @@ pub const SEARCH_ENDPOINT: &str = "https://api.openverse.org/v1/audio/";
 
 pub fn search_url(query: &str, page: u32, page_size: u8) -> String {
     format!(
-        "{SEARCH_ENDPOINT}?q={}&page={}&page_size={}&license=cc0,by,by-nc&extension=wav,flac,ogg,mp3,aif,aiff&mature=false",
+        "{SEARCH_ENDPOINT}?q={}&page={}&page_size={}&license=cc0,pdm,by,by-sa,by-nc,by-nc-sa&extension=wav,flac,ogg,mp3,aif,aiff&mature=false",
         encode_query(query),
         page.max(1),
         page_size.clamp(1, 50),
@@ -131,8 +131,15 @@ fn normalized_license(license: &str, version: &str) -> Option<String> {
     let version = if version.is_empty() { "4.0" } else { version };
     match license.as_str() {
         "cc0" | "zero" => Some("CC0-1.0".into()),
+        "pdm" | "publicdomainmark" => Some("PDM".into()),
         "by" | "cc-by" => {
             matches!(version, "2.0" | "3.0" | "4.0").then(|| format!("CC-BY-{version}"))
+        }
+        "by-sa" | "cc-by-sa" => {
+            matches!(version, "2.0" | "3.0" | "4.0").then(|| format!("CC-BY-SA-{version}"))
+        }
+        "by-nc-sa" | "cc-by-nc-sa" => {
+            matches!(version, "2.0" | "3.0" | "4.0").then(|| format!("CC-BY-NC-SA-{version}"))
         }
         "by-nc" | "cc-by-nc" => {
             matches!(version, "2.0" | "3.0" | "4.0").then(|| format!("CC-BY-NC-{version}"))
@@ -150,7 +157,7 @@ mod tests {
         let url = search_url("one shot drums & fills", 0, 90);
         assert!(url.contains("q=one%20shot%20drums%20%26%20fills"));
         assert!(url.contains("page=1&page_size=50"));
-        assert!(url.contains("license=cc0,by,by-nc"));
+        assert!(url.contains("license=cc0,pdm,by,by-sa,by-nc,by-nc-sa"));
         assert!(url.contains("extension=wav,flac,ogg,mp3,aif,aiff"));
     }
 
@@ -162,6 +169,9 @@ mod tests {
             normalized_license("by-nc", "3.0"),
             Some("CC-BY-NC-3.0".into())
         );
+        assert_eq!(normalized_license("by-sa", "4.0"), Some("CC-BY-SA-4.0".into()));
+        assert_eq!(normalized_license("by-nc-sa", "4.0"), Some("CC-BY-NC-SA-4.0".into()));
+        assert_eq!(normalized_license("pdm", ""), Some("PDM".into()));
         assert_eq!(normalized_license("by-nd", "4.0"), None);
         assert_eq!(normalized_license("sampling+", "1.0"), None);
     }
@@ -189,6 +199,25 @@ mod tests {
             asset.accepted_license(),
             Some(crate::content::sounds::SoundLicense::CcBy)
         );
+    }
+
+    #[test]
+    fn converts_openverse_sharealike_response_without_dropping_it() {
+        let json = r#"{
+            "id":"share-alike-id","title":"Percussion loop","creator":"Maker",
+            "url":"https://media.example.org/loop.ogg",
+            "foreign_landing_url":"https://archive.example.org/loop",
+            "license":"by-nc-sa","license_version":"4.0",
+            "license_url":"https://creativecommons.org/licenses/by-nc-sa/4.0/",
+            "duration":2400,"sample_rate":48000,"tags":["loop","percussion"]
+        }"#;
+        let asset = serde_json::from_str::<AudioResult>(json)
+            .unwrap()
+            .into_asset()
+            .expect("Openverse BY-NC-SA results are reusable with their terms retained");
+        assert_eq!(asset.license_id, "CC-BY-NC-SA-4.0");
+        assert_eq!(asset.accepted_license(), Some(crate::content::sounds::SoundLicense::CcByNcSa));
+        assert!(asset.attribution_text().unwrap().contains("Maker"));
     }
 
     #[test]

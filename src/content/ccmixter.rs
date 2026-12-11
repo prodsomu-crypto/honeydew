@@ -162,7 +162,10 @@ fn normalize_license(value: &str) -> Option<String> {
     if prefix == "CC0" { Some("CC0-1.0".into()) }
     else if prefix == "PDM" { Some("PDM".into()) }
     else {
-        let version = if value.contains("2.0") { "2.0" } else if value.contains("3.0") { "3.0" } else { "4.0" };
+        let version = if value.contains("2.0") { "2.0" }
+            else if value.contains("3.0") { "3.0" }
+            else if value.contains("4.0") { "4.0" }
+            else { return None; };
         Some(format!("{prefix}-{version}"))
     }
 }

@@ -313,9 +313,11 @@ pub fn show(
     state.menu.set_factory(app.files.factory);
     let app_cx = &app.cx;
     let audio = &mut *app.audio;
-    let project_tempo_bpm = app.song.tempo_bpm;
-    let project_key_root = app.song.key_root;
-    let project_key_scale = app.song.key_scale;
+    let project = honeydew_sounds::ProjectTarget {
+        tempo_bpm: app.song.tempo_bpm,
+        key_root: app.song.key_root,
+        key_scale: app.song.key_scale,
+    };
     let action = state.menu.show(
         ui,
         app_cx,
@@ -329,9 +331,7 @@ pub fn show(
                 app_cx,
                 files,
                 audio,
-                project_tempo_bpm,
-                project_key_root,
-                project_key_scale,
+                project,
             )
         },
     );

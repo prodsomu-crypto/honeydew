@@ -451,7 +451,7 @@ fn audio_extension(bytes: &[u8], url: &str) -> Option<&'static str> {
     {
         return Some("aiff");
     }
-    if bytes.starts_with(b"ID3") || bytes.get(0).is_some_and(|b| *b == 0xff) {
+    if bytes.starts_with(b"ID3") || bytes.first().is_some_and(|b| *b == 0xff) {
         return Some("mp3");
     }
     let path = url
@@ -506,6 +506,14 @@ fn provider_label(asset: &SoundAsset) -> String {
     }
 }
 
+/// The song's tempo and key used to compare candidate sounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ProjectTarget {
+    pub(crate) tempo_bpm: f64,
+    pub(crate) key_root: i32,
+    pub(crate) key_scale: i32,
+}
+
 /// Shows Honeydew Sounds over the editor. Search/download/decode work is asynchronous on native and Android builds.
 pub fn show_in_panel(
     state: &mut State,
@@ -513,9 +521,7 @@ pub fn show_in_panel(
     cx: &UiCtx<'_>,
     files: &mut ProjectFiles,
     audio: &mut AudioLink,
-    project_tempo_bpm: f64,
-    project_key_root: i32,
-    project_key_scale: i32,
+    project: ProjectTarget,
 ) {
     let ctx = ui.ctx().clone();
 
@@ -852,28 +858,28 @@ pub fn show_in_panel(
                     cached.key.as_deref().unwrap_or("Key not detected"),
                 ));
                 let project_scale = crate::song::scales::SCALES
-                    .get(crate::song::scales::scale_from_stored(project_key_scale))
+                    .get(crate::song::scales::scale_from_stored(project.key_scale))
                     .copied()
                     .unwrap_or("Chromatic");
                 ui.weak(format!(
                     "Project target · {:.1} BPM · {} {}",
-                    project_tempo_bpm,
-                    note_name(project_key_root),
+                    project.tempo_bpm,
+                    note_name(project.key_root),
                     project_scale,
                 ));
                 if let Some(bpm) = cached.tempo_bpm {
-                    ui.label(if tempo_matches_project(bpm, project_tempo_bpm as f32) {
+                    ui.label(if tempo_matches_project(bpm, project.tempo_bpm as f32) {
                         egui::RichText::new("✓ Tempo match (including half/double-time)").strong()
                     } else {
                         egui::RichText::new(format!(
                             "Tempo differs from project by {:.1}%",
-                            tempo_difference_percent(bpm, project_tempo_bpm as f32)
+                            tempo_difference_percent(bpm, project.tempo_bpm as f32)
                         ))
                         .color(ui.visuals().warn_fg_color)
                     });
                 }
                 if let Some(key) = cached.key.as_deref() {
-                    let root_matches = key_root_matches_project(key, project_key_root);
+                    let root_matches = key_root_matches_project(key, project.key_root);
                     let mode_matches = match project_scale {
                         "Major" => key.ends_with("major"),
                         "Minor Natural" => key.ends_with("minor"),
@@ -959,6 +965,17 @@ fn tempo_difference_percent(a: f32, b: f32) -> f32 {
     }
 }
 
+fn category_name(category: Category) -> &'static str {
+    match category {
+        Category::Drums => "Drums",
+        Category::Loops => "Loops",
+        Category::Vocals => "Vocals",
+        Category::Instruments => "Instruments",
+        Category::Fx => "FX",
+        Category::Textures => "Textures",
+    }
+}
+
 #[cfg(test)]
 mod matching_tests {
     use super::*;
@@ -980,13 +997,3 @@ mod matching_tests {
     }
 }
 
-fn category_name(category: Category) -> &'static str {
-    match category {
-        Category::Drums => "Drums",
-        Category::Loops => "Loops",
-        Category::Vocals => "Vocals",
-        Category::Instruments => "Instruments",
-        Category::Fx => "FX",
-        Category::Textures => "Textures",
-    }
-}

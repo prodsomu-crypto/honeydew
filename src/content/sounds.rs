@@ -119,7 +119,7 @@ impl SoundLicense {
 /// Provider-independent metadata for one catalogue result.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SoundAsset {
-    /// Stable provider-qualified id, e.g. freesound:123456.
+    /// Stable provider-qualified id, prefixed with its source provider.
     pub id: String,
     pub title: String,
     pub creator: String,
@@ -206,6 +206,27 @@ impl SoundAsset {
     }
 }
 
+/// Categorize provider tags into the browser's compact sound categories.
+pub(crate) fn category_from_tags(tags: &[String]) -> Category {
+    let has = |words: &[&str]| tags.iter().any(|tag| {
+        let tag = tag.to_ascii_lowercase();
+        words.iter().any(|word| tag.contains(word))
+    });
+    if has(&["drum", "kick", "snare", "hat", "cymbal", "percussion"]) {
+        Category::Drums
+    } else if has(&["loop", "looped", "beat", "rhythm"]) {
+        Category::Loops
+    } else if has(&["vocal", "voice", "speech", "singing"]) {
+        Category::Vocals
+    } else if has(&["instrument", "piano", "guitar", "bass", "synth", "strings"]) {
+        Category::Instruments
+    } else if has(&["fx", "sfx", "foley", "impact", "whoosh", "riser"]) {
+        Category::Fx
+    } else {
+        Category::Textures
+    }
+}
+
 fn https_url(value: &str) -> bool {
     let Some(rest) = value.strip_prefix("https://") else {
         return false;
@@ -221,13 +242,13 @@ mod tests {
 
     fn asset(license_id: &str) -> SoundAsset {
         SoundAsset {
-            id: "freesound:123".into(),
+            id: "test:123".into(),
             title: "Closed hi-hat".into(),
             creator: "Example creator".into(),
             category: Category::Drums,
             duration_seconds: Some(0.42),
             sample_rate: Some(44_100),
-            page_url: "https://freesound.org/s/123/".into(),
+            page_url: "https://example.org/s/123/".into(),
             download_url: "https://cdn.example.org/audio/123.ogg".into(),
             license_id: license_id.into(),
             license_url: None,

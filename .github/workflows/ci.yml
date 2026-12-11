@@ -1,5 +1,10 @@
 name: CI
 
+# Only the newest push on a branch needs a full validation run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: ["**"]

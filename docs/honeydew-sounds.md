@@ -6,7 +6,7 @@ Honeydew Sounds is the in-app sound discovery and auditioning feature. It keeps 
 
 ## Phase 1 implementation
 
-- **Entry point:** Help → Honeydew Sounds opens the native overlay in the editor.
+- **Entry point:** the main menu's dedicated SOUNDS tab opens the catalogue and local sample browser in the menu panel.
 - **Catalogue:** Search Freesound and page through results; filter by Drums, Loops, Vocals, Instruments, FX, or Textures. Result rows show title, creator, category, duration, and licence.
 - **Licence policy:** accept CC0, CC BY and CC BY-NC (including recognised 2.0/3.0/4.0 identifiers and canonical URLs); reject ND, unknown and malformed entries. CC BY and CC BY-NC attribution is retained. CC BY-NC is clearly marked for non-commercial/personal use.
 - **Credential handling:** the user's API key is entered in the Honeydew Sounds panel, saved separately from ordinary Settings and songs, and sent as an Authorization header rather than as a URL query parameter. Desktop stores it in a private configuration file (0600 on Unix); Android stores it inside the app-private data directory. The app never embeds a shared Freesound key.
@@ -41,7 +41,7 @@ Honeydew Sounds is the in-app sound discovery and auditioning feature. It keeps 
 - `src/settings.rs`: private local API-key storage, separate from serialised user preferences.
 - `src/project_files/samples.rs`: imports validated preview files into `My Samples` with a provenance/licence sidecar.
 - `src/ui/views/honeydew_sounds.rs`: catalogue UI, asynchronous search/download/decode state, preview and local-library view.
-- `src/ui/views/mod.rs` and `src/ui/main_menu/mod.rs`: overlay registration and Help menu entry.
+- `src/ui/views/main_menu.rs` and `src/ui/main_menu/mod.rs`: top-level SOUNDS tab, page routing, and in-panel rendering.
 
 ## Validation and testing
 

@@ -40,7 +40,12 @@ android {
             versionNameSuffix = '-debug'
             resValue 'string', 'app_name', 'Honeydew Debug'
         }
-        release { signingConfig = signingConfigs.release }
+        release {
+            // Keep experimental Sounds builds installed alongside the stable Honeydew app.
+            applicationIdSuffix = '.experimental'
+            resValue 'string', 'app_name', 'Honey-Ex'
+            signingConfig = signingConfigs.release
+        }
     }
 
     sourceSets.main {

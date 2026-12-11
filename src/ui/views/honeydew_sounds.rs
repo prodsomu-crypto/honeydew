@@ -376,20 +376,26 @@ fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<Sou
     )?;
     let (total, identifiers) = crate::content::internet_archive::parse_search(&bytes)?;
     let scanned = identifiers.len();
-    let assets = thread::scope(|scope| {
-        let workers = identifiers.into_iter().map(|identifier| {
-            scope.spawn(move || {
-                let url = crate::content::internet_archive::metadata_url(&identifier)
-                    .ok_or_else(|| format!("Invalid Internet Archive identifier: {identifier}"))?;
-                let bytes = download_catalogue_response(&url, "archive-item", 6 * 1024 * 1024)?;
-                crate::content::internet_archive::parse_metadata(&bytes, &identifier)
-            })
-        }).collect::<Vec<_>>();
-        workers.into_iter().filter_map(|worker| match worker.join() {
-            Ok(Ok(Some(asset))) => Some(asset),
-            _ => None,
-        }).collect::<Vec<_>>()
-    });
+    let mut assets = Vec::new();
+    // Bound item-metadata concurrency so a 20-result page stays lightweight on mobile networks/devices.
+    for batch in identifiers.chunks(4) {
+        let batch_results = thread::scope(|scope| {
+            let workers = batch.iter().cloned().map(|identifier| {
+                scope.spawn(move || {
+                    let url = crate::content::internet_archive::metadata_url(&identifier)
+                        .ok_or_else(|| format!("Invalid Internet Archive identifier: {identifier}"))?;
+                    let bytes = download_catalogue_response(&url, "archive-item", 6 * 1024 * 1024)?;
+                    crate::content::internet_archive::parse_metadata(&bytes, &identifier)
+                })
+            }).collect::<Vec<_>>();
+            workers.into_iter().map(|worker| worker.join()).collect::<Vec<_>>()
+        });
+        for result in batch_results {
+            if let Ok(Ok(Some(asset))) = result {
+                assets.push(asset);
+            }
+        }
+    }
     Ok((total, scanned, assets))
 }
 

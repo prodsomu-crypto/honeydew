@@ -201,7 +201,10 @@ impl State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn analysis_is_pending(&self, id: &str) -> bool {
         self.analysis_queued.contains(id)
-            || self.analysis_worker.as_ref().is_some_and(|(active, _)| active == id)
+            || self
+                .analysis_worker
+                .as_ref()
+                .is_some_and(|(active, _)| active == id)
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -222,16 +225,17 @@ impl State {
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn poll_analysis(&mut self) {
-        let completed = self.analysis_worker.as_ref().and_then(|(id, receiver)| {
-            match receiver.try_recv() {
-                Ok(result) => Some((id.clone(), result)),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => Some((
-                    id.clone(),
-                    Err("Analysis worker stopped unexpectedly.".into()),
-                )),
-            }
-        });
+        let completed =
+            self.analysis_worker
+                .as_ref()
+                .and_then(|(id, receiver)| match receiver.try_recv() {
+                    Ok(result) => Some((id.clone(), result)),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => Some((
+                        id.clone(),
+                        Err("Analysis worker stopped unexpectedly.".into()),
+                    )),
+                });
         if let Some((id, result)) = completed {
             self.analysis_worker = None;
             self.analysis_queued.remove(&id);
@@ -659,7 +663,11 @@ fn download_catalogue_response(url: &str, kind: &str, limit: u64) -> Result<Vec<
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_openverse(query: &str, page: u32, page_size: u8) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+fn fetch_openverse(
+    query: &str,
+    page: u32,
+    page_size: u8,
+) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::openverse::search_url(query, page, page_size),
         "openverse-search",
@@ -677,7 +685,11 @@ fn fetch_openverse(query: &str, page: u32, page_size: u8) -> Result<(u64, usize,
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_wikimedia(query: &str, page: u32, page_size: u8) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+fn fetch_wikimedia(
+    query: &str,
+    page: u32,
+    page_size: u8,
+) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::wikimedia::search_url(query, page, page_size),
         "wikimedia-search",
@@ -687,7 +699,11 @@ fn fetch_wikimedia(query: &str, page: u32, page_size: u8) -> Result<(u64, usize,
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_internet_archive(query: &str, page: u32, page_size: u8) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+fn fetch_internet_archive(
+    query: &str,
+    page: u32,
+    page_size: u8,
+) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::internet_archive::search_url(query, page, page_size),
         "archive-search",
@@ -729,7 +745,11 @@ fn fetch_internet_archive(query: &str, page: u32, page_size: u8) -> Result<(u64,
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_ccmixter(query: &str, page: u32, page_size: u8) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+fn fetch_ccmixter(
+    query: &str,
+    page: u32,
+    page_size: u8,
+) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::ccmixter::search_url(query, page, page_size),
         "ccmixter-search",
@@ -820,7 +840,11 @@ fn fetch_default_feed() -> Result<AggregateSearch, String> {
     let plans = [
         (
             Category::Drums,
-            ["drum one shot", "kick snare percussion", "percussion hit sample"],
+            [
+                "drum one shot",
+                "kick snare percussion",
+                "percussion hit sample",
+            ],
         ),
         (
             Category::Loops,
@@ -900,7 +924,8 @@ fn fetch_default_feed() -> Result<AggregateSearch, String> {
         match outcome {
             Ok((category, Ok(search))) => {
                 for report in search.reports {
-                    if let Some(combined) = reports.iter_mut().find(|r| r.provider == report.provider)
+                    if let Some(combined) =
+                        reports.iter_mut().find(|r| r.provider == report.provider)
                     {
                         if report.error.is_none() {
                             combined.total = combined.total.saturating_add(report.total);
@@ -913,9 +938,8 @@ fn fetch_default_feed() -> Result<AggregateSearch, String> {
                     }
                 }
                 let mut candidates = search.assets;
-                candidates.retain(|asset| {
-                    asset.accepted_license().is_some() && asset.validate().is_ok()
-                });
+                candidates
+                    .retain(|asset| asset.accepted_license().is_some() && asset.validate().is_ok());
                 let selected = choose_default_category_sounds(
                     candidates,
                     category,
@@ -924,9 +948,15 @@ fn fetch_default_feed() -> Result<AggregateSearch, String> {
                 assets.extend(selected);
             }
             Ok((category, Err(error))) => {
-                category_failures.push(format!("{}: {}", category_name(category), compact_error(&error)));
+                category_failures.push(format!(
+                    "{}: {}",
+                    category_name(category),
+                    compact_error(&error)
+                ));
             }
-            Err(_) => category_failures.push("A category search worker stopped unexpectedly.".into()),
+            Err(_) => {
+                category_failures.push("A category search worker stopped unexpectedly.".into())
+            }
         }
     }
 
@@ -966,7 +996,10 @@ fn choose_default_category_sounds(
     let mut selected = Vec::new();
     for offset in 0..providers.len() {
         let prefix = providers[(start + offset) % providers.len()];
-        if let Some(position) = candidates.iter().position(|asset| asset.id.starts_with(prefix)) {
+        if let Some(position) = candidates
+            .iter()
+            .position(|asset| asset.id.starts_with(prefix))
+        {
             selected.push(candidates.remove(position));
         }
         if selected.len() >= DEFAULT_SOUNDS_PER_CATEGORY {
@@ -988,7 +1021,7 @@ fn compact_error(error: &str) -> String {
     }
 }
 
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+#[cfg(all(test, not(any(target_arch = "wasm32", target_os = "ios"))))]
 fn fetch_download(asset: &SoundAsset, original: bool) -> DownloadResult {
     fetch_download_with_options(asset, original, true, true)
 }
@@ -1187,16 +1220,26 @@ pub(crate) struct ProjectTarget {
 }
 
 /// Shows Honeydew Sounds over the editor. Search/download/decode work is asynchronous on native and Android builds.
+pub(crate) struct PanelParams<'a> {
+    pub(crate) song: &'a mut Song,
+    pub(crate) playhead_tick: u32,
+    pub(crate) project: ProjectTarget,
+}
+
+/// Shows the catalogue inside Honeydew's main panel.
 pub(crate) fn show_in_panel(
     state: &mut State,
     ui: &mut egui::Ui,
     cx: &UiCtx<'_>,
     files: &mut ProjectFiles,
     audio: &mut AudioLink,
-    song: &mut Song,
-    playhead_tick: u32,
-    project: ProjectTarget,
+    params: PanelParams<'_>,
 ) -> bool {
+    let PanelParams {
+        song,
+        playhead_tick,
+        project,
+    } = params;
     let ctx = ui.ctx().clone();
     let mut song_edited = false;
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -1733,8 +1776,15 @@ mod matching_tests {
         ];
         let selected = choose_default_category_sounds(candidates, Category::Textures, 1);
         assert_eq!(selected.len(), DEFAULT_SOUNDS_PER_CATEGORY);
-        assert!(selected.iter().all(|item| item.category == Category::Textures));
-        assert_ne!(selected[0].id.split(':').next(), selected[1].id.split(':').next());
+        assert!(
+            selected
+                .iter()
+                .all(|item| item.category == Category::Textures)
+        );
+        assert_ne!(
+            selected[0].id.split(':').next(),
+            selected[1].id.split(':').next()
+        );
         assert_ne!(selected[0].id, selected[1].id);
     }
 

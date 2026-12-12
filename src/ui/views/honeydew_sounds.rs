@@ -921,7 +921,9 @@ pub(crate) fn show_in_panel(
             }
             state.poll_local(files, audio);
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-            song_edited |= state.poll_workers(audio, files, song);
+            {
+                song_edited |= state.poll_workers(audio, files, song);
+            }
             return song_edited;
         }
     }

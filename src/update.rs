@@ -888,5 +888,4 @@ mod tests {
         let no_limit = get_with_limit("https://example.invalid/sample.wav", &path, 0, &|_| {});
         assert_eq!(no_limit.unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }
-
 }

@@ -340,7 +340,7 @@ impl State {
             self.total = 0;
             self.has_more = false;
             self.cached_download = None;
-            }
+        }
         let page = self.page.max(1);
         let (tx, rx) = std::sync::mpsc::channel();
         self.status = "Searching all sound sources…".into();
@@ -363,8 +363,8 @@ impl State {
             action,
             DownloadAction::Preview | DownloadAction::CacheOriginal
         );
-        let analyse = matches!(action, DownloadAction::CacheOriginal)
-            && should_analyse_asset(&asset);
+        let analyse =
+            matches!(action, DownloadAction::CacheOriginal) && should_analyse_asset(&asset);
         let (tx, rx) = std::sync::mpsc::channel();
         self.cached_download = None;
         self.download = Some((asset.clone(), action, rx));
@@ -1021,8 +1021,7 @@ fn asset_is_drum_loop(asset: &SoundAsset) -> bool {
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn should_analyse_asset(asset: &SoundAsset) -> bool {
     let drum_one_shot = asset.category == Category::Drums && !asset_is_drum_loop(asset);
-    !drum_one_shot
-        && (asset.tempo_bpm.is_none() || asset.musical_key.is_none())
+    !drum_one_shot && (asset.tempo_bpm.is_none() || asset.musical_key.is_none())
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -1145,13 +1144,15 @@ fn fetch_download_with_limit(
                     None
                 },
                 if asset.musical_key.is_none() {
-                    honeydew_audio::analysis::key::detect(sample, 0..sample.frames()).map(|estimate| {
-                        if estimate.sure {
-                            estimate.key.name()
-                        } else {
-                            format!("Possible {}", estimate.key.name())
-                        }
-                    })
+                    honeydew_audio::analysis::key::detect(sample, 0..sample.frames()).map(
+                        |estimate| {
+                            if estimate.sure {
+                                estimate.key.name()
+                            } else {
+                                format!("Possible {}", estimate.key.name())
+                            }
+                        },
+                    )
                 } else {
                     None
                 },
@@ -1363,9 +1364,7 @@ pub(crate) fn show_in_panel(
     }
 
     ui.horizontal(|ui| {
-        ui.label(
-            egui::RichText::new(format!("{} Sounds", state.total)).strong(),
-        );
+        ui.label(egui::RichText::new(format!("{} Sounds", state.total)).strong());
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Browse installed sounds").clicked() {
                 state.stop_sample(audio);
@@ -1708,10 +1707,7 @@ pub(crate) fn show_in_panel(
 
     ui.separator();
     ui.horizontal(|ui| {
-        ui.label(format!(
-            "Page {}",
-            state.page
-        ));
+        ui.label(format!("Page {}", state.page));
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
             let searching = state.search.is_some();

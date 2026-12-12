@@ -280,10 +280,7 @@ fn first_number(value: &str) -> Option<f32> {
 }
 
 fn last_number(value: &str) -> Option<f32> {
-    value
-        .split_whitespace()
-        .rev()
-        .find_map(parse_number_token)
+    value.split_whitespace().rev().find_map(parse_number_token)
 }
 
 fn parse_number_token(token: &str) -> Option<f32> {
@@ -312,7 +309,8 @@ fn key_from_provider_text(text: &str) -> Option<String> {
                     .chars()
                     .next()
                     .is_some_and(|ch| ch.is_ascii_alphanumeric());
-            if before_ok && after_ok
+            if before_ok
+                && after_ok
                 && let Some(key) = normalize_musical_key(&text[after..])
             {
                 return Some(key);
@@ -332,9 +330,9 @@ fn normalize_musical_key(value: &str) -> Option<String> {
     });
     let value = value.replace('♯', "#").replace('♭', "b");
     let mut words = value.split_whitespace();
-    let token = words.next()?.trim_matches(|ch: char| {
-        matches!(ch, ',' | ';' | '|' | '(' | ')' | '[' | ']' | '{' | '}')
-    });
+    let token = words
+        .next()?
+        .trim_matches(|ch: char| matches!(ch, ',' | ';' | '|' | '(' | ')' | '[' | ']' | '{' | '}'));
     let mut chars = token.chars();
     let root = chars.next()?.to_ascii_uppercase();
     if !matches!(root, 'A'..='G') {

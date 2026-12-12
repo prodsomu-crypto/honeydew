@@ -1788,7 +1788,7 @@ pub(crate) fn show_in_panel(
                             || state
                                 .preview_worker
                                 .as_ref()
-                                .is_some_and(|(id, _)| id == &asset.id)
+                                .is_some_and(|(active, _)| active.id == asset.id)
                             || state.preview_next.as_ref().is_some_and(|next| next.id == asset.id);
                         if ui
                             .add_enabled(

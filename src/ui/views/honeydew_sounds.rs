@@ -92,12 +92,6 @@ struct DownloadReady {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-struct PreviewReady {
-    sample: Arc<honeydew_audio::sample::SampleData>,
-    analysis: Option<AssetAnalysis>,
-}
-
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 struct CachedDownload {
     id: String,
     bytes: Vec<u8>,
@@ -163,7 +157,11 @@ pub struct State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     preview_cache: Option<(String, Arc<honeydew_audio::sample::SampleData>)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    preview_worker: Option<(String, Receiver<Result<PreviewReady, String>>)>,
+    preview_worker: Option<(SoundAsset, Receiver<Result<Arc<honeydew_audio::sample::SampleData>, String>>)>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    preview_analysis_queue: VecDeque<(SoundAsset, Arc<honeydew_audio::sample::SampleData>)>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    preview_analysis_worker: Option<(String, Receiver<Result<AssetAnalysis, String>>)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     preview_next: Option<SoundAsset>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -209,8 +207,16 @@ impl State {
         let preview_is_loading = self
             .preview_worker
             .as_ref()
-            .is_some_and(|(id, _)| id == &asset.id)
-            || self.preview_next.as_ref().is_some_and(|next| next.id == asset.id);
+            .is_some_and(|(active, _)| active.id == asset.id)
+            || self.preview_next.as_ref().is_some_and(|next| next.id == asset.id)
+            || self
+                .preview_analysis_worker
+                .as_ref()
+                .is_some_and(|(id, _)| id == &asset.id)
+            || self
+                .preview_analysis_queue
+                .iter()
+                .any(|(queued, _)| queued.id == asset.id);
         if preview_is_loading
             || !should_analyse_asset(asset)
             || self.analysis_results.contains_key(&asset.id)
@@ -238,13 +244,80 @@ impl State {
             return;
         }
 
-        let id = asset.id.clone();
+        let worker_asset = asset.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        self.preview_worker = Some((id, rx));
+        self.preview_worker = Some((asset, rx));
         thread::spawn(move || {
-            let result = load_preview_asset(&asset);
+            let result = load_preview_asset(&worker_asset);
             let _ = tx.send(result);
         });
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn queue_preview_analysis(
+        &mut self,
+        asset: &SoundAsset,
+        sample: Arc<honeydew_audio::sample::SampleData>,
+    ) {
+        if !should_analyse_asset(asset)
+            || self.analysis_results.contains_key(&asset.id)
+            || self
+                .preview_analysis_worker
+                .as_ref()
+                .is_some_and(|(id, _)| id == &asset.id)
+            || self
+                .preview_analysis_queue
+                .iter()
+                .any(|(queued, _)| queued.id == asset.id)
+        {
+            return;
+        }
+        self.preview_analysis_queue
+            .push_back((asset.clone(), sample));
+        self.start_next_preview_analysis();
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn start_next_preview_analysis(&mut self) {
+        if self.preview_analysis_worker.is_some() {
+            return;
+        }
+        let Some((asset, sample)) = self.preview_analysis_queue.pop_front() else {
+            return;
+        };
+        let id = asset.id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.preview_analysis_worker = Some((id, rx));
+        thread::spawn(move || {
+            let _ = tx.send(Ok(analyse_sample_data(&asset, &sample)));
+        });
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn poll_preview_analysis(&mut self) {
+        let completed = self
+            .preview_analysis_worker
+            .as_ref()
+            .and_then(|(id, receiver)| match receiver.try_recv() {
+                Ok(result) => Some((id.clone(), result)),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some((
+                    id.clone(),
+                    Err("Preview analysis worker stopped unexpectedly.".into()),
+                )),
+            });
+        if let Some((id, result)) = completed {
+            self.preview_analysis_worker = None;
+            let analysis = match result {
+                Ok(analysis) => analysis,
+                Err(error) => AssetAnalysis {
+                    error: Some(compact_error(&error)),
+                    ..AssetAnalysis::default()
+                },
+            };
+            self.analysis_results.insert(id, analysis);
+        }
+        self.start_next_preview_analysis();
     }
 
     /// Prepares the selected item before the user presses Play.
@@ -257,7 +330,7 @@ impl State {
             || self
                 .preview_worker
                 .as_ref()
-                .is_some_and(|(id, _)| id == &asset.id)
+                .is_some_and(|(active, _)| active.id == asset.id)
             || self.preview_next.as_ref().is_some_and(|next| next.id == asset.id)
             || self.preview_failed_id.as_deref() == Some(asset.id.as_str())
         {
@@ -285,7 +358,7 @@ impl State {
         if self
             .preview_worker
             .as_ref()
-            .is_some_and(|(id, _)| id == &asset.id)
+            .is_some_and(|(active, _)| active.id == asset.id)
         {
             self.preview_next = None;
         } else {
@@ -297,31 +370,32 @@ impl State {
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn poll_preview(&mut self, audio: &mut AudioLink) {
-        let completed = self.preview_worker.as_ref().and_then(|(id, receiver)| {
+        let completed = self.preview_worker.as_ref().and_then(|(asset, receiver)| {
             match receiver.try_recv() {
-                Ok(result) => Some((id.clone(), result)),
+                Ok(result) => Some((asset.clone(), result)),
                 Err(TryRecvError::Empty) => None,
                 Err(TryRecvError::Disconnected) => Some((
-                    id.clone(),
+                    asset.clone(),
                     Err("Preview worker stopped unexpectedly.".into()),
                 )),
             }
         });
 
-        if let Some((id, result)) = completed {
+        if let Some((asset, result)) = completed {
             self.preview_worker = None;
+            let id = asset.id.clone();
             match result {
-                Ok(ready) => {
-                    self.preview_cache = Some((id.clone(), ready.sample.clone()));
+                Ok(sample) => {
+                    self.preview_cache = Some((id.clone(), sample.clone()));
                     if self.preview_failed_id.as_deref() == Some(id.as_str()) {
                         self.preview_failed_id = None;
                     }
-                    if let Some(analysis) = ready.analysis {
-                        self.analysis_results.insert(id.clone(), analysis);
-                    }
+                    // Start playback as soon as decoding finishes. Tempo/key detection runs
+                    // separately so analysis can never delay the first audible frame.
+                    self.queue_preview_analysis(&asset, sample.clone());
                     if self.preview_requested_id.as_deref() == Some(id.as_str()) {
                         self.preview_requested_id = None;
-                        audio.send(AudioCommand::Preview(Some((ready.sample, 0))));
+                        audio.send(AudioCommand::Preview(Some((sample, 0))));
                         self.playing = true;
                         self.playing_asset_id = Some(id);
                         self.status = "Preview playing.".into();
@@ -337,6 +411,7 @@ impl State {
             }
             self.start_next_preview();
         }
+        self.poll_preview_analysis();
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -346,6 +421,14 @@ impl State {
                 .analysis_worker
                 .as_ref()
                 .is_some_and(|(active, _)| active == id)
+            || self
+                .preview_analysis_worker
+                .as_ref()
+                .is_some_and(|(active, _)| active == id)
+            || self
+                .preview_analysis_queue
+                .iter()
+                .any(|(asset, _)| asset.id == id)
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -1220,20 +1303,42 @@ fn show_music_metadata(
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn load_preview_asset(asset: &SoundAsset) -> Result<PreviewReady, String> {
-    let analyse = should_analyse_asset(asset);
-    let ready = fetch_download_with_options(asset, false, true, analyse)?;
-    let sample = Arc::new(
-        ready
-            .sample
-            .ok_or_else(|| "The source did not provide decodable preview audio.".to_owned())?,
-    );
-    let analysis = analyse.then_some(AssetAnalysis {
-        tempo_bpm: ready.tempo_bpm,
-        key: ready.key,
+fn load_preview_asset(
+    asset: &SoundAsset,
+) -> Result<Arc<honeydew_audio::sample::SampleData>, String> {
+    let ready = fetch_download_with_options(asset, false, true, false)?;
+    ready
+        .sample
+        .map(Arc::new)
+        .ok_or_else(|| "The source did not provide decodable preview audio.".to_owned())
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn analyse_sample_data(
+    asset: &SoundAsset,
+    sample: &honeydew_audio::sample::SampleData,
+) -> AssetAnalysis {
+    AssetAnalysis {
+        tempo_bpm: if asset.tempo_bpm.is_none() {
+            honeydew_audio::analysis::tempo::detect(sample)
+                .map(|estimate| estimate.bpm)
+                .or(sample.meta.tempo)
+        } else {
+            None
+        },
+        key: if asset.musical_key.is_none() {
+            honeydew_audio::analysis::key::detect(sample, 0..sample.frames()).map(|estimate| {
+                if estimate.sure {
+                    estimate.key.name()
+                } else {
+                    format!("Possible {}", estimate.key.name())
+                }
+            })
+        } else {
+            None
+        },
         error: None,
-    });
-    Ok(PreviewReady { sample, analysis })
+    }
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -1524,6 +1629,8 @@ pub(crate) fn show_in_panel(
             || state.analysis_worker.is_some()
             || !state.analysis_queue.is_empty()
             || state.preview_worker.is_some()
+            || state.preview_analysis_worker.is_some()
+            || !state.preview_analysis_queue.is_empty()
             || state.preview_next.is_some()
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));

@@ -92,6 +92,12 @@ struct DownloadReady {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+struct PreviewReady {
+    sample: Arc<honeydew_audio::sample::SampleData>,
+    analysis: Option<AssetAnalysis>,
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 struct CachedDownload {
     id: String,
     bytes: Vec<u8>,
@@ -153,6 +159,16 @@ pub struct State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     playing: bool,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    playing_asset_id: Option<String>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    preview_cache: Option<(String, Arc<honeydew_audio::sample::SampleData>)>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    preview_worker: Option<(String, Receiver<Result<PreviewReady, String>>)>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    preview_next: Option<SoundAsset>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    preview_requested_id: Option<String>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     background_feed: bool,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     analysis_results: HashMap<String, AssetAnalysis>,
@@ -188,7 +204,13 @@ impl State {
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn queue_analysis(&mut self, asset: &SoundAsset) {
-        if !should_analyse_asset(asset)
+        let preview_is_loading = self
+            .preview_worker
+            .as_ref()
+            .is_some_and(|(id, _)| id == &asset.id)
+            || self.preview_next.as_ref().is_some_and(|next| next.id == asset.id);
+        if preview_is_loading
+            || !should_analyse_asset(asset)
             || self.analysis_results.contains_key(&asset.id)
             || !self.analysis_queued.insert(asset.id.clone())
         {
@@ -196,6 +218,117 @@ impl State {
         }
         self.analysis_queue.push_back(asset.clone());
         self.start_next_analysis();
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn start_next_preview(&mut self) {
+        if self.preview_worker.is_some() {
+            return;
+        }
+        let Some(asset) = self.preview_next.take() else {
+            return;
+        };
+        if self
+            .preview_cache
+            .as_ref()
+            .is_some_and(|(id, _)| id == &asset.id)
+        {
+            return;
+        }
+
+        let id = asset.id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.preview_worker = Some((id, rx));
+        thread::spawn(move || {
+            let result = load_preview_asset(&asset);
+            let _ = tx.send(result);
+        });
+    }
+
+    /// Prepares the selected item before the user presses Play.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn queue_preview(&mut self, asset: &SoundAsset) {
+        if self
+            .preview_cache
+            .as_ref()
+            .is_some_and(|(id, _)| id == &asset.id)
+            || self
+                .preview_worker
+                .as_ref()
+                .is_some_and(|(id, _)| id == &asset.id)
+            || self.preview_next.as_ref().is_some_and(|next| next.id == asset.id)
+        {
+            return;
+        }
+        self.preview_next = Some(asset.clone());
+        self.start_next_preview();
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn request_preview(&mut self, asset: &SoundAsset, audio: &mut AudioLink) {
+        self.stop_sample(audio);
+        if let Some((id, sample)) = self.preview_cache.as_ref()
+            && id == &asset.id
+        {
+            audio.send(AudioCommand::Preview(Some((sample.clone(), 0))));
+            self.playing = true;
+            self.playing_asset_id = Some(asset.id.clone());
+            self.status = "Preview playing.".into();
+            return;
+        }
+
+        self.preview_requested_id = Some(asset.id.clone());
+        if self
+            .preview_worker
+            .as_ref()
+            .is_some_and(|(id, _)| id == &asset.id)
+        {
+            self.preview_next = None;
+        } else {
+            self.preview_next = Some(asset.clone());
+            self.start_next_preview();
+        }
+        self.status = "Preparing preview…".into();
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn poll_preview(&mut self, audio: &mut AudioLink) {
+        let completed = self.preview_worker.as_ref().and_then(|(id, receiver)| {
+            match receiver.try_recv() {
+                Ok(result) => Some((id.clone(), result)),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some((
+                    id.clone(),
+                    Err("Preview worker stopped unexpectedly.".into()),
+                )),
+            }
+        });
+
+        if let Some((id, result)) = completed {
+            self.preview_worker = None;
+            match result {
+                Ok(ready) => {
+                    self.preview_cache = Some((id.clone(), ready.sample.clone()));
+                    if let Some(analysis) = ready.analysis {
+                        self.analysis_results.insert(id.clone(), analysis);
+                    }
+                    if self.preview_requested_id.as_deref() == Some(id.as_str()) {
+                        self.preview_requested_id = None;
+                        audio.send(AudioCommand::Preview(Some((ready.sample, 0))));
+                        self.playing = true;
+                        self.playing_asset_id = Some(id);
+                        self.status = "Preview playing.".into();
+                    }
+                }
+                Err(error) => {
+                    if self.preview_requested_id.as_deref() == Some(id.as_str()) {
+                        self.preview_requested_id = None;
+                        self.status = format!("Preview failed: {}", compact_error(&error));
+                    }
+                }
+            }
+            self.start_next_preview();
+        }
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -256,7 +389,9 @@ impl State {
         if self.playing {
             audio.send(AudioCommand::Preview(None));
             self.playing = false;
+            self.playing_asset_id = None;
         }
+        self.preview_requested_id = None;
         if let Some(picker) = &mut self.local_picker {
             picker.stop_sample();
             sample_picker::preview(picker, audio);
@@ -397,6 +532,7 @@ impl State {
         files: &mut ProjectFiles,
         song: &mut Song,
     ) -> bool {
+        self.poll_preview(audio);
         let mut song_edited = false;
         let search_result = self.search.as_ref().map(|search| search.try_recv());
         if let Some(result) = search_result {
@@ -1073,6 +1209,23 @@ fn show_music_metadata(
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn load_preview_asset(asset: &SoundAsset) -> Result<PreviewReady, String> {
+    let analyse = should_analyse_asset(asset);
+    let ready = fetch_download_with_options(asset, false, true, analyse)?;
+    let sample = Arc::new(
+        ready
+            .sample
+            .ok_or_else(|| "The source did not provide decodable preview audio.".to_owned())?,
+    );
+    let analysis = analyse.then_some(AssetAnalysis {
+        tempo_bpm: ready.tempo_bpm,
+        key: ready.key,
+        error: None,
+    });
+    Ok(PreviewReady { sample, analysis })
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn analyse_sound(asset: &SoundAsset) -> Result<AssetAnalysis, String> {
     if !should_analyse_asset(asset) {
         return Ok(AssetAnalysis::default());
@@ -1359,6 +1512,8 @@ pub(crate) fn show_in_panel(
             || state.project_import.is_some()
             || state.analysis_worker.is_some()
             || !state.analysis_queue.is_empty()
+            || state.preview_worker.is_some()
+            || state.preview_next.is_some()
         {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
@@ -1453,6 +1608,8 @@ pub(crate) fn show_in_panel(
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     let mut requested_action: Option<(SoundAsset, DownloadAction)> = None;
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    let mut stop_preview_requested = false;
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     let actions_busy =
         state.search.is_some() || state.download.is_some() || state.project_import.is_some();
     egui::ScrollArea::vertical().max_height(ui.available_height().max(120.0)).show(ui, |ui| {
@@ -1507,21 +1664,49 @@ pub(crate) fn show_in_panel(
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                 {
                     ui.horizontal_wrapped(|ui| {
-                    if ui.add_enabled(!actions_busy, egui::Button::new("▶")).on_hover_text("Preview this sound").clicked() {
-                        requested_action = Some((asset.clone(), DownloadAction::Preview));
-                    }
-                    if ui.add_enabled(!actions_busy, egui::Button::new("＋ Track")).on_hover_text("Download original and add a new audio track at the playhead").clicked() {
-                        requested_action = Some((asset.clone(), DownloadAction::ImportToProject { tick: playhead_tick }));
-                    }
-                    if ui.add_enabled(!actions_busy, egui::Button::new("＋ My Sounds")).on_hover_text("Save the original file in My Sounds").clicked() {
-                        requested_action = Some((asset.clone(), DownloadAction::ImportToMySounds));
-                    }
+                        let preview_loading =
+                            state.preview_requested_id.as_deref() == Some(asset.id.as_str());
+                        if ui
+                            .add_enabled(
+                                !actions_busy && !preview_loading,
+                                egui::Button::new(if preview_loading { "…" } else { "▶" }),
+                            )
+                            .on_hover_text("Play preview")
+                            .clicked()
+                        {
+                            requested_action = Some((asset.clone(), DownloadAction::Preview));
+                        }
+                        if ui
+                            .add_enabled(
+                                state.playing || state.preview_requested_id.is_some(),
+                                egui::Button::new("■"),
+                            )
+                            .on_hover_text("Stop preview")
+                            .clicked()
+                        {
+                            stop_preview_requested = true;
+                        }
+                        if ui.add_enabled(!actions_busy, egui::Button::new("＋ Track")).on_hover_text("Download original and add a new audio track at the playhead").clicked() {
+                            requested_action = Some((asset.clone(), DownloadAction::ImportToProject { tick: playhead_tick }));
+                        }
+                        if ui.add_enabled(!actions_busy, egui::Button::new("＋ My Sounds")).on_hover_text("Save the original file in My Sounds").clicked() {
+                            requested_action = Some((asset.clone(), DownloadAction::ImportToMySounds));
+                        }
                     });
                 }
             });
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             {
-                if ui.is_rect_visible(response.response.rect) && should_analyse_asset(&asset) {
+                let preview_requested_this_frame = requested_action
+                    .as_ref()
+                    .is_some_and(|(requested, action)| {
+                        requested.id == asset.id && *action == DownloadAction::Preview
+                    });
+                if ui.is_rect_visible(response.response.rect)
+                    && should_analyse_asset(&asset)
+                    && state.selected != Some(index)
+                    && !preview_requested_this_frame
+                {
                     state.queue_analysis(&asset);
                 }
             }
@@ -1533,9 +1718,16 @@ pub(crate) fn show_in_panel(
     }
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
-        if let Some((asset, action)) = requested_action {
+        if stop_preview_requested {
             state.stop_sample(audio);
-            state.begin_download(&asset, action);
+        }
+        if let Some((asset, action)) = requested_action {
+            if action == DownloadAction::Preview {
+                state.request_preview(&asset, audio);
+            } else {
+                state.stop_sample(audio);
+                state.begin_download(&asset, action);
+            }
         }
     }
 
@@ -1544,6 +1736,8 @@ pub(crate) fn show_in_panel(
         .and_then(|index| state.results.get(index))
         .cloned()
     {
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+        state.queue_preview(&asset);
         ui.separator();
         ui.label(egui::RichText::new(&asset.title).heading());
         ui.label(format!(
@@ -1585,8 +1779,7 @@ pub(crate) fn show_in_panel(
                     )
                     .clicked()
                 {
-                    state.stop_sample(audio);
-                    state.begin_download(&asset, DownloadAction::Preview);
+                    state.request_preview(&asset, audio);
                 }
                 let original_ready = state.cached_download.as_ref().is_some_and(|item| item.id == asset.id);
                 let original_label = "Download source audio";
@@ -1641,7 +1834,13 @@ pub(crate) fn show_in_panel(
                         Err(err) => state.status = format!("Import failed: {err}"),
                     }
                 }
-                if state.playing && ui.button("Stop preview").clicked() {
+                if ui
+                    .add_enabled(
+                        state.playing || state.preview_requested_id.is_some(),
+                        egui::Button::new("■ Stop preview"),
+                    )
+                    .clicked()
+                {
                     state.stop_sample(audio);
                 }
             });

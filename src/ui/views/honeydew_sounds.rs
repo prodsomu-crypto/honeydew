@@ -178,7 +178,7 @@ impl State {
         self.has_more = false;
         self.selected = None;
         self.provider_status.clear();
-        self.default_feed = true;
+        self.background_feed = true;
         let (tx, rx) = std::sync::mpsc::channel();
         self.search = Some(rx);
         self.status = "Loading a fresh selection for every sound category…".into();

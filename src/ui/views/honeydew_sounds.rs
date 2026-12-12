@@ -92,6 +92,11 @@ struct DownloadReady {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+type PreviewResult = Result<Arc<honeydew_audio::sample::SampleData>, String>;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+type PreviewWorker = (SoundAsset, Receiver<PreviewResult>);
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 struct CachedDownload {
     id: String,
     bytes: Vec<u8>,
@@ -157,10 +162,7 @@ pub struct State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     preview_cache: Option<(String, Arc<honeydew_audio::sample::SampleData>)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    preview_worker: Option<(
-        SoundAsset,
-        Receiver<Result<Arc<honeydew_audio::sample::SampleData>, String>>,
-    )>,
+    preview_worker: Option<PreviewWorker>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     preview_analysis_queue: VecDeque<(SoundAsset, Arc<honeydew_audio::sample::SampleData>)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]

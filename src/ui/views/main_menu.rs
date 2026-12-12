@@ -336,9 +336,11 @@ pub fn show(
                 app_cx,
                 files,
                 audio,
-                song,
-                playhead_tick,
-                project,
+                honeydew_sounds::PanelParams {
+                    song,
+                    playhead_tick,
+                    project,
+                },
             );
         },
     );

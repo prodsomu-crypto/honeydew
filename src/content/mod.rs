@@ -23,20 +23,20 @@ use crate::project_files::BUILT_IN;
 use crate::ui::main_menu::{SongEntry, SongLibrary};
 
 pub mod bundle;
+pub mod ccmixter;
 mod chord_sets;
 mod demo;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod install;
-pub mod kits;
-pub mod ccmixter;
 pub mod internet_archive;
+pub mod kits;
 pub mod openverse;
-pub mod wikimedia;
 mod presets;
 mod samples;
 pub mod sounds;
 mod templates;
 pub mod web;
+pub mod wikimedia;
 
 pub use bundle::Bundle;
 pub use demo::{DEMO_FOLDER, demo_songs, restore_demo_songs};

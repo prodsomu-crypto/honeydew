@@ -1,5 +1,5 @@
 //! ccMixter searchable-upload adapter. Only explicit CC/public-domain licences and direct media enclosures are admitted.
-use super::sounds::{category_from_tags, SoundAsset};
+use super::sounds::{SoundAsset, category_from_tags};
 
 pub const SEARCH_ENDPOINT: &str = "https://ccmixter.org/api/pool/search";
 
@@ -96,10 +96,16 @@ fn parse_item(block: &str) -> Option<SoundAsset> {
 fn find_tag(block: &str, names: &[&str]) -> Option<String> {
     for name in names {
         let prefix = format!("<{name}");
-        let Some(start) = block.find(&prefix) else { continue; };
-        let Some(open_end) = block[start..].find('>').map(|n| n + start + 1) else { continue; };
+        let Some(start) = block.find(&prefix) else {
+            continue;
+        };
+        let Some(open_end) = block[start..].find('>').map(|n| n + start + 1) else {
+            continue;
+        };
         let close = format!("</{name}>");
-        let Some(end) = block[open_end..].find(&close).map(|n| n + open_end) else { continue; };
+        let Some(end) = block[open_end..].find(&close).map(|n| n + open_end) else {
+            continue;
+        };
         let value = block[open_end..end].trim();
         if !value.is_empty() {
             return Some(xml_unescape(value));
@@ -111,15 +117,27 @@ fn find_tag(block: &str, names: &[&str]) -> Option<String> {
 fn find_attribute(block: &str, tags: &[&str], attribute: &str) -> Option<String> {
     for tag in tags {
         let needle = format!("<{tag}");
-        let Some(start) = block.find(&needle) else { continue; };
-        let Some(end) = block[start..].find('>').map(|n| n + start) else { continue; };
+        let Some(start) = block.find(&needle) else {
+            continue;
+        };
+        let Some(end) = block[start..].find('>').map(|n| n + start) else {
+            continue;
+        };
         let open = &block[start..=end];
         let attr = format!("{attribute}=");
-        let Some(at) = open.find(&attr).map(|n| n + attr.len()) else { continue; };
-        let Some(quote) = open.as_bytes().get(at).copied() else { continue; };
-        if quote != b'\'' && quote != b'"' { continue; }
+        let Some(at) = open.find(&attr).map(|n| n + attr.len()) else {
+            continue;
+        };
+        let Some(quote) = open.as_bytes().get(at).copied() else {
+            continue;
+        };
+        if quote != b'\'' && quote != b'"' {
+            continue;
+        }
         let rest = &open[at + 1..];
-        let Some(stop) = rest.find(quote as char) else { continue; };
+        let Some(stop) = rest.find(quote as char) else {
+            continue;
+        };
         return Some(xml_unescape(&rest[..stop]));
     }
     None
@@ -127,7 +145,9 @@ fn find_attribute(block: &str, tags: &[&str], attribute: &str) -> Option<String>
 
 fn find_atom_link_attribute(block: &str, relation: &str, attribute: &str) -> Option<String> {
     for open in block.split("<link").skip(1) {
-        let Some(end) = open.find('>') else { continue; };
+        let Some(end) = open.find('>') else {
+            continue;
+        };
         let tag = &open[..end];
         if attribute_value(tag, "rel").as_deref() == Some(relation)
             && let Some(value) = attribute_value(tag, attribute)
@@ -139,21 +159,37 @@ fn find_atom_link_attribute(block: &str, relation: &str, attribute: &str) -> Opt
 }
 
 fn supported_audio_resource(url: &str, mime: Option<&str>) -> bool {
-    let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
+    let path = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
     let extension_ok = [".wav", ".wave", ".flac", ".ogg", ".mp3", ".aif", ".aiff"]
-        .iter().any(|extension| path.ends_with(extension));
-    let mime_ok = mime.is_some_and(|value| matches!(
-        value.trim().to_ascii_lowercase().as_str(),
-        "audio/wav" | "audio/x-wav" | "audio/flac" | "audio/x-flac" |
-        "audio/ogg" | "application/ogg" | "audio/mpeg" | "audio/mp3" |
-        "audio/aiff" | "audio/x-aiff"
-    ));
+        .iter()
+        .any(|extension| path.ends_with(extension));
+    let mime_ok = mime.is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "audio/wav"
+                | "audio/x-wav"
+                | "audio/flac"
+                | "audio/x-flac"
+                | "audio/ogg"
+                | "application/ogg"
+                | "audio/mpeg"
+                | "audio/mp3"
+                | "audio/aiff"
+                | "audio/x-aiff"
+        )
+    });
     extension_ok || mime_ok
 }
 
 fn find_atom_enclosure(block: &str) -> Option<String> {
     for open in block.split("<link").skip(1) {
-        let Some(end) = open.find('>') else { continue; };
+        let Some(end) = open.find('>') else {
+            continue;
+        };
         let tag = &open[..end];
         if attribute_value(tag, "rel").as_deref() != Some("enclosure") {
             continue;
@@ -168,7 +204,9 @@ fn find_atom_enclosure(block: &str) -> Option<String> {
 fn attribute_value(tag: &str, name: &str) -> Option<String> {
     let at = tag.find(&format!("{name}="))? + name.len() + 1;
     let quote = tag.as_bytes().get(at).copied()?;
-    if quote != b'\'' && quote != b'"' { return None; }
+    if quote != b'\'' && quote != b'"' {
+        return None;
+    }
     let rest = &tag[at + 1..];
     let stop = rest.find(quote as char)?;
     Some(rest[..stop].to_owned())
@@ -179,7 +217,9 @@ fn find_license_url(block: &str) -> Option<String> {
         return Some(value);
     }
     for open in block.split("<link").skip(1) {
-        let Some(end) = open.find('>') else { continue; };
+        let Some(end) = open.find('>') else {
+            continue;
+        };
         let tag = &open[..end];
         if attribute_value(tag, "rel").as_deref() == Some("license")
             && let Some(href) = attribute_value(tag, "href")
@@ -224,14 +264,22 @@ fn normalize_license(value: &str) -> Option<String> {
     } else {
         return None;
     };
-    if prefix == "CC0" { Some("CC0-1.0".into()) }
-    else if prefix == "PDM" { Some("PDM".into()) }
-    else {
-        let version = if value.contains("2.5") { "2.5" }
-            else if value.contains("2.0") { "2.0" }
-            else if value.contains("3.0") { "3.0" }
-            else if value.contains("4.0") { "4.0" }
-            else { return None; };
+    if prefix == "CC0" {
+        Some("CC0-1.0".into())
+    } else if prefix == "PDM" {
+        Some("PDM".into())
+    } else {
+        let version = if value.contains("2.5") {
+            "2.5"
+        } else if value.contains("2.0") {
+            "2.0"
+        } else if value.contains("3.0") {
+            "3.0"
+        } else if value.contains("4.0") {
+            "4.0"
+        } else {
+            return None;
+        };
         Some(format!("{prefix}-{version}"))
     }
 }
@@ -255,15 +303,28 @@ fn normalize_ccmixter_url(url: &str) -> Option<String> {
 
 fn stable_id(url: &str) -> String {
     let path = url.strip_prefix("https://ccmixter.org/").unwrap_or(url);
-    let clean = path.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .take(120).collect::<String>();
-    if clean.is_empty() { "sound".into() } else { clean }
+    let clean = path
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .take(120)
+        .collect::<String>();
+    if clean.is_empty() {
+        "sound".into()
+    } else {
+        clean
+    }
 }
 
 fn xml_unescape(s: &str) -> String {
     let trimmed = s.trim();
-    let value = trimmed.strip_prefix("<![CDATA[")
+    let value = trimmed
+        .strip_prefix("<![CDATA[")
         .and_then(|inner| inner.strip_suffix("]]>"))
         .unwrap_or(trimmed);
     let mut clean = String::with_capacity(value.len());
@@ -276,9 +337,15 @@ fn xml_unescape(s: &str) -> String {
             _ => {}
         }
     }
-    clean.replace("&amp;", "&").replace("&quot;", "\"")
-        .replace("&apos;", "'").replace("&#39;", "'")
-        .replace("&lt;", "<").replace("&gt;", ">").trim().to_owned()
+    clean
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .trim()
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -312,7 +379,10 @@ mod tests {
         assert_eq!(assets[0].title, "Soft Piano");
         assert_eq!(assets[0].creator, "Maker");
         assert_eq!(assets[0].page_url, "https://ccmixter.org/files/artist/55");
-        assert_eq!(assets[0].download_url, "https://ccmixter.org/content/artist/55.mp3");
+        assert_eq!(
+            assets[0].download_url,
+            "https://ccmixter.org/content/artist/55.mp3"
+        );
     }
     #[test]
     fn skips_unlicensed_unsupported_and_untrusted_feed_entries() {
@@ -322,3 +392,4 @@ mod tests {
         assert!(parse_feed(untrusted).unwrap().2.is_empty());
     }
 }
+

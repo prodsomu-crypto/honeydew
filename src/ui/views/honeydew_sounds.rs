@@ -399,6 +399,7 @@ impl State {
             match result {
                 Ok(Ok(search)) => {
                     self.search = None;
+                    self.background_feed = false;
                     self.total = search.total;
                     self.has_more = search.has_more;
                     let mut seen = self
@@ -447,11 +448,13 @@ impl State {
                 }
                 Ok(Err(err)) => {
                     self.search = None;
+                    self.background_feed = false;
                     self.status = format!("Sound search failed: {err}");
                 }
                 Err(TryRecvError::Empty) => {}
                 Err(TryRecvError::Disconnected) => {
                     self.search = None;
+                    self.background_feed = false;
                     self.status = "Sound search stopped unexpectedly.".into();
                 }
             }
@@ -656,9 +659,9 @@ fn download_catalogue_response(url: &str, kind: &str, limit: u64) -> Result<Vec<
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_openverse(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+fn fetch_openverse(query: &str, page: u32, page_size: u8) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
-        &crate::content::openverse::search_url(query, page, SEARCH_PAGE_SIZE),
+        &crate::content::openverse::search_url(query, page, page_size),
         "openverse-search",
         4 * 1024 * 1024,
     )?;
@@ -674,9 +677,9 @@ fn fetch_openverse(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_wikimedia(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+fn fetch_wikimedia(query: &str, page: u32, page_size: u8) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
-        &crate::content::wikimedia::search_url(query, page, SEARCH_PAGE_SIZE),
+        &crate::content::wikimedia::search_url(query, page, page_size),
         "wikimedia-search",
         6 * 1024 * 1024,
     )?;
@@ -684,9 +687,9 @@ fn fetch_wikimedia(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+fn fetch_internet_archive(query: &str, page: u32, page_size: u8) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
-        &crate::content::internet_archive::search_url(query, page, SEARCH_PAGE_SIZE),
+        &crate::content::internet_archive::search_url(query, page, page_size),
         "archive-search",
         6 * 1024 * 1024,
     )?;
@@ -726,9 +729,9 @@ fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<Sou
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-fn fetch_ccmixter(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
+fn fetch_ccmixter(query: &str, page: u32, page_size: u8) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
-        &crate::content::ccmixter::search_url(query, page, SEARCH_PAGE_SIZE),
+        &crate::content::ccmixter::search_url(query, page, page_size),
         "ccmixter-search",
         6 * 1024 * 1024,
     )?;
@@ -737,8 +740,8 @@ fn fetch_ccmixter(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>
     let (reported_total, scanned, assets) = crate::content::ccmixter::parse_feed(xml)?;
     // The Sample Pool RSS/Atom feed often omits a global count. Treat a full page as
     // evidence that another page may exist, while a short page ends pagination.
-    let offset = u64::from(page.saturating_sub(1)) * u64::from(SEARCH_PAGE_SIZE);
-    let inferred_total = if scanned >= usize::from(SEARCH_PAGE_SIZE) {
+    let offset = u64::from(page.saturating_sub(1)) * u64::from(page_size);
+    let inferred_total = if scanned >= usize::from(page_size) {
         offset + u64::from(SEARCH_PAGE_SIZE) + 1
     } else {
         offset + scanned as u64
@@ -748,11 +751,20 @@ fn fetch_ccmixter(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn fetch_search_all(query: &str, page: u32) -> Result<AggregateSearch, String> {
+    fetch_search_all_with_page_size(query, page, SEARCH_PAGE_SIZE)
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn fetch_search_all_with_page_size(
+    query: &str,
+    page: u32,
+    page_size: u8,
+) -> Result<AggregateSearch, String> {
     let outcomes = thread::scope(|scope| {
-        let openverse = scope.spawn(|| fetch_openverse(query, page));
-        let wikimedia = scope.spawn(|| fetch_wikimedia(query, page));
-        let archive = scope.spawn(|| fetch_internet_archive(query, page));
-        let ccmixter = scope.spawn(|| fetch_ccmixter(query, page));
+        let openverse = scope.spawn(|| fetch_openverse(query, page, page_size));
+        let wikimedia = scope.spawn(|| fetch_wikimedia(query, page, page_size));
+        let archive = scope.spawn(|| fetch_internet_archive(query, page, page_size));
+        let ccmixter = scope.spawn(|| fetch_ccmixter(query, page, page_size));
         vec![
             (CatalogProvider::Openverse, openverse.join()),
             (CatalogProvider::WikimediaCommons, wikimedia.join()),
@@ -770,7 +782,7 @@ fn fetch_search_all(query: &str, page: u32) -> Result<AggregateSearch, String> {
         match result {
             Ok((count, scanned, found)) => {
                 total = total.saturating_add(count);
-                has_more |= count > u64::from(page) * u64::from(SEARCH_PAGE_SIZE);
+                has_more |= count > u64::from(page) * u64::from(page_size);
                 let accepted = found.len();
                 assets.extend(found);
                 reports.push(ProviderReport {
@@ -800,6 +812,174 @@ fn fetch_search_all(query: &str, page: u32) -> Result<AggregateSearch, String> {
     })
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn fetch_default_feed() -> Result<AggregateSearch, String> {
+    let seed = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos() as u64);
+    let plans = [
+        (
+            Category::Drums,
+            ["drum one shot", "kick snare percussion", "percussion hit sample"],
+        ),
+        (
+            Category::Loops,
+            ["drum loop", "hip hop loop", "music loop sample"],
+        ),
+        (
+            Category::Vocals,
+            ["vocal sample", "spoken voice sample", "sung vocal phrase"],
+        ),
+        (
+            Category::Instruments,
+            [
+                "piano guitar bass synth",
+                "instrument one shot",
+                "melody instrument sample",
+            ],
+        ),
+        (
+            Category::Fx,
+            [
+                "sound effect transition",
+                "riser impact sweep",
+                "cinematic sound effect",
+            ],
+        ),
+        (
+            Category::Textures,
+            [
+                "ambient texture field recording",
+                "noise drone ambience",
+                "texture soundscape",
+            ],
+        ),
+    ];
+
+    let outcomes = thread::scope(|scope| {
+        let workers = plans
+            .into_iter()
+            .enumerate()
+            .map(|(index, (category, queries))| {
+                let query = queries[((seed >> (index * 5)) as usize) % queries.len()].to_owned();
+                let page = 1 + ((seed >> (12 + index * 3)) % 4) as u32;
+                scope.spawn(move || {
+                    (
+                        category,
+                        fetch_search_all_with_page_size(&query, page, DEFAULT_FEED_PAGE_SIZE),
+                    )
+                })
+            })
+            .collect::<Vec<_>>();
+        workers
+            .into_iter()
+            .map(|worker| worker.join())
+            .collect::<Vec<_>>()
+    });
+
+    let providers = [
+        CatalogProvider::Openverse,
+        CatalogProvider::WikimediaCommons,
+        CatalogProvider::InternetArchive,
+        CatalogProvider::CcMixter,
+    ];
+    let mut reports = providers
+        .into_iter()
+        .map(|provider| ProviderReport {
+            provider,
+            total: 0,
+            scanned: 0,
+            accepted: 0,
+            error: Some("No category search completed.".into()),
+        })
+        .collect::<Vec<_>>();
+    let mut assets = Vec::new();
+    let mut total = 0u64;
+    let mut category_failures = Vec::new();
+
+    for (index, outcome) in outcomes.into_iter().enumerate() {
+        match outcome {
+            Ok((category, Ok(search))) => {
+                total = total.saturating_add(search.total);
+                for report in search.reports {
+                    if let Some(combined) = reports.iter_mut().find(|r| r.provider == report.provider)
+                    {
+                        if report.error.is_none() {
+                            combined.total = combined.total.saturating_add(report.total);
+                            combined.scanned = combined.scanned.saturating_add(report.scanned);
+                            combined.accepted = combined.accepted.saturating_add(report.accepted);
+                            combined.error = None;
+                        } else if combined.error.is_none() && combined.total == 0 {
+                            combined.error = report.error;
+                        }
+                    }
+                }
+                let mut candidates = search.assets;
+                candidates.retain(|asset| {
+                    asset.accepted_license().is_some() && asset.validate().is_ok()
+                });
+                let selected = choose_default_category_sounds(
+                    candidates,
+                    category,
+                    seed.wrapping_add(index as u64),
+                );
+                assets.extend(selected);
+            }
+            Ok((category, Err(error))) => {
+                category_failures.push(format!("{}: {}", category_name(category), compact_error(&error)));
+            }
+            Err(_) => category_failures.push("A category search worker stopped unexpectedly.".into()),
+        }
+    }
+
+    if assets.is_empty() {
+        let failures = if category_failures.is_empty() {
+            "No reusable results were returned by the providers.".to_owned()
+        } else {
+            category_failures.join(" · ")
+        };
+        return Err(failures);
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    assets.retain(|asset| seen.insert(asset.id.clone()));
+    Ok(AggregateSearch {
+        total: assets.len() as u64,
+        reports,
+        assets,
+        has_more: false,
+    })
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn choose_default_category_sounds(
+    mut candidates: Vec<SoundAsset>,
+    category: Category,
+    seed: u64,
+) -> Vec<SoundAsset> {
+    let mut seen = std::collections::HashSet::new();
+    candidates.retain(|asset| seen.insert(asset.id.clone()));
+    for asset in &mut candidates {
+        asset.category = category;
+    }
+
+    let providers = ["openverse:", "wikimedia:", "archive:", "ccmixter:"];
+    let start = (seed as usize) % providers.len();
+    let mut selected = Vec::new();
+    for offset in 0..providers.len() {
+        let prefix = providers[(start + offset) % providers.len()];
+        if let Some(position) = candidates.iter().position(|asset| asset.id.starts_with(prefix)) {
+            selected.push(candidates.remove(position));
+        }
+        if selected.len() >= DEFAULT_SOUNDS_PER_CATEGORY {
+            break;
+        }
+    }
+    while selected.len() < DEFAULT_SOUNDS_PER_CATEGORY && !candidates.is_empty() {
+        selected.push(candidates.remove(0));
+    }
+    selected
+}
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn compact_error(error: &str) -> String {
     let clean = error.lines().next().unwrap_or(error).trim();

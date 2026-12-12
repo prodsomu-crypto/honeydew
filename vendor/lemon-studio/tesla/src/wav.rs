@@ -229,15 +229,18 @@ pub fn write_as(s: &Sample, depth: Depth, software: &str) -> Vec<u8> {
 }
 
 fn u16_at(b: &[u8], i: usize) -> u16 {
-    b.get(i..i + 2).map_or(0, |x| u16::from_le_bytes([x[0], x[1]]))
+    b.get(i..i + 2)
+        .map_or(0, |x| u16::from_le_bytes([x[0], x[1]]))
 }
 
 fn u32_at(b: &[u8], i: usize) -> u32 {
-    b.get(i..i + 4).map_or(0, |x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]))
+    b.get(i..i + 4)
+        .map_or(0, |x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]))
 }
 
 fn u64_at(b: &[u8], i: usize) -> u64 {
-    b.get(i..i + 8).map_or(0, |x| u64::from_le_bytes(x.try_into().unwrap()))
+    b.get(i..i + 8)
+        .map_or(0, |x| u64::from_le_bytes(x.try_into().unwrap()))
 }
 
 fn cstr(b: &[u8]) -> String {
@@ -298,7 +301,9 @@ pub fn read(b: &[u8]) -> Result<Sample, String> {
             b"LIST" if body.len() >= 4 && &body[0..4] == b"adtl" => adtl.push(&body[4..]),
             _ => {}
         }
-        i = start.saturating_add(len as usize).saturating_add((len & 1) as usize);
+        i = start
+            .saturating_add(len as usize)
+            .saturating_add((len & 1) as usize);
     }
     let fmt = fmt.ok_or("no fmt chunk")?;
     let mut tag = u16_at(fmt, 0);
@@ -335,7 +340,11 @@ pub fn read(b: &[u8]) -> Result<Sample, String> {
         }
     }
     // Edison keeps 16-bit int or 32-bit float: anything not 8 / 16-bit int is shown as float.
-    let format = if tag == 1 && bits <= 16 { Format::Int16 } else { Format::Float32 };
+    let format = if tag == 1 && bits <= 16 {
+        Format::Int16
+    } else {
+        Format::Float32
+    };
     let mut s = Sample::from_channels(rate, ch, format);
     if let Some(sm) = smpl {
         let note = u32_at(sm, 12);
@@ -452,7 +461,10 @@ mod tests {
             ("LIST adtl", 80),
             ("LIST INFO", 20),
         ];
-        assert_eq!(c.iter().map(|(a, b)| (a.as_str(), *b)).collect::<Vec<_>>(), want);
+        assert_eq!(
+            c.iter().map(|(a, b)| (a.as_str(), *b)).collect::<Vec<_>>(),
+            want
+        );
         // The whole file is the size Edison's state records for this example.
         assert_eq!(b.len(), 353_340);
         assert_eq!(u32_at(&b, 4) as usize + 8, b.len());
@@ -483,11 +495,20 @@ mod tests {
         // 24-bit: within a 24-bit step, shown as float.
         let r = read(&write(&s, Depth::Int24)).unwrap();
         assert_eq!(r.format, Format::Float32);
-        assert!(r.ch[0].iter().zip(&s.ch[0]).all(|(a, b)| (a - b).abs() < 2.0 / 8388608.0));
+        assert!(
+            r.ch[0]
+                .iter()
+                .zip(&s.ch[0])
+                .all(|(a, b)| (a - b).abs() < 2.0 / 8388608.0)
+        );
         assert_eq!(r.cues, s.cues);
         // An empty sample: an empty data chunk, no strc / cue.
         let e = write(&Sample::default(), Depth::Own);
-        assert!(chunks(&e).iter().all(|(id, _)| id != "cue " && id != "strc"));
+        assert!(
+            chunks(&e)
+                .iter()
+                .all(|(id, _)| id != "cue " && id != "strc")
+        );
         assert_eq!(read(&e).unwrap(), Sample::default());
     }
 

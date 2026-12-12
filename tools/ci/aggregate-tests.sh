@@ -34,7 +34,7 @@ run_check() {
 }
 
 run_check "Aggregate script shell syntax" "shell-syntax" bash -n tools/ci/aggregate-tests.sh
-run_check "Rust formatting" "format" cargo fmt --all -- --check
+run_check "Rust formatting" "format" cargo fmt --check
 run_check "Workspace compile (all targets)" "workspace-check" cargo check --workspace --all-targets --locked
 run_check "Openverse API adapter tests" "openverse-adapter" cargo test --no-fail-fast -p honeydew --lib content::openverse --locked -- --test-threads=1 --nocapture
 run_check "Wikimedia Commons adapter tests" "wikimedia-adapter" cargo test --no-fail-fast -p honeydew --lib content::wikimedia --locked -- --test-threads=1 --nocapture

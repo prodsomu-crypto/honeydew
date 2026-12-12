@@ -183,7 +183,7 @@ impl ProjectFiles {
         bytes: Vec<u8>,
         attribution: &str,
     ) -> io::Result<PathBuf> {
-        if !matches!(folder, SAMPLES_FOLDER | MY_SOUNDS_FOLDER) {
+        if folder != SAMPLES_FOLDER && folder != MY_SOUNDS_FOLDER {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "Unsupported sound folder",
@@ -619,7 +619,7 @@ mod tests {
         let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
         let user = files.user_dir().unwrap().to_owned();
         let bytes = b"RIFF original bytes, not re-encoded".to_vec();
-        let attribution = "Title: Original kick\\nLicence: CC BY 4.0\\n";
+        let attribution = "Title: Original kick\nLicence: CC BY 4.0\n";
 
         let path = files
             .keep_downloaded_sound_in_folder(

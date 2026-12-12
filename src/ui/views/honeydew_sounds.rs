@@ -1049,7 +1049,8 @@ pub(crate) fn show_in_panel(
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     let mut requested_action: Option<(SoundAsset, DownloadAction)> = None;
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    let actions_busy = state.search.is_some() || state.download.is_some() || state.project_import.is_some();
+    let actions_busy =
+        state.search.is_some() || state.download.is_some() || state.project_import.is_some();
     egui::ScrollArea::vertical().max_height(ui.available_height().max(120.0)).show(ui, |ui| {
         let visible: Vec<(usize, SoundAsset)> = state.results.iter().cloned().enumerate()
             .filter(|(_, asset)| state.category.is_none_or(|category| asset.category == category))

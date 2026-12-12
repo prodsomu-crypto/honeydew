@@ -54,17 +54,6 @@ enum CatalogProvider {
     CcMixter,
 }
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-impl CatalogProvider {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Openverse => "Openverse",
-            Self::WikimediaCommons => "Wikimedia Commons",
-            Self::InternetArchive => "Internet Archive",
-            Self::CcMixter => "ccMixter",
-        }
-    }
-}
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 struct ProviderReport {
     provider: CatalogProvider,
     total: u64,

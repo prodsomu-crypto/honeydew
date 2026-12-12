@@ -392,4 +392,3 @@ mod tests {
         assert!(parse_feed(untrusted).unwrap().2.is_empty());
     }
 }
-

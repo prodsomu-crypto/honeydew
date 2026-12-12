@@ -157,7 +157,10 @@ pub struct State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     preview_cache: Option<(String, Arc<honeydew_audio::sample::SampleData>)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    preview_worker: Option<(SoundAsset, Receiver<Result<Arc<honeydew_audio::sample::SampleData>, String>>)>,
+    preview_worker: Option<(
+        SoundAsset,
+        Receiver<Result<Arc<honeydew_audio::sample::SampleData>, String>>,
+    )>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     preview_analysis_queue: VecDeque<(SoundAsset, Arc<honeydew_audio::sample::SampleData>)>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -208,7 +211,10 @@ impl State {
             .preview_worker
             .as_ref()
             .is_some_and(|(active, _)| active.id == asset.id)
-            || self.preview_next.as_ref().is_some_and(|next| next.id == asset.id)
+            || self
+                .preview_next
+                .as_ref()
+                .is_some_and(|next| next.id == asset.id)
             || self
                 .preview_analysis_worker
                 .as_ref()
@@ -331,7 +337,10 @@ impl State {
                 .preview_worker
                 .as_ref()
                 .is_some_and(|(active, _)| active.id == asset.id)
-            || self.preview_next.as_ref().is_some_and(|next| next.id == asset.id)
+            || self
+                .preview_next
+                .as_ref()
+                .is_some_and(|next| next.id == asset.id)
             || self.preview_failed_id.as_deref() == Some(asset.id.as_str())
         {
             return;
@@ -370,16 +379,17 @@ impl State {
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn poll_preview(&mut self, audio: &mut AudioLink) {
-        let completed = self.preview_worker.as_ref().and_then(|(asset, receiver)| {
-            match receiver.try_recv() {
-                Ok(result) => Some((asset.clone(), result)),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => Some((
-                    asset.clone(),
-                    Err("Preview worker stopped unexpectedly.".into()),
-                )),
-            }
-        });
+        let completed =
+            self.preview_worker
+                .as_ref()
+                .and_then(|(asset, receiver)| match receiver.try_recv() {
+                    Ok(result) => Some((asset.clone(), result)),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => Some((
+                        asset.clone(),
+                        Err("Preview worker stopped unexpectedly.".into()),
+                    )),
+                });
 
         if let Some((asset, result)) = completed {
             self.preview_worker = None;

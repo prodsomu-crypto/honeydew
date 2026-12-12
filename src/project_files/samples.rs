@@ -615,6 +615,32 @@ mod tests {
     }
 
     #[test]
+    fn catalogue_original_is_kept_unchanged_in_my_sounds() {
+        let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
+        let user = files.user_dir().unwrap().to_owned();
+        let bytes = b"RIFF original bytes, not re-encoded".to_vec();
+        let attribution = "Title: Original kick\\nLicence: CC BY 4.0\\n";
+
+        let path = files
+            .keep_downloaded_sound_in_folder(
+                MY_SOUNDS_FOLDER,
+                "Original kick",
+                "WAV",
+                bytes.clone(),
+                attribution,
+            )
+            .unwrap();
+
+        assert!(path.starts_with(user.join(MY_SOUNDS_FOLDER)));
+        assert_eq!(files.read_user_file(&path).unwrap(), bytes);
+        assert_eq!(
+            files.read_user_file(&path.with_extension("txt")).unwrap(),
+            attribution.as_bytes()
+        );
+        assert_eq!(files.sample_library().read(&path).unwrap(), bytes);
+    }
+
+    #[test]
     fn catalogue_download_rejects_unsupported_or_unattributed_inputs() {
         let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
         assert!(

@@ -311,21 +311,40 @@ pub fn show(
         settings.sound_library = Some(installed);
     }
     state.menu.set_factory(app.files.factory);
+    let playhead_tick = app.snapshot.map_or(0, |snapshot| {
+        snapshot.transport_tick.min(u64::from(u32::MAX)) as u32
+    });
     let app_cx = &app.cx;
     let audio = &mut *app.audio;
+    let song = &mut *app.song;
     let project = honeydew_sounds::ProjectTarget {
-        tempo_bpm: app.song.tempo_bpm,
-        key_root: app.song.key_root,
-        key_scale: app.song.key_scale,
+        tempo_bpm: song.tempo_bpm,
+        key_root: song.key_root,
+        key_scale: song.key_scale,
     };
+    let mut sounds_song_edited = false;
     let action = state.menu.show(
         ui,
         app_cx,
         &mut *app.files,
         info,
         (&mut *settings, app.settings),
-        |ui, files| honeydew_sounds::show_in_panel(sounds, ui, app_cx, files, audio, project),
+        |ui, files| {
+            sounds_song_edited |= honeydew_sounds::show_in_panel(
+                sounds,
+                ui,
+                app_cx,
+                files,
+                audio,
+                song,
+                playhead_tick,
+                project,
+            );
+        },
     );
+    if sounds_song_edited {
+        app.song_edited(true);
+    }
     app.midi_rescan |= settings.take_midi_rescan();
     if settings.take_credits() {
         nav = Some(Nav::Open(Overlay::Credits));

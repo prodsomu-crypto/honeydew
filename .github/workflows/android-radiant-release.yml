@@ -31,6 +31,7 @@ on:
       - 'src/android.rs'
       - 'android/app/src/main/java/dev/daijro/honeydew/HoneydewActivity.java'
       - 'src/audio_engine/**'
+      - 'src/app.rs'
       - 'src/app/tracks.rs'
       - 'src/freeze.rs'
       - 'src/render.rs'

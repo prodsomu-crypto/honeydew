@@ -1,6 +1,6 @@
 //! Wikimedia Commons audio search adapter. Only explicitly reusable CC/public-domain items are admitted.
+use super::sounds::{SoundAsset, category_from_tags};
 use serde::Deserialize;
-use super::sounds::{category_from_tags, SoundAsset};
 
 pub const SEARCH_ENDPOINT: &str = "https://commons.wikimedia.org/w/api.php";
 
@@ -95,24 +95,51 @@ impl Page {
         {
             return None;
         }
-        let license_raw = info.extmetadata.license_url.as_ref()
+        let license_raw = info
+            .extmetadata
+            .license_url
+            .as_ref()
             .map(|v| v.value.trim())
             .filter(|v| !v.is_empty());
-        let short = info.extmetadata.license_short_name.as_ref()
-            .map(|v| v.value.as_str()).unwrap_or("");
+        let short = info
+            .extmetadata
+            .license_short_name
+            .as_ref()
+            .map(|v| v.value.as_str())
+            .unwrap_or("");
         let license_id = normalize_license(license_raw.unwrap_or(short))?;
         let license_url = license_raw.map(|s| s.replace("http://", "https://"));
-        let creator = info.extmetadata.artist.as_ref()
-            .map(|v| clean_html(&v.value)).filter(|s| !s.trim().is_empty())
-            .or_else(|| info.extmetadata.credit.as_ref()
-                .map(|v| clean_html(&v.value)).filter(|s| !s.trim().is_empty()))
+        let creator = info
+            .extmetadata
+            .artist
+            .as_ref()
+            .map(|v| clean_html(&v.value))
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| {
+                info.extmetadata
+                    .credit
+                    .as_ref()
+                    .map(|v| clean_html(&v.value))
+                    .filter(|s| !s.trim().is_empty())
+            })
             .unwrap_or_else(|| "Unknown creator".into());
-        let tags = self.categories.into_iter()
+        let tags = self
+            .categories
+            .into_iter()
             .map(|c| c.title.trim_start_matches("Category:").to_owned())
-            .take(128).collect::<Vec<_>>();
-        let title = self.title.strip_prefix("File:").unwrap_or(&self.title).to_owned();
-        let attribution = info.extmetadata.attribution.as_ref()
-            .map(|v| clean_html(&v.value)).filter(|s| !s.trim().is_empty());
+            .take(128)
+            .collect::<Vec<_>>();
+        let title = self
+            .title
+            .strip_prefix("File:")
+            .unwrap_or(&self.title)
+            .to_owned();
+        let attribution = info
+            .extmetadata
+            .attribution
+            .as_ref()
+            .map(|v| clean_html(&v.value))
+            .filter(|s| !s.trim().is_empty());
         let asset = SoundAsset {
             id: format!("wikimedia:{}", self.pageid),
             title,
@@ -134,24 +161,43 @@ impl Page {
 pub fn parse_search(bytes: &[u8]) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let response: SearchResponse = serde_json::from_slice(bytes)
         .map_err(|e| format!("Invalid Wikimedia Commons response: {e}"))?;
-    let query = response.query.ok_or_else(|| "Wikimedia Commons returned no search data.".to_owned())?;
+    let query = response
+        .query
+        .ok_or_else(|| "Wikimedia Commons returned no search data.".to_owned())?;
     let total = query.searchinfo.map_or(0, |info| info.totalhits);
     let scanned = query.pages.len();
-    let assets = query.pages.into_iter().filter_map(Page::into_asset).collect();
+    let assets = query
+        .pages
+        .into_iter()
+        .filter_map(Page::into_asset)
+        .collect();
     Ok((total, scanned, assets))
 }
 
 fn normalize_license(value: &str) -> Option<String> {
     let value = value.trim().to_ascii_lowercase();
-    let (prefix, version) = if value.contains("creativecommons.org/publicdomain/zero") || value == "cc0" {
+    let (prefix, version) = if value.contains("creativecommons.org/publicdomain/zero")
+        || value == "cc0"
+    {
         ("CC0", None)
-    } else if value.contains("creativecommons.org/publicdomain/mark") || value.contains("public domain mark") {
+    } else if value.contains("creativecommons.org/publicdomain/mark")
+        || value.contains("public domain mark")
+    {
         ("PDM", None)
-    } else if value.contains("/by-nc-sa/") || value.starts_with("cc by-nc-sa") || value.starts_with("cc-by-nc-sa") {
+    } else if value.contains("/by-nc-sa/")
+        || value.starts_with("cc by-nc-sa")
+        || value.starts_with("cc-by-nc-sa")
+    {
         ("CC-BY-NC-SA", license_version(&value))
-    } else if value.contains("/by-nc/") || value.starts_with("cc by-nc") || value.starts_with("cc-by-nc") {
+    } else if value.contains("/by-nc/")
+        || value.starts_with("cc by-nc")
+        || value.starts_with("cc-by-nc")
+    {
         ("CC-BY-NC", license_version(&value))
-    } else if value.contains("/by-sa/") || value.starts_with("cc by-sa") || value.starts_with("cc-by-sa") {
+    } else if value.contains("/by-sa/")
+        || value.starts_with("cc by-sa")
+        || value.starts_with("cc-by-sa")
+    {
         ("CC-BY-SA", license_version(&value))
     } else if value.contains("/by/") || value.starts_with("cc by") || value.starts_with("cc-by") {
         ("CC-BY", license_version(&value))
@@ -167,22 +213,41 @@ fn normalize_license(value: &str) -> Option<String> {
 }
 
 fn license_version(value: &str) -> Option<&'static str> {
-    if value.contains("2.0") { Some("2.0") }
-    else if value.contains("3.0") { Some("3.0") }
-    else if value.contains("4.0") { Some("4.0") }
-    else { None }
+    if value.contains("2.0") {
+        Some("2.0")
+    } else if value.contains("3.0") {
+        Some("3.0")
+    } else if value.contains("4.0") {
+        Some("4.0")
+    } else {
+        None
+    }
 }
 
 fn trusted_host(url: &str, expected: &str) -> bool {
-    let Some(rest) = url.strip_prefix("https://") else { return false; };
+    let Some(rest) = url.strip_prefix("https://") else {
+        return false;
+    };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     host.eq_ignore_ascii_case(expected)
 }
 fn is_audio_mime(mime: &str) -> bool {
-    matches!(mime.to_ascii_lowercase().as_str(),
-        "audio/wav" | "audio/x-wav" | "audio/wave" | "audio/flac" | "audio/x-flac" |
-        "audio/ogg" | "application/ogg" | "audio/vorbis" | "audio/x-vorbis+ogg" |
-        "audio/mpeg" | "audio/mp3" | "audio/aiff" | "audio/x-aiff")
+    matches!(
+        mime.to_ascii_lowercase().as_str(),
+        "audio/wav"
+            | "audio/x-wav"
+            | "audio/wave"
+            | "audio/flac"
+            | "audio/x-flac"
+            | "audio/ogg"
+            | "application/ogg"
+            | "audio/vorbis"
+            | "audio/x-vorbis+ogg"
+            | "audio/mpeg"
+            | "audio/mp3"
+            | "audio/aiff"
+            | "audio/x-aiff"
+    )
 }
 fn clean_html(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
@@ -195,9 +260,13 @@ fn clean_html(value: &str) -> String {
             _ => {}
         }
     }
-    out.replace("&amp;", "&").replace("&quot;", "\"")
-        .replace("&#039;", "'").replace("&lt;", "<").replace("&gt;", ">")
-        .trim().to_owned()
+    out.replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .trim()
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -227,3 +296,4 @@ mod tests {
         assert!(assets.is_empty());
     }
 }
+

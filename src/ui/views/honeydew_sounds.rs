@@ -243,16 +243,28 @@ impl State {
         }
         let asset = asset.clone();
         let original = !matches!(action, DownloadAction::Preview);
-        let decode = matches!(action, DownloadAction::Preview | DownloadAction::CacheOriginal);
+        let decode = matches!(
+            action,
+            DownloadAction::Preview | DownloadAction::CacheOriginal
+        );
         let analyse = matches!(action, DownloadAction::CacheOriginal);
         let (tx, rx) = std::sync::mpsc::channel();
         self.cached_download = None;
         self.download = Some((asset.clone(), action, rx));
         self.status = match action {
             DownloadAction::Preview => format!("Loading preview from {}…", provider_label(&asset)),
-            DownloadAction::CacheOriginal => format!("Downloading original audio from {}…", provider_label(&asset)),
-            DownloadAction::ImportToProject { .. } => format!("Downloading original for a new audio track from {}…", provider_label(&asset)),
-            DownloadAction::ImportToMySounds => format!("Importing original audio from {} to My Sounds…", provider_label(&asset)),
+            DownloadAction::CacheOriginal => format!(
+                "Downloading original audio from {}…",
+                provider_label(&asset)
+            ),
+            DownloadAction::ImportToProject { .. } => format!(
+                "Downloading original for a new audio track from {}…",
+                provider_label(&asset)
+            ),
+            DownloadAction::ImportToMySounds => format!(
+                "Importing original audio from {} to My Sounds…",
+                provider_label(&asset)
+            ),
         };
         thread::spawn(move || {
             let result = fetch_download_with_options(&asset, original, decode, analyse);
@@ -275,7 +287,10 @@ impl State {
                     self.search = None;
                     self.total = search.total;
                     self.has_more = search.has_more;
-                    let mut seen = self.results.iter().map(|asset| asset.id.clone())
+                    let mut seen = self
+                        .results
+                        .iter()
+                        .map(|asset| asset.id.clone())
                         .collect::<std::collections::HashSet<_>>();
                     for asset in search.assets {
                         if seen.insert(asset.id.clone()) {
@@ -285,12 +300,25 @@ impl State {
                     if self.selected.is_none() {
                         self.selected = (!self.results.is_empty()).then_some(0);
                     }
-                    self.provider_status = search.reports.iter().map(|report| {
-                        match &report.error {
-                            Some(error) => format!("{}: unavailable ({})", report.provider.label(), compact_error(error)),
-                            None => format!("{}: {} usable / {} checked ({} available)", report.provider.label(), report.accepted, report.scanned, report.total),
-                        }
-                    }).collect::<Vec<_>>().join("  •  ");
+                    self.provider_status = search
+                        .reports
+                        .iter()
+                        .map(|report| match &report.error {
+                            Some(error) => format!(
+                                "{}: unavailable ({})",
+                                report.provider.label(),
+                                compact_error(error)
+                            ),
+                            None => format!(
+                                "{}: {} usable / {} checked ({} available)",
+                                report.provider.label(),
+                                report.accepted,
+                                report.scanned,
+                                report.total
+                            ),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("  •  ");
                     let successful = search.reports.iter().filter(|r| r.error.is_none()).count();
                     let accepted = self.results.len();
                     self.status = if successful == 0 {
@@ -298,7 +326,9 @@ impl State {
                     } else if accepted == 0 {
                         "Sources responded, but no results passed Honeydew's licence, audio-format and secure-URL checks.".into()
                     } else {
-                        format!("Found {accepted} reusable sounds across {successful} available sources.")
+                        format!(
+                            "Found {accepted} reusable sounds across {successful} available sources."
+                        )
                     };
                 }
                 Ok(Err(err)) => {
@@ -313,8 +343,10 @@ impl State {
             }
         }
 
-        let ready = self.download.as_ref().and_then(|(asset, action, rx)| {
-            match rx.try_recv() {
+        let ready = self
+            .download
+            .as_ref()
+            .and_then(|(asset, action, rx)| match rx.try_recv() {
                 Ok(result) => Some((asset.clone(), *action, result)),
                 Err(TryRecvError::Empty) => None,
                 Err(TryRecvError::Disconnected) => Some((
@@ -322,8 +354,7 @@ impl State {
                     *action,
                     Err("Audio download worker stopped unexpectedly.".into()),
                 )),
-            }
-        });
+            });
         if let Some((asset, action, result)) = ready {
             self.download = None;
             match result {
@@ -343,7 +374,8 @@ impl State {
                                 self.playing = true;
                                 self.status = "Preview playing.".into();
                             } else {
-                                self.status = "The source did not provide decodable preview audio.".into();
+                                self.status =
+                                    "The source did not provide decodable preview audio.".into();
                             }
                         }
                         DownloadAction::CacheOriginal => {
@@ -357,7 +389,8 @@ impl State {
                             });
                             self.status = "Original audio downloaded. Import it when ready.".into();
                         }
-                        DownloadAction::ImportToMySounds | DownloadAction::ImportToProject { .. } => {
+                        DownloadAction::ImportToMySounds
+                        | DownloadAction::ImportToProject { .. } => {
                             let attribution = sound_attribution(&asset, "Original source audio");
                             match files.keep_downloaded_sound_in_folder(
                                 crate::project_files::MY_SOUNDS_FOLDER,
@@ -377,7 +410,9 @@ impl State {
                                     DownloadAction::ImportToProject { tick } => {
                                         let bpm = song.tempo_bpm;
                                         let mut slot = SamplerSlot::default();
-                                        if !sample_picker::load_clip_sample(&mut slot, &path, files, None, bpm) {
+                                        if !sample_picker::load_clip_sample(
+                                            &mut slot, &path, files, None, bpm,
+                                        ) {
                                             self.status = "Saved to My Sounds, but Honeydew could not link the audio to a project track.".into();
                                         } else {
                                             let key = sample_picker::sample_key(files, &path);
@@ -391,7 +426,9 @@ impl State {
                                                             key,
                                                             Ok(audio_bytes),
                                                             false,
-                                                            Some(sample_picker::PickFor::Clip(slot, bpm)),
+                                                            Some(sample_picker::PickFor::Clip(
+                                                                slot, bpm,
+                                                            )),
                                                             None,
                                                         )
                                                     });
@@ -402,7 +439,9 @@ impl State {
                                                 tick,
                                                 receiver: rx,
                                             });
-                                            self.status = "Original saved. Preparing the new audio track…".into();
+                                            self.status =
+                                                "Original saved. Preparing the new audio track…"
+                                                    .into();
                                         }
                                     }
                                     _ => unreachable!(),
@@ -418,17 +457,18 @@ impl State {
             }
         }
 
-        let project_ready = self.project_import.as_ref().and_then(|pending| {
-            match pending.receiver.try_recv() {
-                Ok(result) => Some((pending.path.clone(), pending.tick, result)),
-                Err(TryRecvError::Empty) => None,
-                Err(TryRecvError::Disconnected) => Some((
-                    pending.path.clone(),
-                    pending.tick,
-                    Err("Audio decode worker stopped unexpectedly.".into()),
-                )),
-            }
-        });
+        let project_ready =
+            self.project_import
+                .as_ref()
+                .and_then(|pending| match pending.receiver.try_recv() {
+                    Ok(result) => Some((pending.path.clone(), pending.tick, result)),
+                    Err(TryRecvError::Empty) => None,
+                    Err(TryRecvError::Disconnected) => Some((
+                        pending.path.clone(),
+                        pending.tick,
+                        Err("Audio decode worker stopped unexpectedly.".into()),
+                    )),
+                });
         if let Some((path, tick, result)) = project_ready {
             self.project_import = None;
             match result {
@@ -445,7 +485,9 @@ impl State {
                             files,
                             &mut audio.samples,
                             (bpm, bar),
-                        ).is_some() {
+                        )
+                        .is_some()
+                        {
                             song_edited = true;
                             self.status = format!(
                                 "Imported to project at the playhead and saved the original in My Sounds: {}",
@@ -453,20 +495,26 @@ impl State {
                             );
                         } else {
                             song.channels.remove(channel);
-                            self.status = "Saved to My Sounds, but the audio could not be placed on a track.".into();
+                            self.status =
+                                "Saved to My Sounds, but the audio could not be placed on a track."
+                                    .into();
                         }
                     } else {
-                        self.status = "Saved to My Sounds, but no more audio tracks can be created.".into();
+                        self.status =
+                            "Saved to My Sounds, but no more audio tracks can be created.".into();
                     }
                 }
                 Ok(decoded) => {
                     self.status = format!(
                         "Saved to My Sounds, but the audio could not be decoded: {}",
-                        decoded.error.unwrap_or_else(|| "unknown decode error".into())
+                        decoded
+                            .error
+                            .unwrap_or_else(|| "unknown decode error".into())
                     );
                 }
                 Err(error) => {
-                    self.status = format!("Saved to My Sounds, but track preparation failed: {error}");
+                    self.status =
+                        format!("Saved to My Sounds, but track preparation failed: {error}");
                 }
             }
         }
@@ -481,7 +529,9 @@ fn download_catalogue_response(url: &str, kind: &str, limit: u64) -> Result<Vec<
     let result = update::get_with_limit(url, &path, limit, &|_| ())
         .map_err(|err| err.to_string())
         .and_then(|_| {
-            let size = std::fs::metadata(&path).map_err(|err| err.to_string())?.len();
+            let size = std::fs::metadata(&path)
+                .map_err(|err| err.to_string())?
+                .len();
             if size == 0 || size > limit {
                 return Err("Source returned an empty or oversized catalogue response.".into());
             }
@@ -495,12 +545,17 @@ fn download_catalogue_response(url: &str, kind: &str, limit: u64) -> Result<Vec<
 fn fetch_openverse(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::openverse::search_url(query, page, SEARCH_PAGE_SIZE),
-        "openverse-search", 4 * 1024 * 1024
+        "openverse-search",
+        4 * 1024 * 1024,
     )?;
-    let response: crate::content::openverse::SearchResponse = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Invalid Openverse response: {e}"))?;
+    let response: crate::content::openverse::SearchResponse =
+        serde_json::from_slice(&bytes).map_err(|e| format!("Invalid Openverse response: {e}"))?;
     let scanned = response.results.len();
-    let assets = response.results.into_iter().filter_map(|item| item.into_asset()).collect();
+    let assets = response
+        .results
+        .into_iter()
+        .filter_map(|item| item.into_asset())
+        .collect();
     Ok((response.result_count, scanned, assets))
 }
 
@@ -508,7 +563,8 @@ fn fetch_openverse(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset
 fn fetch_wikimedia(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::wikimedia::search_url(query, page, SEARCH_PAGE_SIZE),
-        "wikimedia-search", 6 * 1024 * 1024
+        "wikimedia-search",
+        6 * 1024 * 1024,
     )?;
     crate::content::wikimedia::parse_search(&bytes)
 }
@@ -517,7 +573,8 @@ fn fetch_wikimedia(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset
 fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::internet_archive::search_url(query, page, SEARCH_PAGE_SIZE),
-        "archive-search", 6 * 1024 * 1024
+        "archive-search",
+        6 * 1024 * 1024,
     )?;
     let (total, identifiers) = crate::content::internet_archive::parse_search(&bytes)?;
     let scanned = identifiers.len();
@@ -525,15 +582,25 @@ fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<Sou
     // Bound item-metadata concurrency so a 20-result page stays lightweight on mobile networks/devices.
     for batch in identifiers.chunks(4) {
         let batch_results = thread::scope(|scope| {
-            let workers = batch.iter().cloned().map(|identifier| {
-                scope.spawn(move || {
-                    let url = crate::content::internet_archive::metadata_url(&identifier)
-                        .ok_or_else(|| format!("Invalid Internet Archive identifier: {identifier}"))?;
-                    let bytes = download_catalogue_response(&url, "archive-item", 6 * 1024 * 1024)?;
-                    crate::content::internet_archive::parse_metadata(&bytes, &identifier)
+            let workers = batch
+                .iter()
+                .cloned()
+                .map(|identifier| {
+                    scope.spawn(move || {
+                        let url = crate::content::internet_archive::metadata_url(&identifier)
+                            .ok_or_else(|| {
+                                format!("Invalid Internet Archive identifier: {identifier}")
+                            })?;
+                        let bytes =
+                            download_catalogue_response(&url, "archive-item", 6 * 1024 * 1024)?;
+                        crate::content::internet_archive::parse_metadata(&bytes, &identifier)
+                    })
                 })
-            }).collect::<Vec<_>>();
-            workers.into_iter().map(|worker| worker.join()).collect::<Vec<_>>()
+                .collect::<Vec<_>>();
+            workers
+                .into_iter()
+                .map(|worker| worker.join())
+                .collect::<Vec<_>>()
         });
         for result in batch_results {
             if let Ok(Ok(Some(asset))) = result {
@@ -548,7 +615,8 @@ fn fetch_internet_archive(query: &str, page: u32) -> Result<(u64, usize, Vec<Sou
 fn fetch_ccmixter(query: &str, page: u32) -> Result<(u64, usize, Vec<SoundAsset>), String> {
     let bytes = download_catalogue_response(
         &crate::content::ccmixter::search_url(query, page, SEARCH_PAGE_SIZE),
-        "ccmixter-search", 6 * 1024 * 1024
+        "ccmixter-search",
+        6 * 1024 * 1024,
     )?;
     let xml = std::str::from_utf8(&bytes)
         .map_err(|e| format!("ccMixter returned invalid UTF-8 XML: {e}"))?;
@@ -592,17 +660,30 @@ fn fetch_search_all(query: &str, page: u32) -> Result<AggregateSearch, String> {
                 let accepted = found.len();
                 assets.extend(found);
                 reports.push(ProviderReport {
-                    provider, total: count, scanned, accepted, error: None
+                    provider,
+                    total: count,
+                    scanned,
+                    accepted,
+                    error: None,
                 });
             }
             Err(error) => reports.push(ProviderReport {
-                provider, total: 0, scanned: 0, accepted: 0, error: Some(error)
+                provider,
+                total: 0,
+                scanned: 0,
+                accepted: 0,
+                error: Some(error),
             }),
         }
     }
     let mut seen = std::collections::HashSet::new();
     assets.retain(|asset| seen.insert(asset.id.clone()));
-    Ok(AggregateSearch { reports, assets, total, has_more })
+    Ok(AggregateSearch {
+        reports,
+        assets,
+        total,
+        has_more,
+    })
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -629,11 +710,17 @@ fn fetch_download_with_options(
 ) -> DownloadResult {
     use crate::update;
     let path = temporary_file("audio");
-    let limit = if original { MAX_ORIGINAL_BYTES } else { MAX_PREVIEW_BYTES };
+    let limit = if original {
+        MAX_ORIGINAL_BYTES
+    } else {
+        MAX_PREVIEW_BYTES
+    };
     let downloaded = update::get_with_limit(&asset.download_url, &path, limit, &|_| ())
         .map_err(|err| err.to_string());
     let result = downloaded.and_then(|_| {
-        let size = std::fs::metadata(&path).map_err(|err| err.to_string())?.len();
+        let size = std::fs::metadata(&path)
+            .map_err(|err| err.to_string())?
+            .len();
         if size == 0 || size > limit {
             return Err(format!(
                 "Audio file is empty or larger than {} MiB.",
@@ -659,7 +746,11 @@ fn fetch_download_with_options(
                     .map(|estimate| estimate.bpm)
                     .or(sample.meta.tempo),
                 honeydew_audio::analysis::key::detect(sample, 0..sample.frames()).map(|estimate| {
-                    if estimate.sure { estimate.key.name() } else { format!("Possible {}", estimate.key.name()) }
+                    if estimate.sure {
+                        estimate.key.name()
+                    } else {
+                        format!("Possible {}", estimate.key.name())
+                    }
                 }),
             ),
             None => (None, None),
@@ -734,8 +825,13 @@ fn sound_attribution(asset: &SoundAsset, downloaded_as: &str) -> String {
         asset.creator,
         provider_label(asset),
         asset.page_url,
-        asset.attribution_text().as_deref().unwrap_or("Not required for this licence"),
-        asset.accepted_license().map_or("Unknown", |license| license.label()),
+        asset
+            .attribution_text()
+            .as_deref()
+            .unwrap_or("Not required for this licence"),
+        asset
+            .accepted_license()
+            .map_or("Unknown", |license| license.label()),
         asset.license_url.as_deref().unwrap_or("Not supplied"),
         downloaded_as,
     )
@@ -751,8 +847,14 @@ fn provider_label(asset: &SoundAsset) -> String {
     if asset.id.starts_with("ccmixter:") {
         return "ccMixter".into();
     }
-    let source = asset.tags.iter().find_map(|tag| tag.strip_prefix("source:"));
-    let provider = asset.tags.iter().find_map(|tag| tag.strip_prefix("provider:"));
+    let source = asset
+        .tags
+        .iter()
+        .find_map(|tag| tag.strip_prefix("source:"));
+    let provider = asset
+        .tags
+        .iter()
+        .find_map(|tag| tag.strip_prefix("provider:"));
     match (source, provider) {
         (Some(source), Some(provider)) if source != provider => {
             format!("Openverse · {source} · {provider}")
@@ -851,7 +953,9 @@ pub(crate) fn show_in_panel(
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
-        ui.label("Searching all catalogues: Openverse · Wikimedia Commons · Internet Archive · ccMixter");
+        ui.label(
+            "Searching all catalogues: Openverse · Wikimedia Commons · Internet Archive · ccMixter",
+        );
         ui.horizontal(|ui| {
             let searching = state.search.is_some();
             let downloading = state.download.is_some() || state.project_import.is_some();
@@ -1166,9 +1270,7 @@ pub(crate) fn show_in_panel(
             let searching = state.search.is_some();
             if ui
                 .add_enabled(
-                    !searching
-                        && state.download.is_none()
-                        && state.has_more,
+                    !searching && state.download.is_none() && state.has_more,
                     egui::Button::new("Load more"),
                 )
                 .clicked()
@@ -1261,26 +1363,52 @@ mod live_sound_source_tests {
     fn all_sources_are_queried_and_a_combined_preview_decodes() {
         let search = fetch_search_all("kick drum", 1).expect("multi-source search should complete");
         assert_eq!(search.reports.len(), 4, "every catalogue must be queried");
-        let failed_sources = search.reports.iter()
-            .filter_map(|report| report.error.as_ref().map(|error| format!("{}: {error}", report.provider.label())))
+        let failed_sources = search
+            .reports
+            .iter()
+            .filter_map(|report| {
+                report
+                    .error
+                    .as_ref()
+                    .map(|error| format!("{}: {error}", report.provider.label()))
+            })
             .collect::<Vec<_>>();
-        assert!(failed_sources.is_empty(), "Some catalogues failed live search: {failed_sources:?}");
+        assert!(
+            failed_sources.is_empty(),
+            "Some catalogues failed live search: {failed_sources:?}"
+        );
         for report in &search.reports {
             eprintln!(
                 "source={} total={} checked={} reusable={} error={:?}",
-                report.provider.label(), report.total, report.scanned, report.accepted, report.error
+                report.provider.label(),
+                report.total,
+                report.scanned,
+                report.accepted,
+                report.error
             );
         }
-        assert!(!search.assets.is_empty(), "combined search returned no reusable licensed audio");
+        assert!(
+            !search.assets.is_empty(),
+            "combined search returned no reusable licensed audio"
+        );
         let mut failures = Vec::new();
         let mut decoded = false;
         for asset in search.assets.iter().take(48) {
             match fetch_download(asset, false) {
-                Ok(preview) if preview.sample.as_ref().is_some_and(|sample| sample.frames() > 0) && !preview.bytes.is_empty() => {
+                Ok(preview)
+                    if preview
+                        .sample
+                        .as_ref()
+                        .is_some_and(|sample| sample.frames() > 0)
+                        && !preview.bytes.is_empty() =>
+                {
                     eprintln!(
                         "decoded source={} title={:?} frames={} bytes={} format={}",
-                        provider_label(asset), asset.title, preview.sample.as_ref().map_or(0, |sample| sample.frames()),
-                        preview.bytes.len(), preview.extension
+                        provider_label(asset),
+                        asset.title,
+                        preview.sample.as_ref().map_or(0, |sample| sample.frames()),
+                        preview.bytes.len(),
+                        preview.extension
                     );
                     decoded = true;
                     break;

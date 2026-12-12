@@ -996,19 +996,41 @@ fn fetch_download(asset: &SoundAsset, original: bool) -> DownloadResult {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn analyse_sound(asset: &SoundAsset) -> Result<AssetAnalysis, String> {
+    let ready = fetch_download_with_limit(asset, false, true, true, MAX_ANALYSIS_BYTES)?;
+    Ok(AssetAnalysis {
+        tempo_bpm: ready.tempo_bpm,
+        key: ready.key,
+        error: None,
+    })
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn fetch_download_with_options(
     asset: &SoundAsset,
     original: bool,
     decode_sample: bool,
     analyse: bool,
 ) -> DownloadResult {
-    use crate::update;
-    let path = temporary_file("audio");
     let limit = if original {
         MAX_ORIGINAL_BYTES
     } else {
         MAX_PREVIEW_BYTES
     };
+    fetch_download_with_limit(asset, original, decode_sample, analyse, limit)
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn fetch_download_with_limit(
+    asset: &SoundAsset,
+    original: bool,
+    decode_sample: bool,
+    analyse: bool,
+    limit: u64,
+) -> DownloadResult {
+    use crate::update;
+    let path = temporary_file("audio-analysis");
     let downloaded = update::get_with_limit(&asset.download_url, &path, limit, &|_| ())
         .map_err(|err| err.to_string());
     let result = downloaded.and_then(|_| {
@@ -1025,7 +1047,7 @@ fn fetch_download_with_options(
         let extension = audio_extension(&bytes, &asset.download_url).ok_or_else(|| {
             "The source audio format is not supported. Use WAV, AIFF, FLAC, OGG or MP3.".to_owned()
         })?;
-        // Preview needs a decoded buffer, but imports only need the untouched provider bytes.
+        // Only decoding/analysis uses converted audio; the import paths retain the untouched bytes below.
         let sample = if decode_sample {
             Some(
                 honeydew_audio::sample::decode(&bytes)

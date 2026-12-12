@@ -316,4 +316,3 @@ mod tests {
         assert!(parse_metadata(json, "item").unwrap().is_none());
     }
 }
-

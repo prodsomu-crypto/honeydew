@@ -169,6 +169,8 @@ pub struct State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     preview_requested_id: Option<String>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    preview_failed_id: Option<String>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     background_feed: bool,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     analysis_results: HashMap<String, AssetAnalysis>,
@@ -257,6 +259,7 @@ impl State {
                 .as_ref()
                 .is_some_and(|(id, _)| id == &asset.id)
             || self.preview_next.as_ref().is_some_and(|next| next.id == asset.id)
+            || self.preview_failed_id.as_deref() == Some(asset.id.as_str())
         {
             return;
         }
@@ -267,6 +270,7 @@ impl State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn request_preview(&mut self, asset: &SoundAsset, audio: &mut AudioLink) {
         self.stop_sample(audio);
+        self.preview_failed_id = None;
         if let Some((id, sample)) = self.preview_cache.as_ref()
             && id == &asset.id
         {
@@ -309,6 +313,9 @@ impl State {
             match result {
                 Ok(ready) => {
                     self.preview_cache = Some((id.clone(), ready.sample.clone()));
+                    if self.preview_failed_id.as_deref() == Some(id.as_str()) {
+                        self.preview_failed_id = None;
+                    }
                     if let Some(analysis) = ready.analysis {
                         self.analysis_results.insert(id.clone(), analysis);
                     }
@@ -321,6 +328,7 @@ impl State {
                     }
                 }
                 Err(error) => {
+                    self.preview_failed_id = Some(id.clone());
                     if self.preview_requested_id.as_deref() == Some(id.as_str()) {
                         self.preview_requested_id = None;
                         self.status = format!("Preview failed: {}", compact_error(&error));
@@ -391,7 +399,10 @@ impl State {
             self.playing = false;
             self.playing_asset_id = None;
         }
-        self.preview_requested_id = None;
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+        {
+            self.preview_requested_id = None;
+        }
         if let Some(picker) = &mut self.local_picker {
             picker.stop_sample();
             sample_picker::preview(picker, audio);
@@ -1664,12 +1675,18 @@ pub(crate) fn show_in_panel(
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                 {
                     ui.horizontal_wrapped(|ui| {
-                        let preview_loading =
+                        let preview_requested =
                             state.preview_requested_id.as_deref() == Some(asset.id.as_str());
+                        let preview_preparing = preview_requested
+                            || state
+                                .preview_worker
+                                .as_ref()
+                                .is_some_and(|(id, _)| id == &asset.id)
+                            || state.preview_next.as_ref().is_some_and(|next| next.id == asset.id);
                         if ui
                             .add_enabled(
-                                !actions_busy && !preview_loading,
-                                egui::Button::new(if preview_loading { "…" } else { "▶" }),
+                                !actions_busy && !preview_requested,
+                                egui::Button::new(if preview_preparing { "…" } else { "▶" }),
                             )
                             .on_hover_text("Play preview")
                             .clicked()
@@ -1681,7 +1698,11 @@ pub(crate) fn show_in_panel(
                                 state.playing || state.preview_requested_id.is_some(),
                                 egui::Button::new("■"),
                             )
-                            .on_hover_text("Stop preview")
+                            .on_hover_text(if state.playing_asset_id.as_deref() == Some(asset.id.as_str()) {
+                                "Stop this sound preview"
+                            } else {
+                                "Stop the active preview"
+                            })
                             .clicked()
                         {
                             stop_preview_requested = true;

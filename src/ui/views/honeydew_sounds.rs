@@ -784,6 +784,8 @@ pub(crate) fn show_in_panel(
 ) -> bool {
     let ctx = ui.ctx().clone();
     let mut song_edited = false;
+    #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+    let _ = (song, playhead_tick);
 
     if state.local_browser {
         let mut back = false;
@@ -940,7 +942,9 @@ pub(crate) fn show_in_panel(
     ui.separator();
 
     let mut selected = None;
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     let mut requested_action: Option<(SoundAsset, DownloadAction)> = None;
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     let actions_busy = state.search.is_some() || state.download.is_some() || state.project_import.is_some();
     egui::ScrollArea::vertical().max_height(ui.available_height().max(120.0)).show(ui, |ui| {
         let visible: Vec<(usize, SoundAsset)> = state.results.iter().cloned().enumerate()
@@ -969,6 +973,7 @@ pub(crate) fn show_in_panel(
                         ui.weak(format!("{seconds:.1}s"));
                     }
                 });
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                 ui.horizontal_wrapped(|ui| {
                     if ui.add_enabled(!actions_busy, egui::Button::new("▶")).on_hover_text("Preview this sound").clicked() {
                         requested_action = Some((asset.clone(), DownloadAction::Preview));
@@ -987,6 +992,7 @@ pub(crate) fn show_in_panel(
     if let Some(index) = selected {
         state.selected = Some(index);
     }
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     if let Some((asset, action)) = requested_action {
         state.stop_sample(audio);
         state.begin_download(&asset, action);

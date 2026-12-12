@@ -12,6 +12,9 @@ use super::sample_picker;
 use crate::audio_link::AudioLink;
 use crate::content::sounds::{Category, SoundAsset};
 use crate::project_files::ProjectFiles;
+use crate::song::Song;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+use crate::song::{ChannelKind, SamplerSlot};
 use crate::ui::UiCtx;
 use crate::ui::preset_picker::{PickerAction, PresetPicker};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -68,7 +71,7 @@ struct AggregateSearch {
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 struct DownloadReady {
-    sample: honeydew_audio::sample::SampleData,
+    sample: Option<honeydew_audio::sample::SampleData>,
     bytes: Vec<u8>,
     extension: String,
     original: bool,
@@ -90,6 +93,20 @@ struct CachedDownload {
 type SearchResult = Result<AggregateSearch, String>;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 type DownloadResult = Result<DownloadReady, String>;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DownloadAction {
+    Preview,
+    CacheOriginal,
+    ImportToProject { tick: u32 },
+    ImportToMySounds,
+}
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+struct PendingProjectImport {
+    path: PathBuf,
+    tick: u32,
+    receiver: Receiver<Result<sample_picker::Decoded, String>>,
+}
 
 /// State for the provider catalogue and the existing local sample browser.
 #[derive(Default)]
@@ -109,7 +126,9 @@ pub struct State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     search: Option<Receiver<SearchResult>>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    download: Option<(String, Receiver<DownloadResult>)>,
+    download: Option<(SoundAsset, DownloadAction, Receiver<DownloadResult>)>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    project_import: Option<PendingProjectImport>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     cached_download: Option<CachedDownload>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
@@ -136,6 +155,7 @@ impl State {
         {
             self.search = None;
             self.download = None;
+            self.project_import = None;
         }
     }
 
@@ -184,7 +204,7 @@ impl State {
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn begin_search(&mut self) {
-        if self.search.is_some() || self.download.is_some() {
+        if self.search.is_some() || self.download.is_some() || self.project_import.is_some() {
             self.status = "Wait for the current sound operation to finish.".into();
             return;
         }
@@ -216,32 +236,38 @@ impl State {
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    fn begin_download(&mut self, asset: &SoundAsset, original: bool) {
-        if self.search.is_some() || self.download.is_some() {
+    fn begin_download(&mut self, asset: &SoundAsset, action: DownloadAction) {
+        if self.search.is_some() || self.download.is_some() || self.project_import.is_some() {
             self.status = "Wait for the current sound operation to finish.".into();
             return;
         }
         let asset = asset.clone();
-        let id = asset.id.clone();
+        let original = !matches!(action, DownloadAction::Preview);
+        let decode = matches!(action, DownloadAction::Preview | DownloadAction::CacheOriginal);
+        let analyse = matches!(action, DownloadAction::CacheOriginal);
         let (tx, rx) = std::sync::mpsc::channel();
         self.cached_download = None;
-        self.download = Some((id, rx));
-        self.status = if original {
-            format!(
-                "Downloading original audio from {}…",
-                provider_label(&asset)
-            )
-        } else {
-            format!("Loading preview from {}…", provider_label(&asset))
+        self.download = Some((asset.clone(), action, rx));
+        self.status = match action {
+            DownloadAction::Preview => format!("Loading preview from {}…", provider_label(&asset)),
+            DownloadAction::CacheOriginal => format!("Downloading original audio from {}…", provider_label(&asset)),
+            DownloadAction::ImportToProject { .. } => format!("Downloading original for a new audio track from {}…", provider_label(&asset)),
+            DownloadAction::ImportToMySounds => format!("Importing original audio from {} to My Sounds…", provider_label(&asset)),
         };
         thread::spawn(move || {
-            let result = fetch_download(&asset, original);
+            let result = fetch_download_with_options(&asset, original, decode, analyse);
             let _ = tx.send(result);
         });
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    fn poll_workers(&mut self, audio: &mut AudioLink) {
+    fn poll_workers(
+        &mut self,
+        audio: &mut AudioLink,
+        files: &mut ProjectFiles,
+        song: &mut Song,
+    ) -> bool {
+        let mut song_edited = false;
         let search_result = self.search.as_ref().map(|search| search.try_recv());
         if let Some(result) = search_result {
             match result {
@@ -287,45 +313,164 @@ impl State {
             }
         }
 
-        let ready = self
-            .download
-            .as_ref()
-            .and_then(|(id, rx)| match rx.try_recv() {
-                Ok(result) => Some((id.clone(), result)),
+        let ready = self.download.as_ref().and_then(|(asset, action, rx)| {
+            match rx.try_recv() {
+                Ok(result) => Some((asset.clone(), *action, result)),
                 Err(TryRecvError::Empty) => None,
                 Err(TryRecvError::Disconnected) => Some((
-                    id.clone(),
+                    asset.clone(),
+                    *action,
                     Err("Audio download worker stopped unexpectedly.".into()),
                 )),
-            });
-        if let Some((id, result)) = ready {
+            }
+        });
+        if let Some((asset, action, result)) = ready {
             self.download = None;
             match result {
                 Ok(ready) => {
-                    if !ready.original {
-                        audio.send(AudioCommand::Preview(Some((Arc::new(ready.sample), 0))));
-                        self.playing = true;
+                    let DownloadReady {
+                        sample,
+                        bytes,
+                        extension,
+                        original,
+                        tempo_bpm,
+                        key,
+                    } = ready;
+                    match action {
+                        DownloadAction::Preview => {
+                            if let Some(sample) = sample {
+                                audio.send(AudioCommand::Preview(Some((Arc::new(sample), 0))));
+                                self.playing = true;
+                                self.status = "Preview playing.".into();
+                            } else {
+                                self.status = "The source did not provide decodable preview audio.".into();
+                            }
+                        }
+                        DownloadAction::CacheOriginal => {
+                            self.cached_download = Some(CachedDownload {
+                                id: asset.id.clone(),
+                                bytes,
+                                extension,
+                                original,
+                                tempo_bpm,
+                                key,
+                            });
+                            self.status = "Original audio downloaded. Import it when ready.".into();
+                        }
+                        DownloadAction::ImportToMySounds | DownloadAction::ImportToProject { .. } => {
+                            let attribution = sound_attribution(&asset, "Original source audio");
+                            match files.keep_downloaded_sound_in_folder(
+                                crate::project_files::MY_SOUNDS_FOLDER,
+                                &asset.title,
+                                &extension,
+                                bytes,
+                                &attribution,
+                            ) {
+                                Err(error) => self.status = format!("Import failed: {error}"),
+                                Ok(path) => match action {
+                                    DownloadAction::ImportToMySounds => {
+                                        self.status = format!(
+                                            "Imported original audio to My Sounds: {}",
+                                            path.file_name().unwrap_or_default().to_string_lossy()
+                                        );
+                                    }
+                                    DownloadAction::ImportToProject { tick } => {
+                                        let bpm = song.tempo_bpm;
+                                        let mut slot = SamplerSlot::default();
+                                        if !sample_picker::load_clip_sample(&mut slot, &path, files, None, bpm) {
+                                            self.status = "Saved to My Sounds, but Honeydew could not link the audio to a project track.".into();
+                                        } else {
+                                            let key = sample_picker::sample_key(files, &path);
+                                            let worker_path = path.clone();
+                                            let (tx, rx) = std::sync::mpsc::channel();
+                                            thread::spawn(move || {
+                                                let decoded = std::fs::read(&worker_path)
+                                                    .map_err(|error| error.to_string())
+                                                    .map(|audio_bytes| {
+                                                        sample_picker::decode_pick(
+                                                            key,
+                                                            Ok(audio_bytes),
+                                                            false,
+                                                            Some(sample_picker::PickFor::Clip(slot, bpm)),
+                                                            None,
+                                                        )
+                                                    });
+                                                let _ = tx.send(decoded);
+                                            });
+                                            self.project_import = Some(PendingProjectImport {
+                                                path: path.clone(),
+                                                tick,
+                                                receiver: rx,
+                                            });
+                                            self.status = "Original saved. Preparing the new audio track…".into();
+                                        }
+                                    }
+                                    _ => unreachable!(),
+                                },
+                            }
+                        }
                     }
-                    self.cached_download = Some(CachedDownload {
-                        id,
-                        bytes: ready.bytes,
-                        extension: ready.extension,
-                        original: ready.original,
-                        tempo_bpm: ready.tempo_bpm,
-                        key: ready.key,
-                    });
-                    self.status = if ready.original {
-                        "Original audio downloaded and analysed. Import it to My Samples when ready.".into()
-                    } else {
-                        "Preview playing and analysed. Import saves the preview with its source/licence note.".into()
-                    };
                 }
-                Err(err) => {
+                Err(error) => {
                     self.cached_download = None;
-                    self.status = err;
+                    self.status = error;
                 }
             }
         }
+
+        let project_ready = self.project_import.as_ref().and_then(|pending| {
+            match pending.receiver.try_recv() {
+                Ok(result) => Some((pending.path.clone(), pending.tick, result)),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some((
+                    pending.path.clone(),
+                    pending.tick,
+                    Err("Audio decode worker stopped unexpectedly.".into()),
+                )),
+            }
+        });
+        if let Some((path, tick, result)) = project_ready {
+            self.project_import = None;
+            match result {
+                Ok(decoded) if decoded.error.is_none() => {
+                    let at = song.channels.len();
+                    if let Some(channel) = song.insert_channel(at, ChannelKind::AudioClip) {
+                        let bpm = song.tempo_bpm;
+                        let bar = song.time_sig.bar_beats();
+                        if sample_picker::drop_clip(
+                            &mut song.channels[channel].lanes[0],
+                            tick,
+                            &path,
+                            decoded,
+                            files,
+                            &mut audio.samples,
+                            (bpm, bar),
+                        ).is_some() {
+                            song_edited = true;
+                            self.status = format!(
+                                "Imported to project at the playhead and saved the original in My Sounds: {}",
+                                path.file_name().unwrap_or_default().to_string_lossy()
+                            );
+                        } else {
+                            song.channels.remove(channel);
+                            self.status = "Saved to My Sounds, but the audio could not be placed on a track.".into();
+                        }
+                    } else {
+                        self.status = "Saved to My Sounds, but no more audio tracks can be created.".into();
+                    }
+                }
+                Ok(decoded) => {
+                    self.status = format!(
+                        "Saved to My Sounds, but the audio could not be decoded: {}",
+                        decoded.error.unwrap_or_else(|| "unknown decode error".into())
+                    );
+                }
+                Err(error) => {
+                    self.status = format!("Saved to My Sounds, but track preparation failed: {error}");
+                }
+            }
+        }
+        song_edited
     }
 }
 
@@ -472,6 +617,16 @@ fn compact_error(error: &str) -> String {
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn fetch_download(asset: &SoundAsset, original: bool) -> DownloadResult {
+    fetch_download_with_options(asset, original, true, true)
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn fetch_download_with_options(
+    asset: &SoundAsset,
+    original: bool,
+    decode_sample: bool,
+    analyse: bool,
+) -> DownloadResult {
     use crate::update;
     let path = temporary_file("audio");
     let limit = if original { MAX_ORIGINAL_BYTES } else { MAX_PREVIEW_BYTES };
@@ -489,15 +644,33 @@ fn fetch_download(asset: &SoundAsset, original: bool) -> DownloadResult {
         let extension = audio_extension(&bytes, &asset.download_url).ok_or_else(|| {
             "The source audio format is not supported. Use WAV, AIFF, FLAC, OGG or MP3.".to_owned()
         })?;
-        let sample = honeydew_audio::sample::decode(&bytes)
-            .map_err(|err| format!("Honeydew could not decode this audio file: {err:?}"))?;
-        let tempo_bpm = honeydew_audio::analysis::tempo::detect(&sample)
-            .map(|estimate| estimate.bpm).or(sample.meta.tempo);
-        let key = honeydew_audio::analysis::key::detect(&sample, 0..sample.frames()).map(|estimate| {
-            if estimate.sure { estimate.key.name() } else { format!("Possible {}", estimate.key.name()) }
-        });
+        // Preview needs a decoded buffer, but imports only need the untouched provider bytes.
+        let sample = if decode_sample {
+            Some(
+                honeydew_audio::sample::decode(&bytes)
+                    .map_err(|err| format!("Honeydew could not decode this audio file: {err:?}"))?,
+            )
+        } else {
+            None
+        };
+        let (tempo_bpm, key) = match sample.as_ref().filter(|_| analyse) {
+            Some(sample) => (
+                honeydew_audio::analysis::tempo::detect(sample)
+                    .map(|estimate| estimate.bpm)
+                    .or(sample.meta.tempo),
+                honeydew_audio::analysis::key::detect(sample, 0..sample.frames()).map(|estimate| {
+                    if estimate.sure { estimate.key.name() } else { format!("Possible {}", estimate.key.name()) }
+                }),
+            ),
+            None => (None, None),
+        };
         Ok(DownloadReady {
-            sample, bytes, extension: extension.to_owned(), original, tempo_bpm, key
+            sample,
+            bytes,
+            extension: extension.to_owned(),
+            original,
+            tempo_bpm,
+            key,
         })
     });
     let _ = std::fs::remove_file(&path);
@@ -554,6 +727,20 @@ fn temporary_file(kind: &str) -> PathBuf {
     ))
 }
 
+fn sound_attribution(asset: &SoundAsset, downloaded_as: &str) -> String {
+    format!(
+        "Title: {}\nCreator: {}\nProvider: {}\nSource: {}\nAttribution: {}\nLicence: {}\nLicence URL: {}\nDownload: {}\nHoneydew Sounds.\n",
+        asset.title,
+        asset.creator,
+        provider_label(asset),
+        asset.page_url,
+        asset.attribution_text().as_deref().unwrap_or("Not required for this licence"),
+        asset.accepted_license().map_or("Unknown", |license| license.label()),
+        asset.license_url.as_deref().unwrap_or("Not supplied"),
+        downloaded_as,
+    )
+}
+
 fn provider_label(asset: &SoundAsset) -> String {
     if asset.id.starts_with("wikimedia:") {
         return "Wikimedia Commons".into();
@@ -591,9 +778,12 @@ pub(crate) fn show_in_panel(
     cx: &UiCtx<'_>,
     files: &mut ProjectFiles,
     audio: &mut AudioLink,
+    song: &mut Song,
+    playhead_tick: u32,
     project: ProjectTarget,
-) {
+) -> bool {
     let ctx = ui.ctx().clone();
+    let mut song_edited = false;
 
     if state.local_browser {
         let mut back = false;
@@ -627,18 +817,18 @@ pub(crate) fn show_in_panel(
             }
             state.poll_local(files, audio);
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-            state.poll_workers(audio);
-            return;
+            song_edited |= state.poll_workers(audio, files, song);
+            return song_edited;
         }
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
-        state.poll_workers(audio);
+        song_edited |= state.poll_workers(audio, files, song);
     }
     state.poll_local(files, audio);
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    if state.search.is_some() || state.download.is_some() {
+    if state.search.is_some() || state.download.is_some() || state.project_import.is_some() {
         ctx.request_repaint_after(std::time::Duration::from_millis(120));
     }
 
@@ -750,6 +940,8 @@ pub(crate) fn show_in_panel(
     ui.separator();
 
     let mut selected = None;
+    let mut requested_action: Option<(SoundAsset, DownloadAction)> = None;
+    let actions_busy = state.search.is_some() || state.download.is_some() || state.project_import.is_some();
     egui::ScrollArea::vertical().max_height(ui.available_height().max(120.0)).show(ui, |ui| {
         let visible: Vec<(usize, SoundAsset)> = state.results.iter().cloned().enumerate()
             .filter(|(_, asset)| state.category.is_none_or(|category| asset.category == category))
@@ -777,12 +969,27 @@ pub(crate) fn show_in_panel(
                         ui.weak(format!("{seconds:.1}s"));
                     }
                 });
+                ui.horizontal_wrapped(|ui| {
+                    if ui.add_enabled(!actions_busy, egui::Button::new("▶")).on_hover_text("Preview this sound").clicked() {
+                        requested_action = Some((asset.clone(), DownloadAction::Preview));
+                    }
+                    if ui.add_enabled(!actions_busy, egui::Button::new("＋ Track")).on_hover_text("Download original and add a new audio track at the playhead").clicked() {
+                        requested_action = Some((asset.clone(), DownloadAction::ImportToProject { tick: playhead_tick }));
+                    }
+                    if ui.add_enabled(!actions_busy, egui::Button::new("＋ My Sounds")).on_hover_text("Save the original file in My Sounds").clicked() {
+                        requested_action = Some((asset.clone(), DownloadAction::ImportToMySounds));
+                    }
+                });
             });
             response.response.on_hover_text(asset.tags.join(", "));
         }
     });
     if let Some(index) = selected {
         state.selected = Some(index);
+    }
+    if let Some((asset, action)) = requested_action {
+        state.stop_sample(audio);
+        state.begin_download(&asset, action);
     }
 
     if let Some(asset) = state
@@ -826,22 +1033,22 @@ pub(crate) fn show_in_panel(
             ui.horizontal_wrapped(|ui| {
                 if ui
                     .add_enabled(
-                        state.search.is_none() && state.download.is_none(),
+                        state.search.is_none() && state.download.is_none() && state.project_import.is_none(),
                         egui::Button::new("Preview"),
                     )
                     .clicked()
                 {
                     state.stop_sample(audio);
-                    state.begin_download(&asset, false);
+                    state.begin_download(&asset, DownloadAction::Preview);
                 }
                 let original_ready = state.cached_download.as_ref().is_some_and(|item| item.id == asset.id);
                 let original_label = "Download source audio";
                 if ui.add_enabled(
-                    state.search.is_none() && state.download.is_none(),
+                    state.search.is_none() && state.download.is_none() && state.project_import.is_none(),
                     egui::Button::new(original_label),
                 ).clicked() {
                     state.stop_sample(audio);
-                    state.begin_download(&asset, true);
+                    state.begin_download(&asset, DownloadAction::CacheOriginal);
                 }
                 if ui.add_enabled(
                     original_ready,
@@ -965,6 +1172,7 @@ pub(crate) fn show_in_panel(
             }
         }
     });
+    song_edited
 }
 
 fn note_name(root: i32) -> &'static str {

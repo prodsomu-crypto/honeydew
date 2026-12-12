@@ -22,6 +22,7 @@ use crate::ui::main_menu::{SONGS_FOLDER, SongEntry, SongLibrary};
 
 /// The user folders samples come from.
 pub const SAMPLES_FOLDER: &str = "My Samples";
+pub const MY_SOUNDS_FOLDER: &str = "My Sounds";
 pub const RECORDINGS_FOLDER: &str = "My Recordings";
 /// The audio files a drum pad takes, without the dot, matched without case.
 pub const SAMPLE_EXTS: [&str; 6] = ["wav", "flac", "mp3", "ogg", "aif", "aiff"];
@@ -31,11 +32,12 @@ pub const MIDI_FOLDER: &str = "My MIDI";
 pub const INSTRUMENTS_FOLDER: &str = "My Instruments";
 pub const TRACKS_FOLDER: &str = "My Tracks";
 /// The user folder's own folders, made at every start where they are missing ([`make_user_folders`]).
-pub const MY_FOLDERS: [&str; 11] = [
+pub const MY_FOLDERS: [&str; 12] = [
     CHORD_SETS_FOLDER,
     DRUMSETS_FOLDER,
     INSTRUMENTS_FOLDER,
     MIDI_FOLDER,
+    MY_SOUNDS_FOLDER,
     PRESETS_FOLDER,
     RACKS_FOLDER,
     RECORDINGS_FOLDER,
@@ -160,9 +162,7 @@ impl ProjectFiles {
         Some(kept)
     }
 
-    /// Saves a catalogue preview into the user-owned sample folder, with its licence and source kept beside it.
-    /// The filename is made safe and unique; accepted extensions are deliberately limited to the formats the sample
-    /// picker and decoder already support.
+    /// Saves the exact downloaded audio bytes into My Samples, with source and licence metadata beside it.
     pub fn keep_downloaded_sound(
         &mut self,
         title: &str,
@@ -170,6 +170,25 @@ impl ProjectFiles {
         bytes: Vec<u8>,
         attribution: &str,
     ) -> io::Result<PathBuf> {
+        self.keep_downloaded_sound_in_folder(SAMPLES_FOLDER, title, extension, bytes, attribution)
+    }
+
+    /// Saves catalogue audio without transcoding into one of Honeydew's two sound-import folders.
+    /// Only the fixed app folders are accepted; filenames are made safe and unique.
+    pub fn keep_downloaded_sound_in_folder(
+        &mut self,
+        folder: &str,
+        title: &str,
+        extension: &str,
+        bytes: Vec<u8>,
+        attribution: &str,
+    ) -> io::Result<PathBuf> {
+        if !matches!(folder, SAMPLES_FOLDER | MY_SOUNDS_FOLDER) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Unsupported sound folder",
+            ));
+        }
         let extension = extension.to_ascii_lowercase();
         if !matches!(
             extension.as_str(),
@@ -184,6 +203,12 @@ impl ProjectFiles {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Sample size is outside the allowed limit",
+            ));
+        }
+        if attribution.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Source and licence details are required",
             ));
         }
 
@@ -208,18 +233,13 @@ impl ProjectFiles {
         };
         let dir = self
             .user_dir()
-            .ok_or_else(|| io::Error::other("The user sample folder is unavailable"))?
-            .join(SAMPLES_FOLDER);
+            .ok_or_else(|| io::Error::other("The user sound folder is unavailable"))?
+            .join(folder);
         let name = self.free_name(Some(&dir), stem, &extension, None);
         let target = dir.join(format!("{name}.{extension}"));
         let source = target.with_extension("txt");
 
-        if attribution.trim().is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "Source and licence details are required",
-            ));
-        }
+        // Persist the provider's original bytes unchanged; the audio decoder is only used for playback/engine data.
         self.write_user_file(&source, attribution.as_bytes().to_vec())?;
         self.write_user_file(&target, bytes)?;
         self.library_changes += 1;

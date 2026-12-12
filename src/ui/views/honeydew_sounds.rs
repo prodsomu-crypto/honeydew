@@ -1202,6 +1202,8 @@ pub(crate) fn show_in_panel(
 ) -> bool {
     let ctx = ui.ctx().clone();
     let mut song_edited = false;
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    state.poll_analysis();
     #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
     let _ = (song, playhead_tick);
 
@@ -1250,8 +1252,15 @@ pub(crate) fn show_in_panel(
     }
     state.poll_local(files, audio);
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    if state.search.is_some() || state.download.is_some() || state.project_import.is_some() {
-        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+    {
+        if state.search.is_some()
+            || state.download.is_some()
+            || state.project_import.is_some()
+            || state.analysis_worker.is_some()
+            || !state.analysis_queue.is_empty()
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        }
     }
 
     ui.horizontal_wrapped(|ui| {
@@ -1375,7 +1384,13 @@ pub(crate) fn show_in_panel(
             .collect();
         if visible.is_empty() {
             if state.results.is_empty() {
-                ui.label("Search all catalogues to see reusable sounds. Results are licence-checked before display.");
+                if state.status.to_ascii_lowercase().contains("loading") {
+                    ui.label("Loading a fresh selection for all six categories…");
+                } else if state.query.trim().is_empty() {
+                    ui.label("No default sounds are available right now. Enter a search to find more.");
+                } else {
+                    ui.label("Search all catalogues to see reusable sounds. Results are licence-checked before display.");
+                }
             } else {
                 ui.label("No results match this category. Choose All to see every returned sound.");
             }
@@ -1397,7 +1412,28 @@ pub(crate) fn show_in_panel(
                     }
                 });
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-                ui.horizontal_wrapped(|ui| {
+                {
+                    if let Some(analysis) = state.analysis_results.get(&asset.id) {
+                        let tempo = analysis.tempo_bpm.map_or_else(
+                            || "Not detected".to_owned(),
+                            |bpm| format!("{bpm:.1} BPM"),
+                        );
+                        ui.weak(format!(
+                            "Tempo: {tempo} · Key: {}",
+                            analysis.key.as_deref().unwrap_or("Not detected")
+                        ));
+                        if let Some(error) = analysis.error.as_deref() {
+                            ui.weak(format!("Analysis unavailable: {error}"));
+                        }
+                    } else if state.analysis_is_pending(&asset.id) {
+                        ui.weak("Analysing tempo and key…");
+                    } else {
+                        ui.weak("Tempo and key will be analysed when this sound is visible.");
+                    }
+                }
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+                {
+                    ui.horizontal_wrapped(|ui| {
                     if ui.add_enabled(!actions_busy, egui::Button::new("▶")).on_hover_text("Preview this sound").clicked() {
                         requested_action = Some((asset.clone(), DownloadAction::Preview));
                     }
@@ -1407,8 +1443,15 @@ pub(crate) fn show_in_panel(
                     if ui.add_enabled(!actions_busy, egui::Button::new("＋ My Sounds")).on_hover_text("Save the original file in My Sounds").clicked() {
                         requested_action = Some((asset.clone(), DownloadAction::ImportToMySounds));
                     }
-                });
+                    });
+                }
             });
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            {
+                if ui.is_rect_visible(response.response.rect) {
+                    state.queue_analysis(&asset);
+                }
+            }
             response.response.on_hover_text(asset.tags.join(", "));
         }
     });
@@ -1416,9 +1459,11 @@ pub(crate) fn show_in_panel(
         state.selected = Some(index);
     }
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    if let Some((asset, action)) = requested_action {
-        state.stop_sample(audio);
-        state.begin_download(&asset, action);
+    {
+        if let Some((asset, action)) = requested_action {
+            state.stop_sample(audio);
+            state.begin_download(&asset, action);
+        }
     }
 
     if let Some(asset) = state

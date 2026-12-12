@@ -140,6 +140,12 @@ pub struct SoundAsset {
     pub duration_seconds: Option<f32>,
     #[serde(default)]
     pub sample_rate: Option<u32>,
+    /// Tempo explicitly supplied by the catalogue/provider, never locally inferred.
+    #[serde(default)]
+    pub tempo_bpm: Option<f32>,
+    /// Musical key explicitly supplied by the catalogue/provider, never locally inferred.
+    #[serde(default)]
+    pub musical_key: Option<String>,
     /// Canonical provider page, not a transient download URL.
     pub page_url: String,
     /// Direct audio URL obtained from the provider API.
@@ -191,6 +197,19 @@ impl SoundAsset {
         {
             return Err("invalid sample rate");
         }
+        if self
+            .tempo_bpm
+            .is_some_and(|bpm| !bpm.is_finite() || !(20.0..=400.0).contains(&bpm))
+        {
+            return Err("invalid provider tempo");
+        }
+        if self
+            .musical_key
+            .as_deref()
+            .is_some_and(|key| normalize_musical_key(key).is_none())
+        {
+            return Err("invalid provider musical key");
+        }
         if self.tags.len() > 128 || self.tags.iter().any(|tag| tag.len() > 80) {
             return Err("invalid tags");
         }
@@ -218,6 +237,146 @@ impl SoundAsset {
     }
 }
 
+/// Extract only explicitly labelled tempo/key metadata from provider-supplied text.
+pub(crate) fn extract_music_metadata(texts: &[String]) -> (Option<f32>, Option<String>) {
+    let mut tempo_bpm = None;
+    let mut musical_key = None;
+
+    for text in texts {
+        if tempo_bpm.is_none() {
+            tempo_bpm = tempo_from_provider_text(text);
+        }
+        if musical_key.is_none() {
+            musical_key = key_from_provider_text(text);
+        }
+        if tempo_bpm.is_some() && musical_key.is_some() {
+            break;
+        }
+    }
+
+    (tempo_bpm, musical_key)
+}
+
+fn tempo_from_provider_text(text: &str) -> Option<f32> {
+    let lower = text.to_ascii_lowercase();
+    for marker in ["beats per minute", "bpm", "tempo"] {
+        let Some(at) = lower.find(marker) else {
+            continue;
+        };
+        let after = &text[at + marker.len()..];
+        let before = &text[..at];
+        let Some(bpm) = first_number(after).or_else(|| last_number(before)) else {
+            continue;
+        };
+        if bpm.is_finite() && (20.0..=400.0).contains(&bpm) {
+            return Some(bpm);
+        }
+    }
+    None
+}
+
+fn first_number(value: &str) -> Option<f32> {
+    value.split_whitespace().find_map(parse_number_token)
+}
+
+fn last_number(value: &str) -> Option<f32> {
+    value
+        .split_whitespace()
+        .rev()
+        .find_map(parse_number_token)
+}
+
+fn parse_number_token(token: &str) -> Option<f32> {
+    let start = token.find(|ch: char| ch.is_ascii_digit() || ch == '-' || ch == '.')?;
+    let rest = &token[start..];
+    let end = rest
+        .find(|ch: char| !(ch.is_ascii_digit() || ch == '.' || ch == '-'))
+        .unwrap_or(rest.len());
+    rest[..end].parse::<f32>().ok()
+}
+
+fn key_from_provider_text(text: &str) -> Option<String> {
+    let lower = text.to_ascii_lowercase();
+    for marker in ["musical key", "tonality", "key"] {
+        let mut search_from = 0;
+        while let Some(relative_at) = lower[search_from..].find(marker) {
+            let at = search_from + relative_at;
+            let before_ok = at == 0
+                || !lower[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| ch.is_ascii_alphanumeric());
+            let after = at + marker.len();
+            let after_ok = after == lower.len()
+                || !lower[after..]
+                    .chars()
+                    .next()
+                    .is_some_and(|ch| ch.is_ascii_alphanumeric());
+            if before_ok && after_ok
+                && let Some(key) = normalize_musical_key(&text[after..])
+            {
+                return Some(key);
+            }
+            search_from = after;
+            if search_from >= lower.len() {
+                break;
+            }
+        }
+    }
+    None
+}
+
+fn normalize_musical_key(value: &str) -> Option<String> {
+    let value = value.trim_start_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, ':' | '=' | '-' | '–' | '—')
+    });
+    let value = value.replace('♯', "#").replace('♭', "b");
+    let mut words = value.split_whitespace();
+    let token = words.next()?.trim_matches(|ch: char| {
+        matches!(ch, ',' | ';' | '|' | '(' | ')' | '[' | ']' | '{' | '}')
+    });
+    let mut chars = token.chars();
+    let root = chars.next()?.to_ascii_uppercase();
+    if !matches!(root, 'A'..='G') {
+        return None;
+    }
+    let accidental = match chars.clone().next() {
+        Some('#') => {
+            chars.next();
+            "#"
+        }
+        Some('b') => {
+            chars.next();
+            "b"
+        }
+        _ => "",
+    };
+    let suffix = chars.as_str().to_ascii_lowercase();
+    let mode = match suffix.as_str() {
+        "m" | "min" | "minor" => Some("minor"),
+        "maj" | "major" => Some("major"),
+        "" => words.next().and_then(|word| {
+            match word
+                .trim_matches(|ch: char| matches!(ch, ',' | ';' | '|' | ')' | ']'))
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "m" | "min" | "minor" => Some("minor"),
+                "maj" | "major" => Some("major"),
+                _ => None,
+            }
+        }),
+        _ => return None,
+    };
+
+    let mut normalized = format!("{root}{accidental}");
+    if let Some(mode) = mode {
+        normalized.push(' ');
+        normalized.push_str(mode);
+    }
+    Some(normalized)
+}
+
 /// Categorize provider tags into the browser's compact sound categories.
 pub(crate) fn category_from_tags(tags: &[String]) -> Category {
     let has = |words: &[&str]| {
@@ -226,10 +385,10 @@ pub(crate) fn category_from_tags(tags: &[String]) -> Category {
             words.iter().any(|word| tag.contains(*word))
         })
     };
-    if has(&["drum", "kick", "snare", "hat", "cymbal", "percussion"]) {
-        Category::Drums
-    } else if has(&["loop", "looped", "beat", "rhythm"]) {
+    if has(&["loop", "looped", "beat", "rhythm"]) {
         Category::Loops
+    } else if has(&["drum", "kick", "snare", "hat", "cymbal", "percussion"]) {
+        Category::Drums
     } else if has(&["vocal", "voice", "speech", "singing"]) {
         Category::Vocals
     } else if has(&["instrument", "piano", "guitar", "bass", "synth", "strings"]) {
@@ -262,6 +421,8 @@ mod tests {
             category: Category::Drums,
             duration_seconds: Some(0.42),
             sample_rate: Some(44_100),
+            tempo_bpm: None,
+            musical_key: None,
             page_url: "https://example.org/s/123/".into(),
             download_url: "https://cdn.example.org/audio/123.ogg".into(),
             license_id: license_id.into(),
@@ -335,6 +496,49 @@ mod tests {
         long_but_valid.title = "t".repeat(2_000);
         long_but_valid.creator = "c".repeat(2_000);
         assert!(long_but_valid.validate().is_ok());
+    }
+
+    #[test]
+    fn extracts_only_explicit_provider_tempo_and_key_labels() {
+        let texts = vec![
+            "120 BPM".to_owned(),
+            "Key: F# minor".to_owned(),
+            "No musical info here".to_owned(),
+        ];
+        assert_eq!(
+            extract_music_metadata(&texts),
+            (Some(120.0), Some("F# minor".into()))
+        );
+        assert_eq!(
+            extract_music_metadata(&["Tempo: 98.5; Musical Key: Ab major".into()]),
+            (Some(98.5), Some("Ab major".into()))
+        );
+        assert_eq!(
+            extract_music_metadata(&["A 120 second recording".into()]),
+            (None, None)
+        );
+        assert_eq!(
+            extract_music_metadata(&["Key: H minor".into()]),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_provider_supplied_tempo_and_key() {
+        let mut item = asset("CC0");
+        item.tempo_bpm = Some(f32::NAN);
+        assert_eq!(item.validate(), Err("invalid provider tempo"));
+        let mut item = asset("CC0");
+        item.musical_key = Some("H minor".into());
+        assert_eq!(item.validate(), Err("invalid provider musical key"));
+    }
+
+    #[test]
+    fn drum_loop_tags_take_precedence_over_drum_instrument_tags() {
+        assert_eq!(
+            category_from_tags(&["drums".into(), "hip hop loop".into()]),
+            Category::Loops
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Wikimedia Commons audio search adapter. Only explicitly reusable CC/public-domain items are admitted.
-use super::sounds::{SoundAsset, category_from_tags};
+use super::sounds::{SoundAsset, category_from_tags, extract_music_metadata};
 use serde::Deserialize;
 
 pub const SEARCH_ENDPOINT: &str = "https://commons.wikimedia.org/w/api.php";
@@ -78,6 +78,8 @@ pub struct ExtMetadata {
     pub license_url: Option<MetadataValue>,
     #[serde(rename = "Attribution", default)]
     pub attribution: Option<MetadataValue>,
+    #[serde(rename = "ImageDescription", default)]
+    pub image_description: Option<MetadataValue>,
 }
 #[derive(Debug, Deserialize)]
 pub struct MetadataValue {
@@ -134,6 +136,14 @@ impl Page {
             .strip_prefix("File:")
             .unwrap_or(&self.title)
             .to_owned();
+        let mut music_texts = tags.clone();
+        if let Some(description) = info.extmetadata.image_description.as_ref() {
+            let description = clean_html(&description.value);
+            if !description.trim().is_empty() {
+                music_texts.push(description);
+            }
+        }
+        let (tempo_bpm, musical_key) = extract_music_metadata(&music_texts);
         let attribution = info
             .extmetadata
             .attribution
@@ -147,6 +157,8 @@ impl Page {
             category: category_from_tags(&tags),
             duration_seconds: None,
             sample_rate: None,
+            tempo_bpm,
+            musical_key,
             page_url: info.descriptionurl,
             download_url: info.url,
             license_id,
@@ -282,11 +294,13 @@ mod tests {
     }
     #[test]
     fn converts_only_licensed_audio_from_trusted_commons_hosts() {
-        let json = br#"{"query":{"searchinfo":{"totalhits":1},"pages":[{"pageid":42,"title":"File:Studio kick.wav","imageinfo":[{"url":"https://upload.wikimedia.org/audio/kick.wav","descriptionurl":"https://commons.wikimedia.org/wiki/File:Studio_kick.wav","mime":"audio/wav","size":1024,"extmetadata":{"Artist":{"value":"Producer"},"LicenseShortName":{"value":"CC BY 4.0"},"LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"}}}],"categories":[{"title":"Category:Drum sounds"}]}]}}"#;
+        let json = br#"{"query":{"searchinfo":{"totalhits":1},"pages":[{"pageid":42,"title":"File:Studio kick.wav","imageinfo":[{"url":"https://upload.wikimedia.org/audio/kick.wav","descriptionurl":"https://commons.wikimedia.org/wiki/File:Studio_kick.wav","mime":"audio/wav","size":1024,"extmetadata":{"Artist":{"value":"Producer"},"LicenseShortName":{"value":"CC BY 4.0"},"LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"},"ImageDescription":{"value":"Tempo: 104 BPM; Key: A minor"}}}],"categories":[{"title":"Category:Drum sounds"}]}]}}"#;
         let (total, scanned, assets) = parse_search(json).unwrap();
         assert_eq!((total, scanned, assets.len()), (1, 1, 1));
         assert_eq!(assets[0].id, "wikimedia:42");
         assert_eq!(assets[0].license_id, "CC-BY-4.0");
+        assert_eq!(assets[0].tempo_bpm, Some(104.0));
+        assert_eq!(assets[0].musical_key.as_deref(), Some("A minor"));
         assert!(assets[0].attribution_text().unwrap().contains("Producer"));
     }
     #[test]

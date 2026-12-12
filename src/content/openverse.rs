@@ -1,7 +1,8 @@
 //! Openverse's anonymous audio-search adapter. Result URLs, licences and metadata are untrusted.
 use serde::Deserialize;
+use serde_json::Value;
 
-use super::sounds::{SoundAsset, category_from_tags};
+use super::sounds::{SoundAsset, category_from_tags, extract_music_metadata};
 
 pub const SEARCH_ENDPOINT: &str = "https://api.openverse.org/v1/audio/";
 
@@ -62,6 +63,10 @@ pub struct AudioResult {
     pub sample_rate: Option<u32>,
     #[serde(default)]
     pub attribution: Option<String>,
+    #[serde(default, alias = "bpm", alias = "tempo")]
+    pub tempo_bpm: Option<Value>,
+    #[serde(default, alias = "musical_key")]
+    pub key: Option<Value>,
     #[serde(default)]
     pub tags: Vec<Tag>,
 }
@@ -100,6 +105,14 @@ impl AudioResult {
             tags.push(format!("provider:{provider}"));
         }
         let license_url = self.license_url.filter(|url| !url.trim().is_empty());
+        let mut music_texts = tags.clone();
+        if let Some(tempo) = self.tempo_bpm.as_ref() {
+            music_texts.push(format!("Tempo: {} BPM", provider_value_text(tempo)));
+        }
+        if let Some(key) = self.key.as_ref() {
+            music_texts.push(format!("Key: {}", provider_value_text(key)));
+        }
+        let (tempo_bpm, musical_key) = extract_music_metadata(&music_texts);
         let asset = SoundAsset {
             id: format!("openverse:{}", self.id),
             title,
@@ -113,6 +126,8 @@ impl AudioResult {
                 .filter(|ms| ms.is_finite() && (0.0..=86_400_000.0).contains(ms))
                 .map(|ms| (ms / 1000.0) as f32),
             sample_rate: self.sample_rate,
+            tempo_bpm,
+            musical_key,
             page_url,
             download_url,
             license_id,
@@ -122,6 +137,13 @@ impl AudioResult {
         };
         asset.is_downloadable().then_some(asset)
     }
+}
+
+fn provider_value_text(value: &Value) -> String {
+    value
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| value.to_string())
 }
 
 fn normalized_license(license: &str, version: &str) -> Option<String> {
@@ -190,7 +212,7 @@ mod tests {
             "license":"by","license_version":"4.0",
             "license_url":"https://creativecommons.org/licenses/by/4.0/",
             "source":"Example Archive","provider":"archive",
-            "duration":800,"sample_rate":44100,
+            "duration":800,"sample_rate":44100,"tempo_bpm":124,"key":"F minor",
             "tags":[{"name":"kick"},{"name":"drum"}]
         }"#;
         let result: AudioResult = serde_json::from_str(json).unwrap();
@@ -200,6 +222,8 @@ mod tests {
         assert!(asset.tags.iter().any(|tag| tag == "source:Example Archive"));
         assert!(asset.tags.iter().any(|tag| tag == "provider:archive"));
         assert_eq!(asset.duration_seconds, Some(0.8));
+        assert_eq!(asset.tempo_bpm, Some(124.0));
+        assert_eq!(asset.musical_key.as_deref(), Some("F minor"));
         assert_eq!(
             asset.accepted_license(),
             Some(crate::content::sounds::SoundLicense::CcBy)

@@ -137,7 +137,6 @@ pub struct State {
     page: u32,
     total: u64,
     has_more: bool,
-    provider_status: String,
     status: String,
     local_browser: bool,
     local_picker: Option<PresetPicker>,
@@ -177,7 +176,6 @@ impl State {
         self.total = 0;
         self.has_more = false;
         self.selected = None;
-        self.provider_status.clear();
         self.background_feed = true;
         let (tx, rx) = std::sync::mpsc::channel();
         self.search = Some(rx);
@@ -189,7 +187,8 @@ impl State {
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     fn queue_analysis(&mut self, asset: &SoundAsset) {
-        if self.analysis_results.contains_key(&asset.id)
+        if !should_analyse_asset(asset)
+            || self.analysis_results.contains_key(&asset.id)
             || !self.analysis_queued.insert(asset.id.clone())
         {
             return;
@@ -341,8 +340,7 @@ impl State {
             self.total = 0;
             self.has_more = false;
             self.cached_download = None;
-            self.provider_status.clear();
-        }
+            }
         let page = self.page.max(1);
         let (tx, rx) = std::sync::mpsc::channel();
         self.status = "Searching all sound sources…".into();
@@ -365,7 +363,8 @@ impl State {
             action,
             DownloadAction::Preview | DownloadAction::CacheOriginal
         );
-        let analyse = matches!(action, DownloadAction::CacheOriginal);
+        let analyse = matches!(action, DownloadAction::CacheOriginal)
+            && should_analyse_asset(&asset);
         let (tx, rx) = std::sync::mpsc::channel();
         self.cached_download = None;
         self.download = Some((asset.clone(), action, rx));
@@ -419,25 +418,6 @@ impl State {
                     if self.selected.is_none() {
                         self.selected = (!self.results.is_empty()).then_some(0);
                     }
-                    self.provider_status = search
-                        .reports
-                        .iter()
-                        .map(|report| match &report.error {
-                            Some(error) => format!(
-                                "{}: unavailable ({})",
-                                report.provider.label(),
-                                compact_error(error)
-                            ),
-                            None => format!(
-                                "{}: {} usable / {} checked ({} available)",
-                                report.provider.label(),
-                                report.accepted,
-                                report.scanned,
-                                report.total
-                            ),
-                        })
-                        .collect::<Vec<_>>()
-                        .join("  •  ");
                     let successful = search.reports.iter().filter(|r| r.error.is_none()).count();
                     let accepted = self.results.len();
                     self.status = if successful == 0 {
@@ -1027,7 +1007,76 @@ fn fetch_download(asset: &SoundAsset, original: bool) -> DownloadResult {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn asset_is_drum_loop(asset: &SoundAsset) -> bool {
+    std::iter::once(asset.title.as_str())
+        .chain(asset.tags.iter().map(String::as_str))
+        .any(|value| {
+            let lower = value.to_ascii_lowercase();
+            ["loop", "looped", "beat", "rhythm"]
+                .iter()
+                .any(|marker| lower.contains(marker))
+        })
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn should_analyse_asset(asset: &SoundAsset) -> bool {
+    let drum_one_shot = asset.category == Category::Drums && !asset_is_drum_loop(asset);
+    !drum_one_shot
+        && (asset.tempo_bpm.is_none() || asset.musical_key.is_none())
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+fn show_music_metadata(
+    ui: &mut egui::Ui,
+    asset: &SoundAsset,
+    detected_tempo: Option<f32>,
+    detected_key: Option<&str>,
+    pending: bool,
+    error: Option<&str>,
+) {
+    let source_color = egui::Color32::from_rgb(135, 188, 146);
+    let detected_color = egui::Color32::from_rgb(211, 163, 111);
+    let mut shown = false;
+
+    ui.horizontal_wrapped(|ui| {
+        if let Some(bpm) = asset.tempo_bpm {
+            ui.colored_label(source_color, format!("Tempo: {bpm:.1} BPM"));
+            shown = true;
+        } else if let Some(bpm) = detected_tempo {
+            ui.colored_label(detected_color, format!("Tempo: {bpm:.1} BPM"));
+            shown = true;
+        }
+
+        if let Some(key) = asset.musical_key.as_deref() {
+            ui.colored_label(source_color, format!("Key: {key}"));
+            shown = true;
+        } else if let Some(key) = detected_key {
+            ui.colored_label(detected_color, format!("Key: {key}"));
+            shown = true;
+        }
+
+        if pending {
+            ui.weak(if shown {
+                "Analysing missing metadata…"
+            } else {
+                "Analysing tempo and key…"
+            });
+            shown = true;
+        }
+        if let Some(error) = error {
+            ui.weak(format!("Analysis unavailable: {error}"));
+            shown = true;
+        }
+    });
+
+    let _ = shown;
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn analyse_sound(asset: &SoundAsset) -> Result<AssetAnalysis, String> {
+    if !should_analyse_asset(asset) {
+        return Ok(AssetAnalysis::default());
+    }
     let ready = fetch_download_with_limit(asset, false, true, true, MAX_ANALYSIS_BYTES)?;
     Ok(AssetAnalysis {
         tempo_bpm: ready.tempo_bpm,
@@ -1088,16 +1137,24 @@ fn fetch_download_with_limit(
         };
         let (tempo_bpm, key) = match sample.as_ref().filter(|_| analyse) {
             Some(sample) => (
-                honeydew_audio::analysis::tempo::detect(sample)
-                    .map(|estimate| estimate.bpm)
-                    .or(sample.meta.tempo),
-                honeydew_audio::analysis::key::detect(sample, 0..sample.frames()).map(|estimate| {
-                    if estimate.sure {
-                        estimate.key.name()
-                    } else {
-                        format!("Possible {}", estimate.key.name())
-                    }
-                }),
+                if asset.tempo_bpm.is_none() {
+                    honeydew_audio::analysis::tempo::detect(sample)
+                        .map(|estimate| estimate.bpm)
+                        .or(sample.meta.tempo)
+                } else {
+                    None
+                },
+                if asset.musical_key.is_none() {
+                    honeydew_audio::analysis::key::detect(sample, 0..sample.frames()).map(|estimate| {
+                        if estimate.sure {
+                            estimate.key.name()
+                        } else {
+                            format!("Possible {}", estimate.key.name())
+                        }
+                    })
+                } else {
+                    None
+                },
             ),
             None => (None, None),
         };
@@ -1305,10 +1362,9 @@ pub(crate) fn show_in_panel(
         }
     }
 
-    ui.horizontal_wrapped(|ui| {
+    ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new("Find sounds. Preview them. Bring them into your project.")
-                .strong(),
+            egui::RichText::new(format!("{} Sounds", state.results.len())).strong(),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Browse installed sounds").clicked() {
@@ -1318,13 +1374,9 @@ pub(crate) fn show_in_panel(
             }
         });
     });
-    ui.separator();
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
-        ui.label(
-            "Searching all catalogues: Openverse · Wikimedia Commons · Internet Archive · ccMixter",
-        );
         ui.horizontal(|ui| {
             let searching = state.search.is_some();
             let downloading = state.download.is_some() || state.project_import.is_some();
@@ -1359,12 +1411,6 @@ pub(crate) fn show_in_panel(
                 state.begin_search();
             }
         });
-        ui.collapsing("Free sample-pack libraries", |ui| {
-            ui.hyperlink_to("99Sounds free sound libraries ↗", "https://99sounds.org/sounds/");
-            ui.weak("Curated sound-design, drum, ambience and field-recording packs. Download from the publisher and import through My Samples.");
-            ui.hyperlink_to("Sonniss GDC sound-effects bundles ↗", "https://sonniss.com/gameaudiogdc/");
-            ui.weak("Get bundles from the official publisher. Their licence does not permit redistributing the raw sounds as a separate library inside Honeydew.");
-        });
     }
     #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
     {
@@ -1373,25 +1419,14 @@ pub(crate) fn show_in_panel(
 
     // Keep provider errors and empty-result explanations visible on compact phone layouts.
     // Previously this status was placed after the entire result list and could be below the fold.
-    if !state.provider_status.trim().is_empty() {
-        ui.weak(&state.provider_status);
-    }
-    if !state.status.trim().is_empty() {
-        let status_lower = state.status.to_ascii_lowercase();
-        let color = if status_lower.contains("failed")
-            || status_lower.contains("stopped unexpectedly")
-            || status_lower.contains("could not")
-        {
-            ui.visuals().error_fg_color
-        } else if status_lower.contains("no sounds")
-            || status_lower.contains("none passed")
-            || status_lower.contains("no results")
-        {
-            ui.visuals().warn_fg_color
-        } else {
-            ui.visuals().text_color()
-        };
-        ui.colored_label(color, &state.status);
+    // Keep exceptional failures visible without spending a permanent row on routine status text.
+    let status_lower = state.status.to_ascii_lowercase();
+    if status_lower.contains("failed")
+        || status_lower.contains("stopped unexpectedly")
+        || status_lower.contains("could not")
+        || status_lower.contains("forbidden")
+    {
+        ui.colored_label(ui.visuals().error_fg_color, &state.status);
     }
 
     ui.horizontal_wrapped(|ui| {
@@ -1440,11 +1475,15 @@ pub(crate) fn show_in_panel(
         for (index, asset) in visible {
             let is_selected = state.selected == Some(index);
             let response = ui.group(|ui| {
-                ui.horizontal(|ui| {
-                    if ui.selectable_label(is_selected, &asset.title).clicked() {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .selectable_label(is_selected, egui::RichText::new(&asset.title).strong())
+                        .clicked()
+                    {
                         selected = Some(index);
                     }
-                    ui.weak(provider_label(&asset));
+                    ui.weak(format!("From {}", provider_label(&asset)));
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.weak(format!("{} · {}", asset.creator, category_name(asset.category)));
@@ -1455,23 +1494,15 @@ pub(crate) fn show_in_panel(
                 });
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                 {
-                    if let Some(analysis) = state.analysis_results.get(&asset.id) {
-                        let tempo = analysis.tempo_bpm.map_or_else(
-                            || "Not detected".to_owned(),
-                            |bpm| format!("{bpm:.1} BPM"),
-                        );
-                        ui.weak(format!(
-                            "Tempo: {tempo} · Key: {}",
-                            analysis.key.as_deref().unwrap_or("Not detected")
-                        ));
-                        if let Some(error) = analysis.error.as_deref() {
-                            ui.weak(format!("Analysis unavailable: {error}"));
-                        }
-                    } else if state.analysis_is_pending(&asset.id) {
-                        ui.weak("Analysing tempo and key…");
-                    } else {
-                        ui.weak("Tempo and key will be analysed when this sound is visible.");
-                    }
+                    let analysis = state.analysis_results.get(&asset.id);
+                    show_music_metadata(
+                        ui,
+                        &asset,
+                        analysis.and_then(|value| value.tempo_bpm),
+                        analysis.and_then(|value| value.key.as_deref()),
+                        should_analyse_asset(&asset) && state.analysis_is_pending(&asset.id),
+                        analysis.and_then(|value| value.error.as_deref()),
+                    );
                 }
                 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
                 {
@@ -1490,7 +1521,7 @@ pub(crate) fn show_in_panel(
             });
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             {
-                if ui.is_rect_visible(response.response.rect) {
+                if ui.is_rect_visible(response.response.rect) && should_analyse_asset(&asset) {
                     state.queue_analysis(&asset);
                 }
             }
@@ -1578,11 +1609,18 @@ pub(crate) fn show_in_panel(
                     && cached.id == asset.id
                 {
                     let license = asset.accepted_license().map_or("Unknown", |l| l.label());
-                    let analysis = format!(
-                        "Detected tempo: {}\nDetected key: {}\n",
-                        cached.tempo_bpm.map_or_else(|| "Not detected".into(), |bpm| format!("{bpm:.1} BPM")),
-                        cached.key.as_deref().unwrap_or("Not detected"),
-                    );
+                    let tempo_metadata = asset
+                        .tempo_bpm
+                        .map(|bpm| format!("Tempo: {bpm:.1} BPM (provided by source)\n"))
+                        .or_else(|| cached.tempo_bpm.map(|bpm| format!("Tempo: {bpm:.1} BPM (detected locally)\n")))
+                        .unwrap_or_else(|| "Tempo: unavailable\n".into());
+                    let key_metadata = asset
+                        .musical_key
+                        .as_deref()
+                        .map(|key| format!("Key: {key} (provided by source)\n"))
+                        .or_else(|| cached.key.as_deref().map(|key| format!("Key: {key} (detected locally)\n")))
+                        .unwrap_or_else(|| "Key: unavailable\n".into());
+                    let analysis = format!("{tempo_metadata}{key_metadata}");
                     let attribution = format!(
                         "Title: {}\nCreator: {}\nProvider: {}\nSource: {}\nAttribution: {}\nLicence: {}\nLicence URL: {}\nDownload: {}\n{}Honeydew Sounds.\n",
                         asset.title,
@@ -1612,14 +1650,17 @@ pub(crate) fn show_in_panel(
                 .as_ref()
                 .filter(|cached| cached.id == asset.id)
             {
-                ui.label(format!(
-                    "Analysis · {} · {}",
-                    cached.tempo_bpm.map_or_else(
-                        || "Tempo not detected".into(),
-                        |bpm| format!("{bpm:.1} BPM")
-                    ),
-                    cached.key.as_deref().unwrap_or("Key not detected"),
-                ));
+                let detected = state.analysis_results.get(&asset.id);
+                let detected_tempo = cached
+                    .tempo_bpm
+                    .or_else(|| detected.and_then(|analysis| analysis.tempo_bpm));
+                let detected_key = cached
+                    .key
+                    .as_deref()
+                    .or_else(|| detected.and_then(|analysis| analysis.key.as_deref()));
+                show_music_metadata(ui, &asset, detected_tempo, detected_key, false, None);
+                let project_tempo = asset.tempo_bpm.or(detected_tempo);
+                let project_key = asset.musical_key.as_deref().or(detected_key);
                 let project_scale = crate::song::scales::SCALES
                     .get(crate::song::scales::scale_from_stored(project.key_scale))
                     .copied()
@@ -1630,7 +1671,7 @@ pub(crate) fn show_in_panel(
                     note_name(project.key_root),
                     project_scale,
                 ));
-                if let Some(bpm) = cached.tempo_bpm {
+                if let Some(bpm) = project_tempo {
                     ui.label(if tempo_matches_project(bpm, project.tempo_bpm as f32) {
                         egui::RichText::new("✓ Tempo match (including half/double-time)").strong()
                     } else {
@@ -1641,7 +1682,7 @@ pub(crate) fn show_in_panel(
                         .color(ui.visuals().warn_fg_color)
                     });
                 }
-                if let Some(key) = cached.key.as_deref() {
+                if let Some(key) = project_key {
                     let root_matches = key_root_matches_project(key, project.key_root);
                     let mode_matches = match project_scale {
                         "Major" => key.ends_with("major"),
@@ -1668,8 +1709,8 @@ pub(crate) fn show_in_panel(
     ui.separator();
     ui.horizontal(|ui| {
         ui.label(format!(
-            "Page {} · {} results across all sources",
-            state.page, state.total
+            "Page {}",
+            state.page
         ));
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
@@ -1760,6 +1801,8 @@ mod matching_tests {
             category: Category::Drums,
             duration_seconds: Some(1.0),
             sample_rate: Some(44_100),
+            tempo_bpm: None,
+            musical_key: None,
             page_url: "https://example.org/item".into(),
             download_url: "https://example.org/item.wav".into(),
             license_id: "CC0-1.0".into(),
@@ -1786,6 +1829,30 @@ mod matching_tests {
             selected[1].id.split(':').next()
         );
         assert_ne!(selected[0].id, selected[1].id);
+    }
+
+    #[test]
+    fn local_analysis_skips_drum_one_shots_but_keeps_drum_loops_eligible() {
+        let make_asset = |title: &str, tags: Vec<String>| SoundAsset {
+            id: "test:sound".into(),
+            title: title.into(),
+            creator: "Creator".into(),
+            category: Category::Drums,
+            duration_seconds: Some(1.0),
+            sample_rate: Some(44_100),
+            tempo_bpm: None,
+            musical_key: None,
+            page_url: "https://example.org/sound".into(),
+            download_url: "https://example.org/sound.wav".into(),
+            license_id: "CC0-1.0".into(),
+            license_url: None,
+            attribution: None,
+            tags,
+        };
+        let one_shot = make_asset("Dry kick one-shot", vec!["kick".into()]);
+        let drum_loop = make_asset("Drum loop", vec!["loop".into()]);
+        assert!(!should_analyse_asset(&one_shot));
+        assert!(should_analyse_asset(&drum_loop));
     }
 
     #[test]

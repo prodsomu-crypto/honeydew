@@ -1,5 +1,5 @@
 //! ccMixter searchable-upload adapter. Only explicit CC/public-domain licences and direct media enclosures are admitted.
-use super::sounds::{SoundAsset, category_from_tags};
+use super::sounds::{SoundAsset, category_from_tags, extract_music_metadata};
 
 pub const SEARCH_ENDPOINT: &str = "https://ccmixter.org/api/pool/search";
 
@@ -70,11 +70,19 @@ fn parse_item(block: &str) -> Option<SoundAsset> {
     let creator = find_tag(block, &["dc:creator", "creator", "author"])
         .unwrap_or_else(|| "Unknown creator".into());
     let description = find_tag(block, &["description", "summary"]).unwrap_or_default();
-    let tags = if description.is_empty() {
+    let mut tags = if description.is_empty() {
         Vec::new()
     } else {
         vec![description.chars().take(80).collect()]
     };
+    if let Some(subject) = find_tag(block, &["dc:subject", "subject", "media:keywords"]) {
+        tags.push(subject);
+    }
+    let mut music_texts = tags.clone();
+    if !description.is_empty() {
+        music_texts.push(description);
+    }
+    let (tempo_bpm, musical_key) = extract_music_metadata(&music_texts);
     let attribution = find_tag(block, &["cc:license", "license"]);
     let asset = SoundAsset {
         id: format!("ccmixter:{}", stable_id(&page_url)),
@@ -83,6 +91,8 @@ fn parse_item(block: &str) -> Option<SoundAsset> {
         category: category_from_tags(&tags),
         duration_seconds: None,
         sample_rate: None,
+        tempo_bpm,
+        musical_key,
         page_url,
         download_url,
         license_id,
@@ -363,11 +373,13 @@ mod tests {
     }
     #[test]
     fn parses_enclosed_cc_audio_and_preserves_attribution() {
-        let xml = r#"<?xml version="1.0"?><rss><channel><item><title>Warm Keys</title><link>https://ccmixter.org/files/maker/123</link><guid>https://ccmixter.org/files/maker/123</guid><dc:creator>maker</dc:creator><enclosure url="https://ccmixter.org/content/maker/123.mp3" type="audio/mpeg"/><cc:license rdf:resource="http://creativecommons.org/licenses/by/4.0/"/></item></channel></rss>"#;
+        let xml = r#"<?xml version="1.0"?><rss><channel><item><title>Warm Keys</title><link>https://ccmixter.org/files/maker/123</link><guid>https://ccmixter.org/files/maker/123</guid><dc:creator>maker</dc:creator><description>Tempo: 94 BPM; Key: F minor</description><enclosure url="https://ccmixter.org/content/maker/123.mp3" type="audio/mpeg"/><cc:license rdf:resource="http://creativecommons.org/licenses/by/4.0/"/></item></channel></rss>"#;
         let (total, scanned, assets) = parse_feed(xml).unwrap();
         assert_eq!((total, scanned, assets.len()), (1, 1, 1));
         assert!(assets[0].id.starts_with("ccmixter:"));
         assert_eq!(assets[0].license_id, "CC-BY-4.0");
+        assert_eq!(assets[0].tempo_bpm, Some(94.0));
+        assert_eq!(assets[0].musical_key.as_deref(), Some("F minor"));
         assert!(assets[0].attribution_text().unwrap().contains("maker"));
     }
     #[test]

@@ -1,5 +1,5 @@
 //! Internet Archive audio search adapter. Each item is licence-checked against its own metadata record.
-use super::sounds::{SoundAsset, category_from_tags};
+use super::sounds::{SoundAsset, category_from_tags, extract_music_metadata};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -69,6 +69,16 @@ pub struct ItemMetadata {
     pub rights: Option<String>,
     #[serde(default)]
     pub subject: Option<Value>,
+    #[serde(default)]
+    pub description: Option<Value>,
+    #[serde(default)]
+    pub bpm: Option<Value>,
+    #[serde(default)]
+    pub tempo: Option<Value>,
+    #[serde(default)]
+    pub key: Option<Value>,
+    #[serde(default)]
+    pub musical_key: Option<Value>,
 }
 #[derive(Debug, Deserialize)]
 pub struct ItemFile {
@@ -106,10 +116,27 @@ impl MetadataResponse {
         let creator = value_to_string(metadata.creator)
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "Unknown creator".to_owned());
-        let tags = value_to_strings(metadata.subject)
+        let tags = value_to_strings(metadata.subject.clone())
             .into_iter()
             .take(128)
             .collect::<Vec<_>>();
+        let mut music_texts = tags.clone();
+        if let Some(description) = value_to_string(metadata.description.clone()) {
+            music_texts.push(description);
+        }
+        if let Some(tempo) = metadata.bpm.as_ref().or(metadata.tempo.as_ref()) {
+            music_texts.push(format!(
+                "Tempo: {} BPM",
+                value_to_string(Some(tempo.clone())).unwrap_or_default()
+            ));
+        }
+        if let Some(key) = metadata.key.as_ref().or(metadata.musical_key.as_ref()) {
+            music_texts.push(format!(
+                "Key: {}",
+                value_to_string(Some(key.clone())).unwrap_or_default()
+            ));
+        }
+        let (tempo_bpm, musical_key) = extract_music_metadata(&music_texts);
         let selected = self
             .files
             .into_iter()
@@ -135,6 +162,8 @@ impl MetadataResponse {
             category: category_from_tags(&tags),
             duration_seconds: None,
             sample_rate: None,
+            tempo_bpm,
+            musical_key,
             page_url: format!("https://archive.org/details/{identifier}"),
             download_url,
             license_id,
@@ -303,10 +332,12 @@ mod tests {
     }
     #[test]
     fn converts_public_cc_audio_item_and_filters_restricted_files() {
-        let json = br#"{"metadata":{"title":"Studio drum hit","creator":["Maker"],"licenseurl":"http://creativecommons.org/licenses/by/4.0/","subject":["drums","one-shot"]},"files":[{"name":"secret.wav","format":"WAVE","size":"100","private":"true","source":"original"},{"name":"song.wav","format":"WAVE","size":"1024","source":"original"}]}"#;
+        let json = br#"{"metadata":{"title":"Studio drum hit","creator":["Maker"],"licenseurl":"http://creativecommons.org/licenses/by/4.0/","subject":["drums","one-shot"],"description":"Tempo: 110 BPM; Key: D minor"},"files":[{"name":"secret.wav","format":"WAVE","size":"100","private":"true","source":"original"},{"name":"song.wav","format":"WAVE","size":"1024","source":"original"}]}"#;
         let asset = parse_metadata(json, "asset-123").unwrap().unwrap();
         assert_eq!(asset.id, "archive:asset-123");
         assert_eq!(asset.license_id, "CC-BY-4.0");
+        assert_eq!(asset.tempo_bpm, Some(110.0));
+        assert_eq!(asset.musical_key.as_deref(), Some("D minor"));
         assert!(asset.download_url.ends_with("song.wav"));
         assert!(asset.attribution_text().unwrap().contains("Maker"));
     }

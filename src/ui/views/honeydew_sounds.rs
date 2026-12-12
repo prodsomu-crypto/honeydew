@@ -32,11 +32,11 @@ const MAX_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 const MAX_ORIGINAL_BYTES: u64 = 256 * 1024 * 1024;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-const DEFAULT_FEED_PAGE_SIZE: u8 = 3;
+const DEFAULT_FEED_PAGE_SIZE: u8 = 2;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 const MAX_ANALYSIS_BYTES: u64 = 4 * 1024 * 1024;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-const DEFAULT_SOUNDS_PER_CATEGORY: usize = 3;
+const DEFAULT_SOUNDS_PER_CATEGORY: usize = 2;
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::sync::Arc;
@@ -909,7 +909,7 @@ fn fetch_default_feed() -> Result<AggregateSearch, String> {
                             combined.scanned = combined.scanned.saturating_add(report.scanned);
                             combined.accepted = combined.accepted.saturating_add(report.accepted);
                             combined.error = None;
-                        } else if combined.error.is_none() && combined.total == 0 {
+                        } else if combined.total == 0 && combined.scanned == 0 {
                             combined.error = report.error;
                         }
                     }
@@ -1707,6 +1707,36 @@ mod matching_tests {
         assert!(tempo_matches_project(60.0, 120.0));
         assert!(tempo_matches_project(240.0, 120.0));
         assert!(!tempo_matches_project(128.0, 120.0));
+    }
+
+    #[test]
+    fn default_sound_cards_are_limited_and_rotate_across_catalogue_sources() {
+        let asset = |id: &str| SoundAsset {
+            id: id.into(),
+            title: "Example sound".into(),
+            creator: "Example creator".into(),
+            category: Category::Drums,
+            duration_seconds: Some(1.0),
+            sample_rate: Some(44_100),
+            page_url: "https://example.org/item".into(),
+            download_url: "https://example.org/item.wav".into(),
+            license_id: "CC0-1.0".into(),
+            license_url: None,
+            attribution: None,
+            tags: vec![],
+        };
+        let candidates = vec![
+            asset("openverse:1"),
+            asset("openverse:2"),
+            asset("wikimedia:3"),
+            asset("archive:4"),
+            asset("ccmixter:5"),
+        ];
+        let selected = choose_default_category_sounds(candidates, Category::Textures, 1);
+        assert_eq!(selected.len(), DEFAULT_SOUNDS_PER_CATEGORY);
+        assert!(selected.iter().all(|item| item.category == Category::Textures));
+        assert_ne!(selected[0].id.split(':').next(), selected[1].id.split(':').next());
+        assert_ne!(selected[0].id, selected[1].id);
     }
 
     #[test]

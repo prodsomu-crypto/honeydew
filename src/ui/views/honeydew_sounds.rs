@@ -994,7 +994,6 @@ fn fetch_download(asset: &SoundAsset, original: bool) -> DownloadResult {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 fn analyse_sound(asset: &SoundAsset) -> Result<AssetAnalysis, String> {
     let ready = fetch_download_with_limit(asset, false, true, true, MAX_ANALYSIS_BYTES)?;
     Ok(AssetAnalysis {
@@ -1201,7 +1200,9 @@ pub(crate) fn show_in_panel(
     let ctx = ui.ctx().clone();
     let mut song_edited = false;
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    state.poll_analysis();
+    {
+        state.poll_analysis();
+    }
     #[cfg(any(target_arch = "wasm32", target_os = "ios"))]
     let _ = (song, playhead_tick);
 

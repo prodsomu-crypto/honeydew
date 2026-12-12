@@ -1,7 +1,7 @@
 //! Internet Archive audio search adapter. Each item is licence-checked against its own metadata record.
+use super::sounds::{SoundAsset, category_from_tags};
 use serde::Deserialize;
 use serde_json::Value;
-use super::sounds::{category_from_tags, SoundAsset};
 
 pub const SEARCH_ENDPOINT: &str = "https://archive.org/advancedsearch.php";
 pub const METADATA_ENDPOINT: &str = "https://archive.org/metadata/";
@@ -85,13 +85,19 @@ pub struct ItemFile {
 
 impl MetadataResponse {
     pub fn into_asset(self, identifier: &str) -> Option<SoundAsset> {
-        if !is_safe_identifier(identifier) { return None; }
+        if !is_safe_identifier(identifier) {
+            return None;
+        }
         let metadata = self.metadata?;
-        let license_raw = metadata.licenseurl.as_deref()
+        let license_raw = metadata
+            .licenseurl
+            .as_deref()
             .filter(|s| !s.trim().is_empty())
             .or(metadata.rights.as_deref())?;
         let license_id = normalize_license(license_raw)?;
-        let license_url = metadata.licenseurl.as_deref()
+        let license_url = metadata
+            .licenseurl
+            .as_deref()
             .filter(|s| !s.trim().is_empty())
             .map(|s| s.replace("http://", "https://"));
         let title = value_to_string(metadata.title)
@@ -100,17 +106,24 @@ impl MetadataResponse {
         let creator = value_to_string(metadata.creator)
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "Unknown creator".to_owned());
-        let tags = value_to_strings(metadata.subject).into_iter().take(128).collect::<Vec<_>>();
-        let selected = self.files.into_iter().filter(|f| {
-            !is_private(f.private.as_ref())
-                && f.source.as_deref().is_none_or(|s| s == "original")
-                && file_size(f.size.as_ref()).is_none_or(|n| n <= 32 * 1024 * 1024 && n > 0)
-                && audio_extension(&f.name, f.format.as_deref()).is_some()
-                && !f.name.contains('/') && !f.name.contains('\\')
-                && f.name != "." && f.name != ".."
-        }).min_by_key(|f| std::cmp::Reverse(
-            file_size(f.size.as_ref()).unwrap_or(0)
-        ))?;
+        let tags = value_to_strings(metadata.subject)
+            .into_iter()
+            .take(128)
+            .collect::<Vec<_>>();
+        let selected = self
+            .files
+            .into_iter()
+            .filter(|f| {
+                !is_private(f.private.as_ref())
+                    && f.source.as_deref().is_none_or(|s| s == "original")
+                    && file_size(f.size.as_ref()).is_none_or(|n| n <= 32 * 1024 * 1024 && n > 0)
+                    && audio_extension(&f.name, f.format.as_deref()).is_some()
+                    && !f.name.contains('/')
+                    && !f.name.contains('\\')
+                    && f.name != "."
+                    && f.name != ".."
+            })
+            .min_by_key(|f| std::cmp::Reverse(file_size(f.size.as_ref()).unwrap_or(0)))?;
         let download_url = format!(
             "https://archive.org/download/{identifier}/{}",
             encode_query(&selected.name)
@@ -136,12 +149,17 @@ impl MetadataResponse {
 pub fn parse_search(bytes: &[u8]) -> Result<(u64, Vec<String>), String> {
     let response: SearchResponse = serde_json::from_slice(bytes)
         .map_err(|e| format!("Invalid Internet Archive search response: {e}"))?;
-    let response = response.response
+    let response = response
+        .response
         .ok_or_else(|| "Internet Archive returned no search response.".to_owned())?;
     Ok((
         response.num_found,
-        response.docs.into_iter().filter(|d| is_safe_identifier(&d.identifier))
-            .map(|d| d.identifier).collect()
+        response
+            .docs
+            .into_iter()
+            .filter(|d| is_safe_identifier(&d.identifier))
+            .map(|d| d.identifier)
+            .collect(),
     ))
 }
 
@@ -152,21 +170,29 @@ pub fn parse_metadata(bytes: &[u8], identifier: &str) -> Result<Option<SoundAsse
 }
 
 fn is_safe_identifier(id: &str) -> bool {
-    !id.is_empty() && id.len() <= 128
-        && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    !id.is_empty()
+        && id.len() <= 128
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
 fn value_to_strings(value: Option<Value>) -> Vec<String> {
     match value {
         Some(Value::String(s)) => vec![s],
-        Some(Value::Array(values)) => values.into_iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        Some(Value::Array(values)) => values
+            .into_iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect(),
         _ => Vec::new(),
     }
 }
 
 fn is_private(value: Option<&Value>) -> bool {
     matches!(value, Some(Value::Bool(true)))
-        || value.and_then(Value::as_str).is_some_and(|s| s.eq_ignore_ascii_case("true") || s == "1")
+        || value
+            .and_then(Value::as_str)
+            .is_some_and(|s| s.eq_ignore_ascii_case("true") || s == "1")
 }
 
 fn file_size(value: Option<&Value>) -> Option<u64> {
@@ -176,8 +202,13 @@ fn file_size(value: Option<&Value>) -> Option<u64> {
 fn value_to_string(value: Option<Value>) -> Option<String> {
     match value? {
         Value::String(s) => Some(s),
-        Value::Array(values) => Some(values.into_iter()
-            .filter_map(|v| v.as_str().map(str::to_owned)).collect::<Vec<_>>().join(", ")),
+        Value::Array(values) => Some(
+            values
+                .into_iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
         Value::Number(n) => Some(n.to_string()),
         _ => None,
     }
@@ -187,9 +218,13 @@ fn normalize_license(value: &str) -> Option<String> {
     let value = value.trim().to_ascii_lowercase();
     let (prefix, version) = if value.contains("creativecommons.org/publicdomain/zero") {
         ("CC0", None)
-    } else if value.contains("creativecommons.org/publicdomain/mark") || value.contains("public domain mark") {
+    } else if value.contains("creativecommons.org/publicdomain/mark")
+        || value.contains("public domain mark")
+    {
         ("PDM", None)
-    } else if value.contains("creativecommons.org/licenses/by-nc-sa/") || value.contains("cc by-nc-sa") {
+    } else if value.contains("creativecommons.org/licenses/by-nc-sa/")
+        || value.contains("cc by-nc-sa")
+    {
         ("CC-BY-NC-SA", license_version(&value))
     } else if value.contains("creativecommons.org/licenses/by-nc/") || value.contains("cc by-nc") {
         ("CC-BY-NC", license_version(&value))
@@ -209,25 +244,38 @@ fn normalize_license(value: &str) -> Option<String> {
 }
 
 fn license_version(value: &str) -> Option<&'static str> {
-    if value.contains("2.0") { Some("2.0") }
-    else if value.contains("3.0") { Some("3.0") }
-    else if value.contains("4.0") { Some("4.0") }
-    else { None }
+    if value.contains("2.0") {
+        Some("2.0")
+    } else if value.contains("3.0") {
+        Some("3.0")
+    } else if value.contains("4.0") {
+        Some("4.0")
+    } else {
+        None
+    }
 }
 
 fn audio_extension(name: &str, format: Option<&str>) -> Option<&'static str> {
     let lower = name.to_ascii_lowercase();
-    if lower.ends_with(".wav") || lower.ends_with(".wave")
-        || format.is_some_and(|f| f.eq_ignore_ascii_case("wave") || f.eq_ignore_ascii_case("wav")) {
+    if lower.ends_with(".wav")
+        || lower.ends_with(".wave")
+        || format.is_some_and(|f| f.eq_ignore_ascii_case("wave") || f.eq_ignore_ascii_case("wav"))
+    {
         Some("wav")
     } else if lower.ends_with(".flac") || format.is_some_and(|f| f.eq_ignore_ascii_case("flac")) {
         Some("flac")
-    } else if lower.ends_with(".ogg") || format.is_some_and(|f| f.to_ascii_lowercase().contains("ogg")) {
+    } else if lower.ends_with(".ogg")
+        || format.is_some_and(|f| f.to_ascii_lowercase().contains("ogg"))
+    {
         Some("ogg")
-    } else if lower.ends_with(".mp3") || format.is_some_and(|f| f.to_ascii_lowercase().contains("mp3")) {
+    } else if lower.ends_with(".mp3")
+        || format.is_some_and(|f| f.to_ascii_lowercase().contains("mp3"))
+    {
         Some("mp3")
-    } else if lower.ends_with(".aif") || lower.ends_with(".aiff")
-        || format.is_some_and(|f| f.to_ascii_lowercase().contains("aiff")) {
+    } else if lower.ends_with(".aif")
+        || lower.ends_with(".aiff")
+        || format.is_some_and(|f| f.to_ascii_lowercase().contains("aiff"))
+    {
         Some("aiff")
     } else {
         None
@@ -248,7 +296,10 @@ mod tests {
     #[test]
     fn rejects_unsafe_identifiers_and_builds_safe_metadata_urls() {
         assert_eq!(metadata_url("../x"), None);
-        assert_eq!(metadata_url("good-item_2").unwrap(), "https://archive.org/metadata/good-item_2");
+        assert_eq!(
+            metadata_url("good-item_2").unwrap(),
+            "https://archive.org/metadata/good-item_2"
+        );
     }
     #[test]
     fn converts_public_cc_audio_item_and_filters_restricted_files() {
@@ -265,3 +316,4 @@ mod tests {
         assert!(parse_metadata(json, "item").unwrap().is_none());
     }
 }
+

@@ -220,10 +220,12 @@ impl SoundAsset {
 
 /// Categorize provider tags into the browser's compact sound categories.
 pub(crate) fn category_from_tags(tags: &[String]) -> Category {
-    let has = |words: &[&str]| tags.iter().any(|tag| {
-        let tag = tag.to_ascii_lowercase();
-        words.iter().any(|word| tag.contains(*word))
-    });
+    let has = |words: &[&str]| {
+        tags.iter().any(|tag| {
+            let tag = tag.to_ascii_lowercase();
+            words.iter().any(|word| tag.contains(*word))
+        })
+    };
     if has(&["drum", "kick", "snare", "hat", "cymbal", "percussion"]) {
         Category::Drums
     } else if has(&["loop", "looped", "beat", "rhythm"]) {
@@ -297,7 +299,10 @@ mod tests {
             asset("CC-BY-NC-SA-4.0").accepted_license(),
             Some(SoundLicense::CcByNcSa)
         );
-        assert_eq!(asset("CC-BY-NC-2.5").accepted_license(), Some(SoundLicense::CcByNc));
+        assert_eq!(
+            asset("CC-BY-NC-2.5").accepted_license(),
+            Some(SoundLicense::CcByNc)
+        );
         assert_eq!(
             asset("CC-BY-NC").accepted_license(),
             Some(SoundLicense::CcByNc)

@@ -4,6 +4,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::TryRecvError;
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+use std::time::{SystemTime, UNIX_EPOCH};
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::sync::mpsc::Receiver;
 
 use eframe::egui;
@@ -26,6 +31,12 @@ const SEARCH_PAGE_SIZE: u8 = 20;
 const MAX_PREVIEW_BYTES: u64 = 32 * 1024 * 1024;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 const MAX_ORIGINAL_BYTES: u64 = 256 * 1024 * 1024;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+const DEFAULT_FEED_PAGE_SIZE: u8 = 3;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+const MAX_ANALYSIS_BYTES: u64 = 4 * 1024 * 1024;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+const DEFAULT_SOUNDS_PER_CATEGORY: usize = 3;
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::sync::Arc;
@@ -108,6 +119,14 @@ struct PendingProjectImport {
     receiver: Receiver<Result<sample_picker::Decoded, String>>,
 }
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+#[derive(Clone, Debug, Default)]
+struct AssetAnalysis {
+    tempo_bpm: Option<f32>,
+    key: Option<String>,
+    error: Option<String>,
+}
+
 /// State for the provider catalogue and the existing local sample browser.
 #[derive(Default)]
 pub struct State {
@@ -133,9 +152,101 @@ pub struct State {
     cached_download: Option<CachedDownload>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     playing: bool,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    background_feed: bool,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    analysis_results: HashMap<String, AssetAnalysis>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    analysis_queue: VecDeque<SoundAsset>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    analysis_queued: HashSet<String>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    analysis_worker: Option<(String, Receiver<Result<AssetAnalysis, String>>)>,
 }
 
 impl State {
+    /// Starts a fresh set of category-specific catalogue searches once for each app launch.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    pub(crate) fn begin_default_feed(&mut self) {
+        if self.search.is_some() || !self.results.is_empty() {
+            return;
+        }
+        self.query.clear();
+        self.category = None;
+        self.page = 1;
+        self.total = 0;
+        self.has_more = false;
+        self.selected = None;
+        self.provider_status.clear();
+        self.default_feed = true;
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.search = Some(rx);
+        self.status = "Loading a fresh selection for every sound category…".into();
+        thread::spawn(move || {
+            let _ = tx.send(fetch_default_feed());
+        });
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn queue_analysis(&mut self, asset: &SoundAsset) {
+        if self.analysis_results.contains_key(&asset.id)
+            || !self.analysis_queued.insert(asset.id.clone())
+        {
+            return;
+        }
+        self.analysis_queue.push_back(asset.clone());
+        self.start_next_analysis();
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn analysis_is_pending(&self, id: &str) -> bool {
+        self.analysis_queued.contains(id)
+            || self.analysis_worker.as_ref().is_some_and(|(active, _)| active == id)
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn start_next_analysis(&mut self) {
+        if self.analysis_worker.is_some() {
+            return;
+        }
+        let Some(asset) = self.analysis_queue.pop_front() else {
+            return;
+        };
+        let id = asset.id.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.analysis_worker = Some((id, rx));
+        thread::spawn(move || {
+            let _ = tx.send(analyse_sound(&asset));
+        });
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn poll_analysis(&mut self) {
+        let completed = self.analysis_worker.as_ref().and_then(|(id, receiver)| {
+            match receiver.try_recv() {
+                Ok(result) => Some((id.clone(), result)),
+                Err(TryRecvError::Empty) => None,
+                Err(TryRecvError::Disconnected) => Some((
+                    id.clone(),
+                    Err("Analysis worker stopped unexpectedly.".into()),
+                )),
+            }
+        });
+        if let Some((id, result)) = completed {
+            self.analysis_worker = None;
+            self.analysis_queued.remove(&id);
+            let analysis = match result {
+                Ok(analysis) => analysis,
+                Err(error) => AssetAnalysis {
+                    error: Some(compact_error(&error)),
+                    ..AssetAnalysis::default()
+                },
+            };
+            self.analysis_results.insert(id, analysis);
+        }
+        self.start_next_analysis();
+    }
+
     pub(super) fn stop_sample(&mut self, audio: &mut AudioLink) {
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         if self.playing {
@@ -153,7 +264,9 @@ impl State {
         self.close_local(files, audio);
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
-            self.search = None;
+            if !self.background_feed {
+                self.search = None;
+            }
             self.download = None;
             self.project_import = None;
         }
@@ -208,6 +321,7 @@ impl State {
             self.status = "Wait for the current sound operation to finish.".into();
             return;
         }
+        self.background_feed = false;
         let query = self.query.trim().to_owned();
         if query.is_empty() {
             self.status = "Enter a sound search first.".into();

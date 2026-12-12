@@ -474,7 +474,7 @@ mod tests {
         (name, path.to_owned(), false)
     }
 
-    /// At start the user folder gets its eleven own folders where they are missing; what is there stays.
+    /// At start the user folder gets its twelve own folders where they are missing; what is there stays.
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn the_user_folders_own_folders_are_made_where_missing() {
@@ -498,6 +498,7 @@ mod tests {
             "My Samples",
             "My Songs",
             "My SoundFonts",
+            "My Sounds",
             "My Tracks",
         ];
         assert_eq!(made, all);

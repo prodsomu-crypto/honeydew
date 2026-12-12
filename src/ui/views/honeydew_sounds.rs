@@ -894,13 +894,11 @@ fn fetch_default_feed() -> Result<AggregateSearch, String> {
         })
         .collect::<Vec<_>>();
     let mut assets = Vec::new();
-    let mut total = 0u64;
     let mut category_failures = Vec::new();
 
     for (index, outcome) in outcomes.into_iter().enumerate() {
         match outcome {
             Ok((category, Ok(search))) => {
-                total = total.saturating_add(search.total);
                 for report in search.reports {
                     if let Some(combined) = reports.iter_mut().find(|r| r.provider == report.provider)
                     {

@@ -1364,7 +1364,7 @@ pub(crate) fn show_in_panel(
 
     ui.horizontal(|ui| {
         ui.label(
-            egui::RichText::new(format!("{} Sounds", state.results.len())).strong(),
+            egui::RichText::new(format!("{} Sounds", state.total)).strong(),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button("Browse installed sounds").clicked() {

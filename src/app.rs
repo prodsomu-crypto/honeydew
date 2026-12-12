@@ -532,6 +532,10 @@ impl HoneydewApp {
         }
         self.starting = None;
         self.restore_last_song(ctx);
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+        {
+            self.slots.honeydew_sounds.begin_default_feed();
+        }
         let screen = |o: &Overlay| matches!(o, Overlay::Busy { title } if title == Self::STARTING);
         self.nav.overlays.retain(|o| !screen(o));
         self.whats_new_at_start(fresh);
@@ -793,9 +797,11 @@ impl HoneydewApp {
                 performance.clear_counters();
                 // So is the chord editor's open state, which KEYB does not keep (a load does not close it).
                 let chord_editor = self.slots.keyboard_settings.editor;
+                let honeydew_sounds = std::mem::take(&mut self.slots.honeydew_sounds);
                 self.slots = Slots {
                     clipboard: std::mem::take(&mut self.slots.clipboard),
                     performance,
+                    honeydew_sounds,
                     ..Slots::default()
                 };
                 self.slots.keyboard_settings.editor = chord_editor;

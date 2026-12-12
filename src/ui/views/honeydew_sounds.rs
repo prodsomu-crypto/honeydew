@@ -789,7 +789,7 @@ pub(crate) fn show_in_panel(
         let mut back = false;
         ui.horizontal(|ui| {
             back = ui.button("← Honeydew Sounds").clicked();
-            ui.label("Your installed sounds · My Samples · My Recordings");
+            ui.label("Your installed sounds · My Samples · My Sounds · My Recordings");
         });
         ui.separator();
         if back {
@@ -829,7 +829,7 @@ pub(crate) fn show_in_panel(
     state.poll_local(files, audio);
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     if state.search.is_some() || state.download.is_some() || state.project_import.is_some() {
-        ctx.request_repaint_after(std::time::Duration::from_millis(120));
+        ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
 
     ui.horizontal_wrapped(|ui| {
@@ -852,7 +852,7 @@ pub(crate) fn show_in_panel(
         ui.label("Searching all catalogues: Openverse · Wikimedia Commons · Internet Archive · ccMixter");
         ui.horizontal(|ui| {
             let searching = state.search.is_some();
-            let downloading = state.download.is_some();
+            let downloading = state.download.is_some() || state.project_import.is_some();
             let busy = searching || downloading;
             // Reserve room for the action button. An infinite-width TextEdit consumed
             // the whole row on Android, leaving the Search button outside the panel.
@@ -1270,10 +1270,10 @@ mod live_sound_source_tests {
         let mut decoded = false;
         for asset in search.assets.iter().take(48) {
             match fetch_download(asset, false) {
-                Ok(preview) if preview.sample.frames() > 0 && !preview.bytes.is_empty() => {
+                Ok(preview) if preview.sample.as_ref().is_some_and(|sample| sample.frames() > 0) && !preview.bytes.is_empty() => {
                     eprintln!(
                         "decoded source={} title={:?} frames={} bytes={} format={}",
-                        provider_label(asset), asset.title, preview.sample.frames(),
+                        provider_label(asset), asset.title, preview.sample.as_ref().map_or(0, |sample| sample.frames()),
                         preview.bytes.len(), preview.extension
                     );
                     decoded = true;

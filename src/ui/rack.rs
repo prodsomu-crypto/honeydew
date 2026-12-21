@@ -2235,7 +2235,7 @@ impl RackPanel {
         module: &ModuleInstance,
         edits: CardEdits,
     ) {
-        actions.pitch_export = edits.pitch_export.or(actions.pitch_export);
+        actions.pitch_export = edits.pitch_export.or(actions.pitch_export.take());
         actions.settings |= edits.stored;
         actions.touch = edits.touch.or(actions.touch);
         // A setting the engine derives app-thread data from at build rebuilds it once the pointer is up, as a

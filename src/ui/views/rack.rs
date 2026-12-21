@@ -397,7 +397,7 @@ fn insert_pitch_midi(
         (index, 0)
     };
 
-    let bar_beats = app.song.time_sig.bar_beats().max(1.0);
+    let bar_beats = f64::from(app.song.time_sig.bar_beats().max(1));
     let duration_ticks = (duration_beats * f64::from(PPQ))
         .ceil()
         .min(f64::from(u32::MAX)) as u64;

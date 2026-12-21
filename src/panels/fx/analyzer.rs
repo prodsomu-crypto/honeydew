@@ -93,7 +93,9 @@ pub fn panel() -> Option<Panel> {
                 knob(12, "Reference").default(0.5).value_fn(reference),
                 knob(13, "Min Hz").default(0.142_857_15).value_fn(pitch_min),
                 knob(21, "Max Hz").default(0.4).value_fn(pitch_max),
-                knob(22, "Clarity").default(0.718_75).value_fn(pitch_clarity),
+                knob(22, "Clarity")
+                    .default(0.718_75)
+                    .value_fn(pitch_clarity),
             ])
             .w(Size::U(2.2))
             .mb(0.2),
@@ -1698,8 +1700,8 @@ fn pitch_track(
         let mut last: Option<(Pos2, f32)> = None;
         for (_, column) in columns(p, cx.m.ppp(), 2.0) {
             let back = x.value((column - p.left()) / p.width());
-            let i = entries.len() as isize - 1
-                - (back / PITCH_ANALYSIS_STEP_SECONDS as f32) as isize;
+            let i =
+                entries.len() as isize - 1 - (back / PITCH_ANALYSIS_STEP_SECONDS as f32) as isize;
             let hz = if i >= 0 { entries[i as usize] } else { 0.0 };
             let note = 69.0 + 12.0 * (hz / reference).log2();
             let point = (hz > 0.0 && note.is_finite())

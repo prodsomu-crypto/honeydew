@@ -41,6 +41,7 @@ use super::live_analysis;
 use super::spreader::{balance_dot, draw_petal, half_arc, polar, scope};
 use crate::panels::build::*;
 use crate::panels::setting_item;
+use crate::panels::{PitchMidiExport, PitchMidiNote, PITCH_ANALYSIS_STEP_SECONDS};
 use crate::ui::{UiCtx, widgets};
 
 /// The Spectrogram shows in 3D (`Mode` #3), unless its zoom is being done on the Spectrum.
@@ -719,6 +720,29 @@ impl Graphs {
         };
         let frozen = button(ui, 1.4, "freeze", IconId::Freeze, graph.frozen);
         let zoomed = view != View::Stereo && button(ui, 2.8, "zoom", IconId::Search, zoom);
+        // The text action sits to the left of Zoom, in the Pitch graph's top row.
+        let export_rect = (view == View::Pitch).then(|| {
+            Rect::from_min_size(
+                pos2(p.right() - 5.8 * u, p.top() + 0.4 * u),
+                vec2(2.6 * u, u),
+            )
+        });
+        let export = export_rect.is_some_and(|rect| {
+            let b = widgets::Button {
+                fill_on: ink,
+                fill_off: fill,
+                text_on: fill,
+                text_off: Some(ink),
+                ..widgets::Button::new(
+                    id.with("export midi"),
+                    rect,
+                    "Export MIDI",
+                    false,
+                    colors,
+                )
+            };
+            widgets::button(ui, cx, &b, false).clicked()
+        });
         // The overlay.
         if zoom {
             let painter = ui.painter();
@@ -736,9 +760,14 @@ impl Graphs {
         // The input. A press on a button is the button's: the plot, which also takes drags, ignores it.
         let origin = ui.input(|i| i.pointer.press_origin());
         let tiles = if view == View::Stereo { 1 } else { 2 };
-        let on_button =
-            origin.is_some_and(|o| (1..=tiles).any(|k| tile(1.4 * k as f32).contains(o)));
+        let on_button = origin.is_some_and(|o| {
+            export_rect.is_some_and(|rect| rect.contains(o))
+                || (1..=tiles).any(|k| tile(1.4 * k as f32).contains(o))
+        });
         let graph = &mut self.graphs[view as usize];
+        if export {
+            state.pitch_export_requested = true;
+        }
         if frozen {
             graph.frozen = !graph.frozen;
         }
@@ -764,7 +793,7 @@ impl Graphs {
         }
         // What the input changed shows on the next frame.
         let touched = plot.is_pointer_button_down_on() || plot.clicked() || plot.double_clicked();
-        if frozen || zoomed || touched {
+        if frozen || zoomed || export || touched {
             ui.ctx().request_repaint();
         }
     }
@@ -1645,10 +1674,12 @@ fn pitch_track(
             _ => {}
         }
     }
+    let reference = 400.0 + 80.0 * setting(state, 12, 0.5);
     let mut curve = Vec::new();
+    let mut export_entries = None;
     if let Some(view) = graphs.data(View::Pitch, ui, module) {
-        let reference = 400.0 + 80.0 * setting(state, 12, 0.5);
         let entries = &view.pitch;
+        export_entries = Some(entries.to_vec());
         let mut last: Option<(Pos2, f32)> = None;
         for (_, column) in columns(p, cx.m.ppp(), 2.0) {
             let back = x.value((column - p.left()) / p.width());
@@ -1686,8 +1717,228 @@ fn pitch_track(
         &curve,
         marker,
     );
+    if std::mem::take(&mut state.pitch_export_requested) {
+        let graph = &graphs.graphs[View::Pitch as usize];
+        let selection = if graph.zoom { graph.sel } else { graph.view };
+        state.pitch_export = Some(pitch_midi_export(
+            export_entries.as_deref().unwrap_or_default(),
+            selection,
+            reference,
+        ));
+    }
     graphs.store(ui, module);
     Vec::new()
+}
+
+/// Converts the selected pitch-history rectangle into stable, contiguous MIDI notes.
+/// The X range is read oldest-to-newest; the Y range filters pitches before semitone rounding.
+fn pitch_midi_export(entries: &[f32], selection: Sel, reference_hz: f32) -> PitchMidiExport {
+    if entries.is_empty() || !reference_hz.is_finite() || reference_hz <= 0.0 {
+        return PitchMidiExport::default();
+    }
+    let x = selection.x.clamp(0.0, 1.0);
+    let width = selection.w.clamp(0.0, 1.0 - x);
+    let seconds = 10.0 * f64::from(width);
+    let sample_count = (seconds / PITCH_ANALYSIS_STEP_SECONDS)
+        .round()
+        .clamp(0.0, entries.len() as f64) as usize;
+    if sample_count == 0 {
+        return PitchMidiExport::default();
+    }
+
+    let oldest_seconds = 10.0 * f64::from(1.0 - x);
+    let low_note = 24.0 + 84.0 * selection.y.clamp(0.0, 1.0);
+    let high_note = 24.0 + 84.0 * (selection.y + selection.h).clamp(0.0, 1.0);
+    let reference = f64::from(reference_hz);
+    let mut raw = Vec::with_capacity(sample_count);
+    for sample in 0..sample_count {
+        // Sample at each cell's centre, matching the graph's newest-at-right indexing.
+        let back_seconds =
+            oldest_seconds - (sample as f64 + 0.5) * PITCH_ANALYSIS_STEP_SECONDS;
+        if back_seconds < 0.0 {
+            raw.push(None);
+            continue;
+        }
+        let age = (back_seconds / PITCH_ANALYSIS_STEP_SECONDS).floor() as usize;
+        let Some(index) = entries.len().checked_sub(age + 1) else {
+            raw.push(None);
+            continue;
+        };
+        let hz = f64::from(entries[index]);
+        if !hz.is_finite() || hz <= 0.0 {
+            raw.push(None);
+            continue;
+        }
+        let note = 69.0 + 12.0 * (hz / reference).log2();
+        let midi = note.round() as i32;
+        raw.push(
+            (note.is_finite()
+                && note >= f64::from(low_note)
+                && note <= f64::from(high_note)
+                && (0..=127).contains(&midi))
+                .then_some(midi as u8),
+        );
+    }
+
+    // Remove one-frame pitch spikes and bridge one-frame detector dropouts when both neighbours agree.
+    let mut stable = raw.clone();
+    for i in 1..raw.len().saturating_sub(1) {
+        match (raw[i - 1], raw[i], raw[i + 1]) {
+            (Some(before), Some(current), Some(after))
+                if before == after && current != before =>
+            {
+                stable[i] = Some(before);
+            }
+            (Some(before), None, Some(after)) if before == after => {
+                stable[i] = Some(before);
+            }
+            _ => {}
+        }
+    }
+
+    // Turn equal adjacent semitones into note events. A single 50 ms detector frame is too short
+    // to trust as a note, so it is intentionally omitted.
+    let mut notes = Vec::new();
+    let mut at = 0;
+    while at < stable.len() {
+        let Some(key) = stable[at] else {
+            at += 1;
+            continue;
+        };
+        let start = at;
+        at += 1;
+        while at < stable.len() && stable[at] == Some(key) {
+            at += 1;
+        }
+        let length = at - start;
+        if length >= 2 {
+            notes.push(PitchMidiNote {
+                key,
+                start_sample: start as u32,
+                length_samples: length as u32,
+            });
+        }
+    }
+    PitchMidiExport {
+        sample_count: sample_count as u32,
+        notes,
+    }
+}
+
+#[cfg(test)]
+mod pitch_midi_tests {
+    use super::*;
+
+    fn hz_for_note(key: u8) -> f32 {
+        440.0 * 2.0_f32.powf((f32::from(key) - 69.0) / 12.0)
+    }
+
+    fn repeated(key: u8, count: usize) -> Vec<f32> {
+        vec![hz_for_note(key); count]
+    }
+
+    fn whole() -> Sel {
+        Sel::WHOLE
+    }
+
+    #[test]
+    fn separates_contiguous_pitches_into_ordered_note_events() {
+        let mut entries = repeated(60, 4);
+        entries.extend(repeated(64, 4));
+        entries.extend(vec![0.0; 192]);
+        let export = pitch_midi_export(&entries, whole(), 440.0);
+        assert_eq!(export.sample_count, 200);
+        assert_eq!(
+            export.notes,
+            [
+                PitchMidiNote { key: 60, start_sample: 0, length_samples: 4 },
+                PitchMidiNote { key: 64, start_sample: 4, length_samples: 4 },
+            ]
+        );
+    }
+
+    #[test]
+    fn horizontal_selection_exports_only_its_oldest_or_newest_time_slice() {
+        let mut entries = repeated(60, 200);
+        entries[180..].fill(hz_for_note(72));
+        let oldest = pitch_midi_export(
+            &entries,
+            Sel { x: 0.0, w: 0.1, y: 0.0, h: 1.0 },
+            440.0,
+        );
+        let newest = pitch_midi_export(
+            &entries,
+            Sel { x: 0.9, w: 0.1, y: 0.0, h: 1.0 },
+            440.0,
+        );
+        assert_eq!(
+            oldest.notes,
+            [PitchMidiNote { key: 60, start_sample: 0, length_samples: 20 }]
+        );
+        assert_eq!(
+            newest.notes,
+            [PitchMidiNote { key: 72, start_sample: 0, length_samples: 20 }]
+        );
+    }
+
+    #[test]
+    fn vertical_selection_filters_out_of_range_pitch_rows() {
+        let mut entries = repeated(59, 2);
+        entries.extend(repeated(60, 2));
+        entries.extend(repeated(72, 2));
+        entries.extend(repeated(73, 2));
+        entries.extend(vec![0.0; 192]);
+        let selection = Sel {
+            x: 0.0,
+            w: 1.0,
+            y: (59.5 - 24.0) / 84.0,
+            h: 13.0 / 84.0,
+        };
+        let export = pitch_midi_export(&entries, selection, 440.0);
+        assert_eq!(
+            export.notes,
+            [
+                PitchMidiNote { key: 60, start_sample: 2, length_samples: 2 },
+                PitchMidiNote { key: 72, start_sample: 4, length_samples: 2 },
+            ]
+        );
+    }
+
+    #[test]
+    fn one_frame_pitch_spikes_and_dropouts_are_smoothed() {
+        let mut spike = repeated(60, 2);
+        spike.extend(repeated(67, 1));
+        spike.extend(repeated(60, 2));
+        spike.extend(vec![0.0; 195]);
+        let spike_export = pitch_midi_export(&spike, whole(), 440.0);
+        assert_eq!(
+            spike_export.notes,
+            [PitchMidiNote { key: 60, start_sample: 0, length_samples: 5 }]
+        );
+
+        let mut dropout = repeated(60, 2);
+        dropout.push(0.0);
+        dropout.extend(repeated(60, 2));
+        dropout.extend(vec![0.0; 195]);
+        let dropout_export = pitch_midi_export(&dropout, whole(), 440.0);
+        assert_eq!(
+            dropout_export.notes,
+            [PitchMidiNote { key: 60, start_sample: 0, length_samples: 5 }]
+        );
+    }
+
+    #[test]
+    fn isolated_frames_and_invalid_frequencies_do_not_become_notes() {
+        let mut entries = repeated(60, 1);
+        entries.extend(repeated(64, 1));
+        entries.extend(repeated(67, 1));
+        entries.extend([0.0, f32::NAN, f32::INFINITY, -1.0]);
+        entries.resize(200, 0.0);
+        let export = pitch_midi_export(&entries, whole(), 440.0);
+        assert!(export.notes.is_empty());
+        assert_eq!(export.sample_count, 200);
+        assert!(pitch_midi_export(&entries, whole(), 0.0).notes.is_empty());
+    }
 }
 
 #[cfg(test)]

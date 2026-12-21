@@ -516,6 +516,29 @@ pub mod flag {
     pub const OCTAVE_OFFSET: &str = "octave_offset";
 }
 
+/// One detected MIDI note in the Analyzer's 50 ms pitch-history grid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PitchMidiNote {
+    /// MIDI note number (0–127).
+    pub key: u8,
+    /// Start from the selected range's oldest edge, in 50 ms samples.
+    pub start_sample: u32,
+    /// Note duration, in 50 ms samples.
+    pub length_samples: u32,
+}
+
+/// Notes approximated from the Analyzer's selected pitch-history range.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PitchMidiExport {
+    /// The full selected time span, including silent portions, in 50 ms samples.
+    pub sample_count: u32,
+    /// Contiguous detected notes, in chronological order.
+    pub notes: Vec<PitchMidiNote>,
+}
+
+/// The Analyzer records one pitch value every 50 ms.
+pub const PITCH_ANALYSIS_STEP_SECONDS: f64 = 0.05;
+
 /// What the panel keeps for one module instance besides its params. The caller keeps one per card.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PanelState {
@@ -533,6 +556,10 @@ pub struct PanelState {
     /// Text the card wiring gives controls by `#n`, in place of the panel's: a text control's label (the SoundFont's
     /// load error), a [`Leaf::picker`] spinner's value (the SoundFont's patch name).
     pub texts: HashMap<u32, String>,
+    /// One-frame request from the Analyzer's Pitch page.
+    pub pitch_export_requested: bool,
+    /// Converted pitch history, consumed by the rack and inserted into the song.
+    pub pitch_export: Option<PitchMidiExport>,
 }
 
 impl PanelState {

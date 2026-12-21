@@ -43,6 +43,7 @@ run_check "ccMixter adapter tests" "ccmixter-adapter" cargo test --no-fail-fast 
 run_check "Shared sound metadata and licence tests" "sound-metadata" cargo test --no-fail-fast -p honeydew --lib content::sounds --locked -- --test-threads=1 --nocapture
 run_check "Downloaded sample import and provenance tests" "sample-import" cargo test --no-fail-fast -p honeydew --lib project_files::samples --locked -- --test-threads=1 --nocapture
 run_check "Honeydew Sounds multi-provider UI and worker tests" "sounds-ui" cargo test --no-fail-fast -p honeydew --lib honeydew_sounds --locked -- --test-threads=1 --nocapture
+run_check "Analyzer pitch-to-MIDI conversion regressions" "analyzer-pitch-midi" cargo test --no-fail-fast -p honeydew --lib panels::fx::analyzer::pitch_midi_tests --locked -- --test-threads=1 --nocapture
 run_check "Audio crate unit tests" "audio-unit" cargo test --no-fail-fast -p honeydew-audio --lib --locked -- --test-threads=1
 run_check "Audio crate integration tests" "audio-integration" cargo test --no-fail-fast -p honeydew-audio --tests --locked -- --test-threads=1
 run_check "Application crate unit tests" "app-unit" cargo test --no-fail-fast -p honeydew --lib --locked -- --test-threads=1

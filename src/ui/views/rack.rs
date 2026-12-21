@@ -9,9 +9,11 @@ use crate::audio_engine::slicer::write_auto_clip;
 use crate::flm::chunk::ContentPath;
 use crate::flm::sf2d::Sf2d;
 use crate::panels::inst::soundfont_player;
+use crate::panels::PITCH_ANALYSIS_STEP_SECONDS;
 use crate::sf2::{Preset, Sf2Error};
-use crate::song::ModuleInstance;
+use crate::song::{ChannelKind, Event, LaneKind, ModuleInstance, PPQ, SynthKind};
 use crate::ui::ctrl_menu::Touch;
+use crate::ui::preview::ClipKey;
 use crate::ui::rack::{Held, RackPanel, create_send, modulation_names, send_targets, slide};
 
 /// The rack of the channel it was last drawn for; see [`RackPanel`] for what another channel's rack keeps.
@@ -219,6 +221,9 @@ pub fn show(
         });
     }
     let channel_id = ch.id;
+    if let Some(export) = actions.pitch_export {
+        return Some(insert_pitch_midi(app, channel, export));
+    }
     if let Some((id, by)) = actions.step_preset {
         state.step = Some((channel_id, id, by));
     }
@@ -317,6 +322,128 @@ pub fn show(
         return Some(Nav::Open(Overlay::PotionEditor { channel, module }));
     }
     actions.close.then_some(Nav::Close)
+}
+
+/// Inserts the Analyzer's pitch export as a native piano-roll clip.
+fn insert_pitch_midi(
+    app: &mut AppCtx,
+    owner: usize,
+    export: crate::panels::PitchMidiExport,
+) -> Nav {
+    if export.sample_count == 0 || export.notes.is_empty() {
+        return Nav::Open(Overlay::Message {
+            tag: "analyzer-pitch-midi-empty",
+            lines: vec![
+                "No stable pitch notes were found in the selected range.".into(),
+                "Try a wider pitch selection or a section with a clear tone.".into(),
+            ],
+            confirm: None,
+            extra: None,
+        });
+    }
+
+    let tempo = app.song.tempo_bpm;
+    if !tempo.is_finite() || tempo <= 0.0 {
+        return Nav::Open(Overlay::Message {
+            tag: "analyzer-pitch-midi-tempo",
+            lines: vec![
+                "The song tempo is invalid, so the pitch pattern could not be placed.".into(),
+            ],
+            confirm: None,
+            extra: None,
+        });
+    }
+    let duration_beats =
+        f64::from(export.sample_count) * PITCH_ANALYSIS_STEP_SECONDS * tempo / 60.0;
+    if !duration_beats.is_finite() || duration_beats <= 0.0 {
+        return Nav::Open(Overlay::Message {
+            tag: "analyzer-pitch-midi-duration",
+            lines: vec![
+                "The selected pitch range is too long to create a MIDI clip.".into(),
+            ],
+            confirm: None,
+            extra: None,
+        });
+    }
+
+    // Keep the current instrument when it has a melodic notes lane. For audio, effects or drums,
+    // create a dedicated lightweight synth channel so the result is editable and immediately playable.
+    let existing = app.song.channels.get(owner).and_then(|channel| {
+        matches!(channel.kind, ChannelKind::Instrument | ChannelKind::Synth(_))
+            .then(|| channel.lanes.iter().position(|lane| lane.kind == LaneKind::Notes))
+            .flatten()
+    });
+    let (target_channel, lane_index) = if let Some(lane) = existing {
+        (owner, lane)
+    } else {
+        let name = app.song.free_name("Analyzer MIDI");
+        let at = app.song.channels.len();
+        let Some(index) = app
+            .song
+            .insert_channel(at, ChannelKind::Synth(SynthKind::MiniSynth))
+        else {
+            return Nav::Open(Overlay::Message {
+                tag: "analyzer-pitch-midi-channel-limit",
+                lines: vec![
+                    "Could not create an instrument channel for the MIDI pattern.".into(),
+                    "Delete an unused channel and try again.".into(),
+                ],
+                confirm: None,
+                extra: None,
+            });
+        };
+        app.song.channels[index].name = name;
+        *app.selected = index;
+        (index, 0)
+    };
+
+    let bar_beats = app.song.time_sig.bar_beats().max(1.0);
+    let duration_ticks = (duration_beats * f64::from(PPQ))
+        .ceil()
+        .min(f64::from(u32::MAX)) as u64;
+    let playhead_tick = app.snapshot.map_or_else(
+        || (app.song.file.playhead_beats.max(0.0) * f64::from(PPQ)).round() as u64,
+        |snapshot| snapshot.transport_tick,
+    );
+    let clip_tick = if app.playing {
+        playhead_tick.saturating_sub(duration_ticks)
+    } else {
+        playhead_tick
+    }
+    .min(u64::from(u32::MAX)) as u32;
+
+    let lane = &mut app.song.channels[target_channel].lanes[lane_index];
+    let clip = lane.add_clip(clip_tick, bar_beats);
+    clip.visible_len_beats = duration_beats;
+    clip.events = export
+        .notes
+        .into_iter()
+        .map(|note| Event::Note {
+            pos: (f64::from(note.start_sample)
+                * PITCH_ANALYSIS_STEP_SECONDS
+                * tempo
+                / 60.0
+                * f64::from(PPQ))
+            .round()
+            .clamp(0.0, f64::from(u32::MAX)) as u32,
+            len_beats: f64::from(note.length_samples)
+                * PITCH_ANALYSIS_STEP_SECONDS
+                * tempo
+                / 60.0,
+            key: note.key,
+            velocity: Event::DEFAULT_VELOCITY,
+            pan: Event::DEFAULT_PAN,
+            slide: false,
+        })
+        .collect();
+    clip.fit_loop(bar_beats.round().clamp(1.0, f64::from(u32::MAX)) as u32);
+    let clip_id = clip.id;
+    app.song_edited(true);
+    Nav::EditClip(ClipKey {
+        channel: target_channel,
+        lane: lane_index,
+        id: clip_id,
+    })
 }
 
 /// The rack sliding out after it closed: the channel it last showed, drawn as it was and taking no input.

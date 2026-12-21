@@ -51,7 +51,7 @@ use crate::metrics::{FontSize, Metrics};
 use crate::midi::links;
 use crate::panels::inst::soundfont_player::{self, Press, SoundFonts};
 use crate::panels::inst::{potion, slicer, three_osc};
-use crate::panels::{self, PanelState, cstm};
+use crate::panels::{self, PanelState, PitchMidiExport, cstm};
 use crate::params::{COMMON_PARAMS, ParamSpec, Role, module_spec};
 use crate::project_files::PresetSource;
 use crate::song::{
@@ -1242,6 +1242,8 @@ pub struct RackActions {
     /// A Honeydew change (#183, #184): a tap on a send row's target name: make the channel with this id current, whose rack the
     /// open rack then shows.
     pub open_channel: Option<i32>,
+    /// The Analyzer requested conversion of its selected pitch history into a MIDI clip.
+    pub pitch_export: Option<PitchMidiExport>,
     /// Potion's visual editor requested its full-screen workspace.
     pub potion_full: Option<i32>,
 }
@@ -1287,6 +1289,8 @@ struct CardEdits {
     full: bool,
     /// Potion's dedicated full-screen editor button was clicked.
     potion_full: bool,
+    /// The Analyzer's converted pitch-history selection, consumed by the rack adapter.
+    pitch_export: Option<PitchMidiExport>,
 }
 
 /// A card held to reorder it.
@@ -2231,6 +2235,7 @@ impl RackPanel {
         module: &ModuleInstance,
         edits: CardEdits,
     ) {
+        actions.pitch_export = edits.pitch_export.or(actions.pitch_export);
         actions.settings |= edits.stored;
         actions.touch = edits.touch.or(actions.touch);
         // A setting the engine derives app-thread data from at build rebuilds it once the pointer is up, as a
@@ -2738,6 +2743,7 @@ impl RackPanel {
                 .insert(panels::flag::PENDING, usize::from(pending));
         }
         let shown = panels::show(ui, cx, panel, module, state, content, ink);
+        edits.pitch_export = state.pitch_export.take();
         let pressed = shown.pressed.map(|p| (p, None));
         let picked = shown.pick.map(|(p, pick)| (p, Some(pick)));
         if let Some((p, pick)) = picked.or(pressed) {

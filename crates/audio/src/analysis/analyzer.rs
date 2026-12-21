@@ -19,7 +19,7 @@
 //!   LUFS momentary (0.4 s) and short-term (3 s) of BS.1770's K-weighted channel sum. Integrated loudness gates the
 //!   momentary values (−70 LUFS, then −10 LU) and the loudness range the short-term ones (−70, then −20 LU; 10th to 95th
 //!   percentile), each through a histogram of 0.1 LU bins from −70 to +10 LUFS, so they run in fixed memory.
-//! - The pitch track takes the Tuner's detector's last reading for each 50 ms entry.
+//! - The pitch track uses a dedicated YIN fundamental detector at 10 ms resolution, active only while the Pitch page is selected.
 
 use super::{Correlation, PETAL_BINS, Petal};
 use crate::biquad::flush;
@@ -708,7 +708,7 @@ impl Analyzer {
         }
     }
 
-    /// A 50 ms entry of the loudness and pitch histories.
+    /// A 50 ms entry of the loudness history.
     fn entry_done(&mut self, slab: &mut [f32]) {
         let n = self.entry as f64;
         self.energies[self.energy_at] = self.k_energy / n;
@@ -794,15 +794,98 @@ mod tests {
         let mut analyzer = Analyzer::new(48_000.0);
         let mut slab = vec![0.0; LEN];
         analyzer.reset(&mut slab);
+        analyzer.set(&mut slab, Setting::PitchActive(true));
         for _ in 0..3 * FFT + 7 {
             analyzer.frame(&mut slab, (0.1, 0.1), true);
             assert!(analyzer.written < FFT, "{}", analyzer.written);
-            let detector = &analyzer.detector;
+            let detector = &analyzer.pitch_detector;
             assert!(
                 detector.written < detector.ring.len(),
                 "{}",
                 detector.written
             );
         }
+    }
+
+    fn estimate(frequency: f64, sample_rate: f32, harmonics: bool) -> f32 {
+        let mut detector = PrecisionPitchDetector::new(sample_rate);
+        let mut reading = 0.0;
+        let count = (f64::from(sample_rate) * 0.75) as usize;
+        for i in 0..count {
+            let t = i as f64 / f64::from(sample_rate);
+            let fundamental = (std::f64::consts::TAU * frequency * t).sin();
+            let sample = if harmonics {
+                fundamental
+                    + 0.65 * (std::f64::consts::TAU * frequency * 2.0 * t).sin()
+                    + 0.2 * (std::f64::consts::TAU * frequency * 3.0 * t).sin()
+            } else {
+                fundamental
+            };
+            if let Some(hz) = detector.frame(sample as f32, 30.0, 2_000.0, 0.88)
+                && hz > 0.0
+            {
+                reading = hz;
+            }
+        }
+        reading
+    }
+
+    fn cents_error(actual: f32, expected: f64) -> f64 {
+        1_200.0 * (f64::from(actual) / expected).log2().abs()
+    }
+
+    #[test]
+    fn fractional_frequency_is_resolved_to_sub_cent_accuracy() {
+        for frequency in [55.0, 110.37, 220.73, 432.71, 997.31, 1499.2] {
+            let actual = estimate(frequency, 48_000.0, false);
+            assert!(actual > 0.0, "no reading at {frequency} Hz");
+            assert!(
+                cents_error(actual, frequency) < 0.8,
+                "{frequency} Hz was estimated as {actual} Hz ({:.3} cents)",
+                cents_error(actual, frequency)
+            );
+        }
+    }
+
+    #[test]
+    fn harmonic_rich_tones_keep_the_fundamental_not_the_loudest_partial() {
+        for frequency in [82.41, 196.37, 440.23, 880.43] {
+            let actual = estimate(frequency, 44_100.0, true);
+            assert!(actual > 0.0, "no reading at {frequency} Hz");
+            assert!(
+                cents_error(actual, frequency) < 1.5,
+                "{frequency} Hz was estimated as {actual} Hz ({:.3} cents)",
+                cents_error(actual, frequency)
+            );
+        }
+    }
+
+    #[test]
+    fn silence_is_not_reported_as_a_pitch() {
+        let mut detector = PrecisionPitchDetector::new(48_000.0);
+        let mut reading = None;
+        for _ in 0..48_000 {
+            if let Some(hz) = detector.frame(0.0, 30.0, 2_000.0, 0.88) {
+                reading = Some(hz);
+            }
+        }
+        assert_eq!(reading, Some(0.0));
+    }
+
+    #[test]
+    fn detector_work_is_paused_when_the_pitch_tab_is_inactive() {
+        let mut analyzer = Analyzer::new(48_000.0);
+        let mut slab = vec![0.0; LEN];
+        for _ in 0..48_000 {
+            analyzer.frame(&mut slab, (0.2, 0.2), true);
+        }
+        assert_eq!(analyzer.pitch_detector.written, 0);
+        analyzer.set(&mut slab, Setting::PitchActive(true));
+        for _ in 0..48_000 {
+            analyzer.frame(&mut slab, (0.2, 0.2), true);
+        }
+        assert!(analyzer.pitch_detector.written > 0);
+        analyzer.set(&mut slab, Setting::PitchActive(false));
+        assert_eq!(analyzer.pitch_detector.written, 0);
     }
 }

@@ -367,9 +367,10 @@ impl PrecisionPitchDetector {
             let mut cross = 0.0;
             let mut first_energy = 0.0;
             let mut second_energy = 0.0;
-            for i in 0..window {
-                let a = self.linear[i];
-                let b = self.linear[i + lag];
+            for (&a, &b) in self.linear[..window]
+                .iter()
+                .zip(&self.linear[lag..lag + window])
+            {
                 cross += a * b;
                 first_energy += a * a;
                 second_energy += b * b;

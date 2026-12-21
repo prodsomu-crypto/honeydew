@@ -268,13 +268,7 @@ impl PrecisionPitchDetector {
     }
 
     /// Adds a sample; returns a new estimate every 10 ms once a complete analysis window is available.
-    fn frame(
-        &mut self,
-        sample: f32,
-        min_hz: f32,
-        max_hz: f32,
-        confidence: f32,
-    ) -> Option<f32> {
+    fn frame(&mut self, sample: f32, min_hz: f32, max_hz: f32, confidence: f32) -> Option<f32> {
         self.phase += 1;
         if self.phase >= self.decimation {
             self.phase = 0;
@@ -310,8 +304,7 @@ impl PrecisionPitchDetector {
         for sample in &mut self.linear[..span] {
             *sample -= mean;
         }
-        let rms = (self.linear[..window].iter().map(|x| x * x).sum::<f64>() / window as f64)
-            .sqrt();
+        let rms = (self.linear[..window].iter().map(|x| x * x).sum::<f64>() / window as f64).sqrt();
         if !rms.is_finite() || rms < Self::QUIET_RMS {
             return 0.0;
         }
@@ -343,9 +336,7 @@ impl PrecisionPitchDetector {
         for lag in min_lag..=max_lag {
             if self.difference[lag] <= threshold {
                 let mut trough = lag;
-                while trough < max_lag
-                    && self.difference[trough + 1] < self.difference[trough]
-                {
+                while trough < max_lag && self.difference[trough + 1] < self.difference[trough] {
                     trough += 1;
                 }
                 best = Some(trough);
@@ -387,10 +378,11 @@ impl PrecisionPitchDetector {
             correlation(best + 1),
         );
         let offset = if current > 0.5 {
-            let omega = ((previous + next) / (2.0 * current)).clamp(-1.0, 1.0).acos();
+            let omega = ((previous + next) / (2.0 * current))
+                .clamp(-1.0, 1.0)
+                .acos();
             if omega.is_finite() && omega > 1e-7 && omega.sin().abs() > 1e-9 {
-                let phase_sine =
-                    ((next - previous) / (2.0 * omega.sin())).clamp(-1.0, 1.0);
+                let phase_sine = ((next - previous) / (2.0 * omega.sin())).clamp(-1.0, 1.0);
                 (phase_sine.asin() / omega).clamp(-0.5, 0.5)
             } else {
                 0.0
@@ -698,13 +690,7 @@ impl Analyzer {
     }
 
     /// What a panel draws alone: the spectrum, the scope, the vectorscope, the interferometer and the pitch.
-    fn views(
-        &mut self,
-        slab: &mut [f32],
-        (l, r): (f32, f32),
-        mono: f32,
-        pitch_active: bool,
-    ) {
+    fn views(&mut self, slab: &mut [f32], (l, r): (f32, f32), mono: f32, pitch_active: bool) {
         // Spectrum.
         self.ring[self.written] = mono;
         self.written = (self.written + 1) % FFT;

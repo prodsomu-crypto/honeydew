@@ -516,21 +516,21 @@ pub mod flag {
     pub const OCTAVE_OFFSET: &str = "octave_offset";
 }
 
-/// One detected MIDI note in the Analyzer's 50 ms pitch-history grid.
+/// One detected MIDI note in the Analyzer's 10 ms pitch-history grid.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PitchMidiNote {
     /// MIDI note number (0–127).
     pub key: u8,
-    /// Start from the selected range's oldest edge, in 50 ms samples.
+    /// Start from the selected range's oldest edge, in 10 ms samples.
     pub start_sample: u32,
-    /// Note duration, in 50 ms samples.
+    /// Note duration, in 10 ms samples.
     pub length_samples: u32,
 }
 
 /// Notes approximated from the Analyzer's selected pitch-history range.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PitchMidiExport {
-    /// The full selected time span, including silent portions, in 50 ms samples.
+    /// The full selected time span, including silent portions, in 10 ms samples.
     pub sample_count: u32,
     /// Contiguous detected notes, in chronological order.
     pub notes: Vec<PitchMidiNote>,

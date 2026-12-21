@@ -2769,7 +2769,10 @@ impl RackPanel {
         if module.type_id == 26 {
             let active = usize::from(state.tab == 4);
             let previous = state.flags.insert("analyzer_pitch_active", active);
-            if previous != Some(active) {
+            if previous != Some(active) || active == 1 {
+                // Reassert while selected so a rebuilt audio engine also receives this
+                // UI-only state; the engine's setter is idempotent and does not reset
+                // the detector when the value remains true.
                 edits.sent.push((23, active as f32));
             }
         }

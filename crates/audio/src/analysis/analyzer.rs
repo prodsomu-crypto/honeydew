@@ -385,14 +385,29 @@ impl PrecisionPitchDetector {
             correlation(best),
             correlation(best + 1),
         );
-        let cosine = ((previous + next) / (2.0 * current.abs().max(1e-12)))
-            .clamp(-1.0, 1.0);
-        let omega = cosine.acos();
-        let offset = if omega.is_finite() && omega > 1e-8 {
-            let phase_sine = ((next - previous) / (2.0 * omega.sin())).clamp(-1.0, 1.0);
-            (phase_sine.asin() / omega).clamp(-0.5, 0.5)
+        let offset = if current > 0.5 {
+            let omega = ((previous + next) / (2.0 * current)).clamp(-1.0, 1.0).acos();
+            if omega.is_finite() && omega > 1e-7 && omega.sin().abs() > 1e-9 {
+                let phase_sine =
+                    ((next - previous) / (2.0 * omega.sin())).clamp(-1.0, 1.0);
+                (phase_sine.asin() / omega).clamp(-0.5, 0.5)
+            } else {
+                0.0
+            }
         } else {
-            0.0
+            // A strongly distorted or noisy signal can make the local correlation
+            // trough unsuitable for phase interpolation. Fall back to a parabola.
+            let (left, center, right) = (
+                self.difference[best - 1],
+                self.difference[best],
+                self.difference[best + 1],
+            );
+            let denominator = left - 2.0 * center + right;
+            if denominator.abs() > 1e-12 {
+                (0.5 * (left - right) / denominator).clamp(-0.5, 0.5)
+            } else {
+                0.0
+            }
         };
         let hz = self.rate / (best as f64 + offset);
         if hz.is_finite() && hz >= min_hz && hz <= max_hz {

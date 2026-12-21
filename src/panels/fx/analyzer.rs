@@ -1919,6 +1919,33 @@ mod pitch_midi_tests {
     }
 
     #[test]
+    fn midi_quantization_uses_the_selected_reference_at_the_half_semitone_boundary() {
+        let reference = 442.0_f32;
+        let below = reference * 2.0_f32.powf(0.499 / 12.0);
+        let above = reference * 2.0_f32.powf(0.501 / 12.0);
+        let mut entries = vec![below; 4];
+        entries.extend(vec![above; 4]);
+        entries.resize(1000, 0.0);
+
+        let export = pitch_midi_export(&entries, whole(), reference);
+        assert_eq!(
+            export.notes,
+            [
+                PitchMidiNote {
+                    key: 69,
+                    start_sample: 0,
+                    length_samples: 4,
+                },
+                PitchMidiNote {
+                    key: 70,
+                    start_sample: 4,
+                    length_samples: 4,
+                },
+            ]
+        );
+    }
+
+    #[test]
     fn vertical_selection_filters_out_of_range_pitch_rows() {
         let mut entries = repeated(59, 2);
         entries.extend(repeated(60, 2));

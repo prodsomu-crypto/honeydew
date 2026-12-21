@@ -755,7 +755,7 @@ pub struct AnalyzerView {
     pub petal: PetalView,
     /// The interferometer: one L/R correlation per 2048 samples.
     pub correlations: Vec<f32>,
-    /// The pitch track: Hz per 50 ms entry, 0 for none.
+    /// The pitch track: Hz per 10 ms entry, 0 for none.
     pub pitch: Vec<f32>,
 }
 

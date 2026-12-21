@@ -47,7 +47,9 @@ pub fn prepare(type_id: u16, key: u32, value: f32) {
 /// A setting that is on the screen and in the engine but not in the song (a Multiband's soloed band, a module's
 /// key-learn: UI state): a new engine starts without it, so `AudioLink` sends it again.
 pub fn screen_only(type_id: u16, key: u32) -> bool {
-    (type_id == 36 && key == MULTIBAND_SOLO_BAND) || key == honeydew_audio::instrument::KEY_LEARN
+    (type_id == 36 && key == MULTIBAND_SOLO_BAND)
+        || (type_id == 26 && key == 18)
+        || key == honeydew_audio::instrument::KEY_LEARN
 }
 
 /// Every module's saved settings as `(channel, instance_id, key, value)`, each module's in key order: what a build
@@ -106,6 +108,10 @@ pub(super) fn apply(effect: &mut AudioEffect, key: u32, value: f32) {
                 16 => Setting::DcBlock(item == 0),
                 17 => Setting::InputGain(10f32.powf(2.0 * value.clamp(0.0, 1.0) - 1.0)),
                 8 => Setting::LoudnessMode(item),
+                18 => Setting::PitchActive(item == 1),
+                20 => Setting::PitchMinHz(30.0 + 70.0 * value.clamp(0.0, 1.0)),
+                21 => Setting::PitchMaxHz(500.0 + 2_500.0 * value.clamp(0.0, 1.0)),
+                22 => Setting::PitchConfidence(0.65 + 0.32 * value.clamp(0.0, 1.0)),
                 _ => return,
             };
             let _ = effect.set_analyzer(setting);

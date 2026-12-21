@@ -228,9 +228,11 @@ const PITCHER_NEW: [u8; 20] = [1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0
 /// setting itself. Its value is 0 for none, k for band k (1 Low, 2 Mid, 3 High).
 pub(crate) const MULTIBAND_SOLO_BAND: u32 = 38;
 
-/// Analyzer (26), 128 bytes, all required: 11 slots, then each display's view state (kept as it was). Slot 0 is the
-/// tab strip #19: its value is the page, which the panel keeps in [`PanelState::tab`](super::PanelState), not in
-/// the settings, so the wiring copies it between the map's #19 and `tab` (a map without it keeps the saved page).
+/// Analyzer (26), 140 bytes: the original 11 settings slots and 84-byte display-state tail stay at offsets 0…127;
+/// three pitch-detection controls are appended at 128, 132 and 136. A 128-byte legacy blob is accepted and upgraded
+/// on its next settings save without moving any saved view state. Slot 0 is the tab strip #19: its value is the page,
+/// which the panel keeps in [`PanelState::tab`](super::PanelState), not in the settings, so the wiring copies it
+/// between the map's #19 and `tab` (a map without it keeps the saved page).
 pub(crate) const ANALYZER: &[Field] = &[
     f("tab strip", 0, 19, Items(6), 0.0),
     f("Channel", 4, 14, Items(3), 2.0),
@@ -243,10 +245,12 @@ pub(crate) const ANALYZER: &[Field] = &[
     f("LOUDNESS Mode", 32, 8, Items(5), 0.0),
     f("Target", 36, 9, Norm, 1.0),
     f("Reference", 40, 12, Norm, 0.5),
+    f("Pitch minimum frequency", 128, 13, Norm, 0.142_857_15),
+    f("Pitch maximum frequency", 132, 21, Norm, 0.4),
+    f("Pitch clarity", 136, 22, Norm, 0.718_75),
 ];
-/// A new Analyzer: the slots' new values, then the view state of Spectrum, Spectrogram, Oscilloscope (trigger
-/// first), Loudness and Pitch track as x, w, y, h (the Vectorscope writes none).
-const ANALYZER_NEW: [u8; 128] = le_words([
+/// A new Analyzer: the original slots and view-state tail, followed by three pitch-detection control defaults.
+const ANALYZER_NEW: [u8; 140] = le_words([
     bits(0.0),
     bits(1.0),
     bits(0.5),
@@ -284,6 +288,9 @@ const ANALYZER_NEW: [u8; 128] = le_words([
     bits(0.5),
     bits(0.285_714_27),
     bits(0.5),
+    bits(0.142_857_15), // Minimum pitch frequency
+    bits(0.4), // Maximum pitch frequency
+    bits(0.718_75), // Pitch clarity
 ]);
 
 /// Slicer (33): the `SENS` chunk's sensitivity, the `Sensitivity` knob (`3.1`). Its `AUTO` byte is kept (see
@@ -347,6 +354,7 @@ fn layout(type_id: u16) -> Option<Layout> {
         2 => fixed(&GMSYNTH_NEW, 8, GMSYNTH),
         24 => fixed(&TUNER_NEW, 16, TUNER),
         25 => fixed(&PITCHER_NEW, 0, PITCHER),
+        // 128 bytes remains the legacy minimum; newer blobs append the precision-pitch controls.
         26 => fixed(&ANALYZER_NEW, 128, ANALYZER),
         // Written only with a loop, so never from nothing: the wiring makes the first blob with its `PATH`.
         33 => Layout::Chunked {
@@ -424,12 +432,21 @@ pub fn cstm_from_settings(
     let loaded = previous.and_then(|p| Some((p, settings_from_cstm(type_id, p)?)));
     match layout(type_id)? {
         Layout::Fixed { new, fields, .. } => {
-            if let Some((p, _)) = loaded
-                && p.len() >= new.map_or(0, <[u8]>::len)
-            {
-                let mut out = p.to_vec();
-                put(fields, settings, &mut out);
-                return Some(out);
+            if let Some((p, _)) = loaded {
+                let new_len = new.map_or(0, <[u8]>::len);
+                if p.len() >= new_len {
+                    let mut out = p.to_vec();
+                    put(fields, settings, &mut out);
+                    return Some(out);
+                }
+                // Upgrade the legacy Analyzer layout by appending the new fields after its
+                // complete 128-byte payload. This preserves every byte of its saved view state.
+                if type_id == 26 && p.len() >= 128 && new_len == 140 {
+                    let mut out = p.to_vec();
+                    out.extend_from_slice(&new?[p.len()..]);
+                    put(fields, settings, &mut out);
+                    return Some(out);
+                }
             }
             let mut values = loaded.map(|(_, s)| s).unwrap_or_default();
             values.extend(settings);
@@ -1101,7 +1118,8 @@ mod tests {
         let analyzer = analyzer_blob();
         let blob = cstm_from_settings(26, &map([(6, 0.9), (14, 0.0), (19, 5.0)]), Some(&analyzer))
             .unwrap();
-        assert_eq!(blob[44..], analyzer[44..]);
+        assert_eq!(blob[44..128], analyzer[44..]);
+        assert_eq!(blob.len(), 140);
         assert_eq!(blob[..12], le(&[1.0, 0.0, 1.0])[..]);
         assert_eq!(blob[12..28], analyzer[12..28]);
         assert_eq!(blob[28..32], 0.9f32.to_le_bytes());

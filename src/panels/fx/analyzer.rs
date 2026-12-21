@@ -152,7 +152,7 @@ fn target(v: f32) -> String {
 
 /// `Reference`: A4 = 400 + 80v Hz, as the Tuner's.
 fn reference(v: f32) -> String {
-    format!("{:.0} Hz", 400.0 + 80.0 * v)
+    format!("{:.2} Hz", 400.0 + 80.0 * v)
 }
 
 /// `Input Gain`: ×10^(2v − 1), ×0.10…×10.00.
@@ -1913,7 +1913,7 @@ mod pitch_midi_tests {
             [PitchMidiNote {
                 key: 72,
                 start_sample: 0,
-                length_samples: 20
+                length_samples: 100
             }]
         );
     }

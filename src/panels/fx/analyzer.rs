@@ -89,7 +89,14 @@ pub fn panel() -> Option<Panel> {
         hstack([graph(10).mr(0.7).draw(vectorscope)]).show(Show::Tab(3)),
         hstack([
             graph(11).draw(pitch_track),
-            slider(12, "Reference", reference),
+            vstack([
+                knob(12, "Reference").default(0.5).value_fn(reference),
+                knob(20, "Min Hz").default(0.142_857_15).value_fn(pitch_min),
+                knob(21, "Max Hz").default(0.4).value_fn(pitch_max),
+                knob(22, "Clarity").default(0.718_75).value_fn(pitch_clarity),
+            ])
+            .w(Size::U(2.2))
+            .mb(0.2),
         ])
         .show(Show::Tab(4)),
         vstack([
@@ -151,6 +158,21 @@ fn reference(v: f32) -> String {
 /// `Input Gain`: ×10^(2v − 1), ×0.10…×10.00.
 fn gain(v: f32) -> String {
     format!("×{:.2}", 10f32.powf(2.0 * v - 1.0))
+}
+
+/// Analyzer pitch detector's lower frequency bound, 30…100 Hz.
+fn pitch_min(v: f32) -> String {
+    format!("{:.0} Hz", 30.0 + 70.0 * v)
+}
+
+/// Analyzer pitch detector's upper frequency bound, 500…3000 Hz.
+fn pitch_max(v: f32) -> String {
+    format!("{:.0} Hz", 500.0 + 2_500.0 * v)
+}
+
+/// Minimum accepted YIN clarity, 65…97 %.
+fn pitch_clarity(v: f32) -> String {
+    format!("{:.0}%", (0.65 + 0.32 * v) * 100.0)
 }
 
 // ---- Graph frames ----
@@ -1608,8 +1630,8 @@ fn note_label<const O: i32>(v: f32, _: usize) -> String {
 /// The pitch track's marker readout: `%s%d %+d%%`, the note, its octave and the cents off it.
 fn pitch_marker<const O: i32>(_: f32, note: f32) -> String {
     let n = note.round();
-    let cents = ((note - n) * 100.0).round() as i32;
-    format!("{} {cents:+}%", note_name::<O>(n as i32))
+    let cents = (note - n) * 100.0;
+    format!("{} {cents:+.1}¢", note_name::<O>(n as i32))
 }
 
 /// #11, the Pitch track: its selection of notes 24–108 over the last 10 s (notes 48–72 over 5 s at first), newest at
@@ -1676,7 +1698,8 @@ fn pitch_track(
         let mut last: Option<(Pos2, f32)> = None;
         for (_, column) in columns(p, cx.m.ppp(), 2.0) {
             let back = x.value((column - p.left()) / p.width());
-            let i = entries.len() as isize - 1 - (back / 0.05) as isize;
+            let i = entries.len() as isize - 1
+                - (back / PITCH_ANALYSIS_STEP_SECONDS as f32) as isize;
             let hz = if i >= 0 { entries[i as usize] } else { 0.0 };
             let note = 69.0 + 12.0 * (hz / reference).log2();
             let point = (hz > 0.0 && note.is_finite())

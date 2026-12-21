@@ -2770,7 +2770,7 @@ impl RackPanel {
             let active = usize::from(state.tab == 4);
             let previous = state.flags.insert("analyzer_pitch_active", active);
             if previous != Some(active) {
-                edits.sent.push((18, active as f32));
+                edits.sent.push((23, active as f32));
             }
         }
         // The engine gets what a build would read: the settings a user edit just stored in the blob (the

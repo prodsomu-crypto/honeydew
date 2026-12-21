@@ -1807,7 +1807,7 @@ fn pitch_midi_export(entries: &[f32], selection: Sel, reference_hz: f32) -> Pitc
         }
     }
 
-    // Turn equal adjacent semitones into note events. A single 50 ms detector frame is too short
+    // Turn equal adjacent semitones into note events. A single 10 ms detector frame is too short
     // to trust as a note, so it is intentionally omitted.
     let mut notes = Vec::new();
     let mut at = 0;
@@ -1856,9 +1856,9 @@ mod pitch_midi_tests {
     fn separates_contiguous_pitches_into_ordered_note_events() {
         let mut entries = repeated(60, 4);
         entries.extend(repeated(64, 4));
-        entries.extend(vec![0.0; 192]);
+        entries.extend(vec![0.0; 992]);
         let export = pitch_midi_export(&entries, whole(), 440.0);
-        assert_eq!(export.sample_count, 200);
+        assert_eq!(export.sample_count, 1000);
         assert_eq!(
             export.notes,
             [
@@ -1878,8 +1878,8 @@ mod pitch_midi_tests {
 
     #[test]
     fn horizontal_selection_exports_only_its_oldest_or_newest_time_slice() {
-        let mut entries = repeated(60, 200);
-        entries[180..].fill(hz_for_note(72));
+        let mut entries = repeated(60, 1000);
+        entries[900..].fill(hz_for_note(72));
         let oldest = pitch_midi_export(
             &entries,
             Sel {
@@ -1905,7 +1905,7 @@ mod pitch_midi_tests {
             [PitchMidiNote {
                 key: 60,
                 start_sample: 0,
-                length_samples: 20
+                length_samples: 100
             }]
         );
         assert_eq!(
@@ -1924,7 +1924,7 @@ mod pitch_midi_tests {
         entries.extend(repeated(60, 2));
         entries.extend(repeated(72, 2));
         entries.extend(repeated(73, 2));
-        entries.extend(vec![0.0; 192]);
+        entries.extend(vec![0.0; 992]);
         let selection = Sel {
             x: 0.0,
             w: 1.0,
@@ -1954,7 +1954,7 @@ mod pitch_midi_tests {
         let mut spike = repeated(60, 2);
         spike.extend(repeated(67, 1));
         spike.extend(repeated(60, 2));
-        spike.extend(vec![0.0; 195]);
+        spike.extend(vec![0.0; 995]);
         let spike_export = pitch_midi_export(&spike, whole(), 440.0);
         assert_eq!(
             spike_export.notes,
@@ -1968,7 +1968,7 @@ mod pitch_midi_tests {
         let mut dropout = repeated(60, 2);
         dropout.push(0.0);
         dropout.extend(repeated(60, 2));
-        dropout.extend(vec![0.0; 195]);
+        dropout.extend(vec![0.0; 995]);
         let dropout_export = pitch_midi_export(&dropout, whole(), 440.0);
         assert_eq!(
             dropout_export.notes,
@@ -1986,10 +1986,10 @@ mod pitch_midi_tests {
         entries.extend(repeated(64, 1));
         entries.extend(repeated(67, 1));
         entries.extend([0.0, f32::NAN, f32::INFINITY, -1.0]);
-        entries.resize(200, 0.0);
+        entries.resize(1000, 0.0);
         let export = pitch_midi_export(&entries, whole(), 440.0);
         assert!(export.notes.is_empty());
-        assert_eq!(export.sample_count, 200);
+        assert_eq!(export.sample_count, 1000);
         assert!(pitch_midi_export(&entries, whole(), 0.0).notes.is_empty());
     }
 }

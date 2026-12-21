@@ -536,8 +536,8 @@ pub struct PitchMidiExport {
     pub notes: Vec<PitchMidiNote>,
 }
 
-/// The Analyzer records one pitch value every 50 ms.
-pub const PITCH_ANALYSIS_STEP_SECONDS: f64 = 0.05;
+/// The Analyzer records one precision pitch value every 10 ms.
+pub const PITCH_ANALYSIS_STEP_SECONDS: f64 = 0.01;
 
 /// What the panel keeps for one module instance besides its params. The caller keeps one per card.
 #[derive(Clone, Debug, Default, PartialEq)]

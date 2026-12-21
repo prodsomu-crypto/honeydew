@@ -2764,6 +2764,15 @@ impl RackPanel {
             card.cstm.clone_from(&module.file.custom_data);
             edits.stored = true;
         }
+        // The Analyzer's high-cost detector only runs on the Pitch page. Keep this UI-only
+        // state outside CSTM, and send it once per transition (including first card display).
+        if module.type_id == 26 {
+            let active = usize::from(state.tab == 4);
+            let previous = state.flags.insert("analyzer_pitch_active", active);
+            if previous != Some(active) {
+                edits.sent.push((18, active as f32));
+            }
+        }
         // The engine gets what a build would read: the settings a user edit just stored in the blob (the
         // hook's among them: the Pitcher's notes after a Scale change), and a Multiband's soloed band, UI
         // state. Not a card's seeding (the new engine reads that blob), a hook's correction nothing

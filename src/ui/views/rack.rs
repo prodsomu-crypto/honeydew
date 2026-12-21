@@ -11,7 +11,7 @@ use crate::flm::sf2d::Sf2d;
 use crate::panels::PITCH_ANALYSIS_STEP_SECONDS;
 use crate::panels::inst::soundfont_player;
 use crate::sf2::{Preset, Sf2Error};
-use crate::song::{ChannelKind, Event, LaneKind, ModuleInstance, PPQ, SynthKind};
+use crate::song::{ChannelKind, Event, ModuleInstance, PPQ, SynthKind};
 use crate::ui::ctrl_menu::Touch;
 use crate::ui::preview::ClipKey;
 use crate::ui::rack::{Held, RackPanel, create_send, modulation_names, send_targets, slide};

@@ -8,8 +8,8 @@ use super::{AppCtx, Nav, Overlay};
 use crate::audio_engine::slicer::write_auto_clip;
 use crate::flm::chunk::ContentPath;
 use crate::flm::sf2d::Sf2d;
-use crate::panels::inst::soundfont_player;
 use crate::panels::PITCH_ANALYSIS_STEP_SECONDS;
+use crate::panels::inst::soundfont_player;
 use crate::sf2::{Preset, Sf2Error};
 use crate::song::{ChannelKind, Event, LaneKind, ModuleInstance, PPQ, SynthKind};
 use crate::ui::ctrl_menu::Touch;
@@ -358,9 +358,7 @@ fn insert_pitch_midi(
     if !duration_beats.is_finite() || duration_beats <= 0.0 {
         return Nav::Open(Overlay::Message {
             tag: "analyzer-pitch-midi-duration",
-            lines: vec![
-                "The selected pitch range is too long to create a MIDI clip.".into(),
-            ],
+            lines: vec!["The selected pitch range is too long to create a MIDI clip.".into()],
             confirm: None,
             extra: None,
         });
@@ -369,9 +367,17 @@ fn insert_pitch_midi(
     // Keep the current instrument when it has a melodic notes lane. For audio, effects or drums,
     // create a dedicated lightweight synth channel so the result is editable and immediately playable.
     let existing = app.song.channels.get(owner).and_then(|channel| {
-        matches!(channel.kind, ChannelKind::Instrument | ChannelKind::Synth(_))
-            .then(|| channel.lanes.iter().position(|lane| lane.kind == LaneKind::Notes))
-            .flatten()
+        matches!(
+            channel.kind,
+            ChannelKind::Instrument | ChannelKind::Synth(_)
+        )
+        .then(|| {
+            channel
+                .lanes
+                .iter()
+                .position(|lane| lane.kind == LaneKind::Notes)
+        })
+        .flatten()
     });
     let (target_channel, lane_index) = if let Some(lane) = existing {
         (owner, lane)
@@ -419,17 +425,11 @@ fn insert_pitch_midi(
         .notes
         .into_iter()
         .map(|note| Event::Note {
-            pos: (f64::from(note.start_sample)
-                * PITCH_ANALYSIS_STEP_SECONDS
-                * tempo
-                / 60.0
+            pos: (f64::from(note.start_sample) * PITCH_ANALYSIS_STEP_SECONDS * tempo / 60.0
                 * f64::from(PPQ))
             .round()
             .clamp(0.0, f64::from(u32::MAX)) as u32,
-            len_beats: f64::from(note.length_samples)
-                * PITCH_ANALYSIS_STEP_SECONDS
-                * tempo
-                / 60.0,
+            len_beats: f64::from(note.length_samples) * PITCH_ANALYSIS_STEP_SECONDS * tempo / 60.0,
             key: note.key,
             velocity: Event::DEFAULT_VELOCITY,
             pan: Event::DEFAULT_PAN,

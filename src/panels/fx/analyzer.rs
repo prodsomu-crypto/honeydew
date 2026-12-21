@@ -41,7 +41,7 @@ use super::live_analysis;
 use super::spreader::{balance_dot, draw_petal, half_arc, polar, scope};
 use crate::panels::build::*;
 use crate::panels::setting_item;
-use crate::panels::{PitchMidiExport, PitchMidiNote, PITCH_ANALYSIS_STEP_SECONDS};
+use crate::panels::{PITCH_ANALYSIS_STEP_SECONDS, PitchMidiExport, PitchMidiNote};
 use crate::ui::{UiCtx, widgets};
 
 /// The Spectrogram shows in 3D (`Mode` #3), unless its zoom is being done on the Spectrum.
@@ -733,13 +733,7 @@ impl Graphs {
                 fill_off: fill,
                 text_on: fill,
                 text_off: Some(ink),
-                ..widgets::Button::new(
-                    id.with("export midi"),
-                    rect,
-                    "Export MIDI",
-                    false,
-                    colors,
-                )
+                ..widgets::Button::new(id.with("export midi"), rect, "Export MIDI", false, colors)
             };
             widgets::button(ui, cx, &b, false).clicked()
         });
@@ -1719,10 +1713,9 @@ fn pitch_track(
     if std::mem::take(&mut state.pitch_export_requested) {
         let graph = &graphs.graphs[View::Pitch as usize];
         let selection = if graph.zoom { graph.sel } else { graph.view };
-        state.pitch_export = Some(view.as_ref().map_or_else(
-            PitchMidiExport::default,
-            |view| pitch_midi_export(&view.pitch, selection, reference),
-        ));
+        state.pitch_export = Some(view.as_ref().map_or_else(PitchMidiExport::default, |view| {
+            pitch_midi_export(&view.pitch, selection, reference)
+        }));
     }
     graphs.store(ui, module);
     Vec::new()
@@ -1751,8 +1744,7 @@ fn pitch_midi_export(entries: &[f32], selection: Sel, reference_hz: f32) -> Pitc
     let mut raw = Vec::with_capacity(sample_count);
     for sample in 0..sample_count {
         // Sample at each cell's centre, matching the graph's newest-at-right indexing.
-        let back_seconds =
-            oldest_seconds - (sample as f64 + 0.5) * PITCH_ANALYSIS_STEP_SECONDS;
+        let back_seconds = oldest_seconds - (sample as f64 + 0.5) * PITCH_ANALYSIS_STEP_SECONDS;
         if back_seconds < 0.0 {
             raw.push(None);
             continue;
@@ -1774,7 +1766,7 @@ fn pitch_midi_export(entries: &[f32], selection: Sel, reference_hz: f32) -> Pitc
                 && note >= f64::from(low_note)
                 && note <= f64::from(high_note)
                 && (0..=127).contains(&midi))
-                .then_some(midi as u8),
+            .then_some(midi as u8),
         );
     }
 
@@ -1782,9 +1774,7 @@ fn pitch_midi_export(entries: &[f32], selection: Sel, reference_hz: f32) -> Pitc
     let mut stable = raw.clone();
     for i in 1..raw.len().saturating_sub(1) {
         match (raw[i - 1], raw[i], raw[i + 1]) {
-            (Some(before), Some(current), Some(after))
-                if before == after && current != before =>
-            {
+            (Some(before), Some(current), Some(after)) if before == after && current != before => {
                 stable[i] = Some(before);
             }
             (Some(before), None, Some(after)) if before == after => {
@@ -1849,8 +1839,16 @@ mod pitch_midi_tests {
         assert_eq!(
             export.notes,
             [
-                PitchMidiNote { key: 60, start_sample: 0, length_samples: 4 },
-                PitchMidiNote { key: 64, start_sample: 4, length_samples: 4 },
+                PitchMidiNote {
+                    key: 60,
+                    start_sample: 0,
+                    length_samples: 4
+                },
+                PitchMidiNote {
+                    key: 64,
+                    start_sample: 4,
+                    length_samples: 4
+                },
             ]
         );
     }
@@ -1861,21 +1859,39 @@ mod pitch_midi_tests {
         entries[180..].fill(hz_for_note(72));
         let oldest = pitch_midi_export(
             &entries,
-            Sel { x: 0.0, w: 0.1, y: 0.0, h: 1.0 },
+            Sel {
+                x: 0.0,
+                w: 0.1,
+                y: 0.0,
+                h: 1.0,
+            },
             440.0,
         );
         let newest = pitch_midi_export(
             &entries,
-            Sel { x: 0.9, w: 0.1, y: 0.0, h: 1.0 },
+            Sel {
+                x: 0.9,
+                w: 0.1,
+                y: 0.0,
+                h: 1.0,
+            },
             440.0,
         );
         assert_eq!(
             oldest.notes,
-            [PitchMidiNote { key: 60, start_sample: 0, length_samples: 20 }]
+            [PitchMidiNote {
+                key: 60,
+                start_sample: 0,
+                length_samples: 20
+            }]
         );
         assert_eq!(
             newest.notes,
-            [PitchMidiNote { key: 72, start_sample: 0, length_samples: 20 }]
+            [PitchMidiNote {
+                key: 72,
+                start_sample: 0,
+                length_samples: 20
+            }]
         );
     }
 
@@ -1896,8 +1912,16 @@ mod pitch_midi_tests {
         assert_eq!(
             export.notes,
             [
-                PitchMidiNote { key: 60, start_sample: 2, length_samples: 2 },
-                PitchMidiNote { key: 72, start_sample: 4, length_samples: 2 },
+                PitchMidiNote {
+                    key: 60,
+                    start_sample: 2,
+                    length_samples: 2
+                },
+                PitchMidiNote {
+                    key: 72,
+                    start_sample: 4,
+                    length_samples: 2
+                },
             ]
         );
     }
@@ -1911,7 +1935,11 @@ mod pitch_midi_tests {
         let spike_export = pitch_midi_export(&spike, whole(), 440.0);
         assert_eq!(
             spike_export.notes,
-            [PitchMidiNote { key: 60, start_sample: 0, length_samples: 5 }]
+            [PitchMidiNote {
+                key: 60,
+                start_sample: 0,
+                length_samples: 5
+            }]
         );
 
         let mut dropout = repeated(60, 2);
@@ -1921,7 +1949,11 @@ mod pitch_midi_tests {
         let dropout_export = pitch_midi_export(&dropout, whole(), 440.0);
         assert_eq!(
             dropout_export.notes,
-            [PitchMidiNote { key: 60, start_sample: 0, length_samples: 5 }]
+            [PitchMidiNote {
+                key: 60,
+                start_sample: 0,
+                length_samples: 5
+            }]
         );
     }
 

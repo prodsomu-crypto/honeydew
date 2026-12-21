@@ -21,7 +21,7 @@
 //!   percentile), each through a histogram of 0.1 LU bins from −70 to +10 LUFS, so they run in fixed memory.
 //! - The pitch track takes the Tuner's detector's last reading for each 50 ms entry.
 
-use super::{Correlation, Detector, PETAL_BINS, Petal};
+use super::{Correlation, PETAL_BINS, Petal};
 use crate::biquad::flush;
 
 /// FFT size and its bins.
@@ -31,9 +31,11 @@ pub const BINS: usize = FFT / 2 + 1;
 pub const SCOPE: usize = 4000;
 /// Buckets per millisecond.
 pub const SCOPE_PER_MS: usize = SCOPE / 1000;
-/// Loudness and pitch history entries: 400 and 200 of 50 ms (20 s and 10 s).
+/// Loudness history entries: 400 × 50 ms (20 s).
 pub const LOUDNESS: usize = 400;
-pub const PITCH: usize = 200;
+/// Pitch history entries: 1000 × 10 ms (10 s), giving MIDI export a finer time grid.
+pub const PITCH: usize = 1000;
+const PITCH_STEP_SECONDS: f32 = 0.01;
 /// The loudness meters, in the `Mode` spinner's order reversed to the meter law: Peak, True Peak, RMS, LUFS 0.4 s,
 /// LUFS 3 s.
 pub const METERS: usize = 5;
@@ -66,6 +68,14 @@ pub enum Setting {
     InputGain(f32),
     /// LOUDNESS `Mode`, its item: choosing another resets the meter.
     LoudnessMode(usize),
+    /// Run the precision detector only while the Pitch page is selected.
+    PitchActive(bool),
+    /// Lower bound of the pitch search, Hz.
+    PitchMinHz(f32),
+    /// Upper bound of the pitch search, Hz.
+    PitchMaxHz(f32),
+    /// Minimum YIN clarity (1 − normalized difference), 0.65…0.98.
+    PitchConfidence(f32),
 }
 
 /// Histogram bins of 0.1 LU from −70 to +10 LUFS.
@@ -204,6 +214,173 @@ fn db(level: f64) -> f32 {
     }
 }
 
+/// A high-resolution monophonic fundamental-frequency detector for the Analyzer's Pitch page.
+///
+/// It uses the YIN cumulative-mean-normalized difference function rather than the Tuner's
+/// coarse normalized-autocorrelation peak picker. Analysis runs on a decimated ~12 kHz stream
+/// at 10 ms hops, with a multi-period window and parabolic interpolation around the selected
+/// minimum. All working memory is allocated at construction; processing never allocates.
+struct PrecisionPitchDetector {
+    rate: f64,
+    decimation: usize,
+    phase: usize,
+    hop: usize,
+    since_hop: usize,
+    ring: Vec<f32>,
+    written: usize,
+    filled: bool,
+    linear: Vec<f64>,
+    difference: Vec<f64>,
+}
+
+impl PrecisionPitchDetector {
+    const LOWEST_CAP_HZ: f64 = 30.0;
+    const HOP_SECONDS: f64 = 0.01;
+    const QUIET_RMS: f64 = 0.00025;
+
+    fn new(sample_rate: f32) -> Self {
+        let decimation = ((sample_rate / 12_000.0).floor() as usize).max(1);
+        let rate = f64::from(sample_rate) / decimation as f64;
+        let max_lag = (rate / Self::LOWEST_CAP_HZ).ceil() as usize;
+        let len = 3 * max_lag;
+        Self {
+            rate,
+            decimation,
+            phase: 0,
+            hop: (rate * Self::HOP_SECONDS).round().max(1.0) as usize,
+            since_hop: 0,
+            ring: vec![0.0; len],
+            written: 0,
+            filled: false,
+            linear: vec![0.0; len],
+            difference: vec![0.0; max_lag + 1],
+        }
+    }
+
+    fn reset(&mut self) {
+        self.ring.fill(0.0);
+        self.linear.fill(0.0);
+        self.difference.fill(0.0);
+        self.phase = 0;
+        self.since_hop = 0;
+        self.written = 0;
+        self.filled = false;
+    }
+
+    /// Adds a sample; returns a new estimate every 10 ms once a complete analysis window is available.
+    fn frame(
+        &mut self,
+        sample: f32,
+        min_hz: f32,
+        max_hz: f32,
+        confidence: f32,
+    ) -> Option<f32> {
+        self.phase += 1;
+        if self.phase >= self.decimation {
+            self.phase = 0;
+            self.ring[self.written] = sample;
+            self.written = (self.written + 1) % self.ring.len();
+            self.filled |= self.written == 0;
+            self.since_hop += 1;
+        }
+        if !self.filled || self.since_hop < self.hop {
+            return None;
+        }
+        self.since_hop = 0;
+        Some(self.detect(min_hz, max_hz, confidence))
+    }
+
+    fn detect(&mut self, min_hz: f32, max_hz: f32, confidence: f32) -> f32 {
+        let min_hz = f64::from(min_hz).clamp(Self::LOWEST_CAP_HZ, self.rate * 0.2);
+        let max_hz = f64::from(max_hz).clamp(min_hz + 10.0, self.rate * 0.45);
+        let min_lag = (self.rate / max_hz).ceil().max(2.0) as usize;
+        let max_lag = (self.rate / min_hz)
+            .ceil()
+            .clamp((min_lag + 2) as f64, (self.difference.len() - 1) as f64)
+            as usize;
+        let window = 2 * max_lag;
+        let len = self.ring.len();
+
+        for (back, slot) in self.linear.iter_mut().enumerate() {
+            *slot = f64::from(self.ring[(self.written + len - 1 - back) % len]);
+        }
+        // Remove DC before measuring both the noise floor and the periodic difference.
+        let span = window + max_lag;
+        let mean = self.linear[..span].iter().sum::<f64>() / span as f64;
+        for sample in &mut self.linear[..span] {
+            *sample -= mean;
+        }
+        let rms = (self.linear[..window].iter().map(|x| x * x).sum::<f64>() / window as f64)
+            .sqrt();
+        if !rms.is_finite() || rms < Self::QUIET_RMS {
+            return 0.0;
+        }
+
+        // YIN difference function. Accumulating from lag 1 is important: it keeps the
+        // cumulative-mean normalization unbiased for the first permitted period too.
+        for lag in 1..=max_lag {
+            let mut sum = 0.0;
+            for i in 0..window {
+                let delta = self.linear[i] - self.linear[i + lag];
+                sum += delta * delta;
+            }
+            self.difference[lag] = sum / window as f64;
+        }
+        let mut cumulative = 0.0;
+        for lag in 1..=max_lag {
+            cumulative += self.difference[lag];
+            self.difference[lag] = if cumulative > 1e-30 {
+                self.difference[lag] * lag as f64 / cumulative
+            } else {
+                1.0
+            };
+        }
+
+        // Select the first trough that meets the requested clarity, then follow it to
+        // the local minimum. Choosing the first valid trough avoids common octave errors.
+        let threshold = 1.0 - f64::from(confidence.clamp(0.65, 0.98));
+        let mut best = None;
+        for lag in min_lag..=max_lag {
+            if self.difference[lag] <= threshold {
+                let mut trough = lag;
+                while trough < max_lag
+                    && self.difference[trough + 1] < self.difference[trough]
+                {
+                    trough += 1;
+                }
+                best = Some(trough);
+                break;
+            }
+        }
+        let Some(best) = best else {
+            return 0.0;
+        };
+        if best <= min_lag || best >= max_lag {
+            return (self.rate / best as f64) as f32;
+        }
+
+        // Three-point parabolic interpolation improves the estimate beyond integer-lag
+        // resolution; doing the fit on the YIN trough is more stable than a raw FFT bin.
+        let (left, center, right) = (
+            self.difference[best - 1],
+            self.difference[best],
+            self.difference[best + 1],
+        );
+        let denominator = left - 2.0 * center + right;
+        let offset = if denominator.abs() > 1e-12 {
+            (0.5 * (left - right) / denominator).clamp(-0.5, 0.5)
+        } else {
+            0.0
+        };
+        let hz = self.rate / (best as f64 + offset);
+        if hz.is_finite() && hz >= min_hz && hz <= max_hz {
+            hz as f32
+        } else {
+            0.0
+        }
+    }
+}
+
 pub(super) struct Analyzer {
     // Settings: the source (0 Left, 1 Right, 2 L + R), the spectrum's falling weight, the input gain, the DC blocker
     // (its pole, and per channel its last input and output, while on) and the loudness mode.
@@ -248,9 +425,16 @@ pub(super) struct Analyzer {
     // Vectorscope and interferometer.
     petal: Petal,
     correlation: Correlation,
-    // Pitch.
-    detector: Detector,
+    // Pitch: the history is independent of the 50 ms loudness cadence.
+    pitch_detector: PrecisionPitchDetector,
     pitch: f32,
+    pitch_active: bool,
+    pitch_running: bool,
+    pitch_min_hz: f32,
+    pitch_max_hz: f32,
+    pitch_confidence: f32,
+    pitch_entry: usize,
+    pitch_in_entry: usize,
 }
 
 impl Analyzer {
@@ -303,8 +487,15 @@ impl Analyzer {
             short_term: Histogram::new(),
             petal: Petal::new(0.9),
             correlation: Correlation::default(),
-            detector: Detector::new(sample_rate),
+            pitch_detector: PrecisionPitchDetector::new(sample_rate),
             pitch: 0.0,
+            pitch_active: false,
+            pitch_running: false,
+            pitch_min_hz: 40.0,
+            pitch_max_hz: 1500.0,
+            pitch_confidence: 0.88,
+            pitch_entry: ((sample_rate * PITCH_STEP_SECONDS).round() as usize).max(1),
+            pitch_in_entry: 0,
         }
     }
 
@@ -324,8 +515,10 @@ impl Analyzer {
         self.last = [0.0; 3];
         self.petal.reset();
         self.correlation = Correlation::default();
-        self.detector.reset();
+        self.pitch_detector.reset();
         self.pitch = 0.0;
+        self.pitch_running = false;
+        self.pitch_in_entry = 0;
         slab.fill(0.0);
         slab[SPECTRUM_AT..SPECTRUM_AT + BINS].fill(FLOOR);
         self.reset_loudness(slab);
@@ -366,6 +559,35 @@ impl Analyzer {
                     self.reset_loudness(slab);
                 }
             }
+            Setting::PitchActive(active) => {
+                if active != self.pitch_active {
+                    self.pitch_active = active;
+                    self.pitch_detector.reset();
+                    self.pitch_running = false;
+                    self.pitch = 0.0;
+                }
+            }
+            Setting::PitchMinHz(hz) => {
+                if hz.is_finite() {
+                    self.pitch_min_hz = hz.clamp(30.0, 100.0).min(self.pitch_max_hz - 10.0);
+                    self.pitch_detector.reset();
+                    self.pitch = 0.0;
+                }
+            }
+            Setting::PitchMaxHz(hz) => {
+                if hz.is_finite() {
+                    self.pitch_max_hz = hz.clamp(500.0, 5_000.0).max(self.pitch_min_hz + 10.0);
+                    self.pitch_detector.reset();
+                    self.pitch = 0.0;
+                }
+            }
+            Setting::PitchConfidence(value) => {
+                if value.is_finite() {
+                    self.pitch_confidence = value.clamp(0.65, 0.98);
+                    self.pitch_detector.reset();
+                    self.pitch = 0.0;
+                }
+            }
         }
     }
 
@@ -391,10 +613,18 @@ impl Analyzer {
             1 => r,
             _ => 0.5 * (l + r),
         };
-        if shown {
-            self.views(slab, (l, r), mono);
+        let pitch_active = shown && self.pitch_active;
+        if pitch_active {
+            self.pitch_running = true;
         } else {
+            if self.pitch_running {
+                self.pitch_detector.reset();
+                self.pitch_running = false;
+            }
             self.pitch = 0.0;
+        }
+        if shown {
+            self.views(slab, (l, r), mono, pitch_active);
         }
         // Loudness.
         let x = f64::from(mono);
@@ -420,10 +650,23 @@ impl Analyzer {
         if self.in_entry == self.entry {
             self.entry_done(slab);
         }
+        self.pitch_in_entry += 1;
+        if self.pitch_in_entry >= self.pitch_entry {
+            self.pitch_in_entry = 0;
+            let next = slab[PITCH_AT] as usize % PITCH;
+            slab[PITCH_AT + 1 + next] = self.pitch;
+            slab[PITCH_AT] = ((next + 1) % PITCH) as f32;
+        }
     }
 
     /// What a panel draws alone: the spectrum, the scope, the vectorscope, the interferometer and the pitch.
-    fn views(&mut self, slab: &mut [f32], (l, r): (f32, f32), mono: f32) {
+    fn views(
+        &mut self,
+        slab: &mut [f32],
+        (l, r): (f32, f32),
+        mono: f32,
+        pitch_active: bool,
+    ) {
         // Spectrum.
         self.ring[self.written] = mono;
         self.written = (self.written + 1) % FFT;
@@ -453,7 +696,14 @@ impl Analyzer {
             slab[CORRELATION_AT + 1 + next] = c;
             slab[CORRELATION_AT] = ((next + 1) % CORRELATIONS) as f32;
         }
-        if let Some(hz) = self.detector.frame(mono) {
+        if pitch_active
+            && let Some(hz) = self.pitch_detector.frame(
+                mono,
+                self.pitch_min_hz,
+                self.pitch_max_hz,
+                self.pitch_confidence,
+            )
+        {
             self.pitch = hz;
         }
     }
@@ -491,9 +741,6 @@ impl Analyzer {
         for (i, value) in summary.into_iter().enumerate() {
             slab[SUMMARY_AT + METERS + i] = value.map_or(f32::NAN, |v| v as f32);
         }
-        let next = slab[PITCH_AT] as usize % PITCH;
-        slab[PITCH_AT + 1 + next] = self.pitch;
-        slab[PITCH_AT] = ((next + 1) % PITCH) as f32;
         (
             self.in_entry,
             self.peak,

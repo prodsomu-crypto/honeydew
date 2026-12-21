@@ -1120,10 +1120,27 @@ mod tests {
             .unwrap();
         assert_eq!(blob[44..128], analyzer[44..]);
         assert_eq!(blob.len(), 140);
+        assert_eq!(
+            settings_from_cstm(26, &analyzer).unwrap()[&13],
+            0.142_857_15
+        );
         assert_eq!(blob[..12], le(&[1.0, 0.0, 1.0])[..]);
         assert_eq!(blob[12..28], analyzer[12..28]);
         assert_eq!(blob[28..32], 0.9f32.to_le_bytes());
         assert_eq!(blob[32..44], analyzer[32..44]);
+
+        // Detection controls are appended without moving the legacy view-state tail.
+        let tuned = cstm_from_settings(
+            26,
+            &map([(13, 0.25), (21, 0.6), (22, 0.9)]),
+            Some(&blob),
+        )
+        .unwrap();
+        assert_eq!(&tuned[44..128], &blob[44..128]);
+        let read = settings_from_cstm(26, &tuned).unwrap();
+        assert_eq!(read[&13], 0.25);
+        assert_eq!(read[&21], 0.6);
+        assert_eq!(read[&22], 0.9);
 
         // A longer fixed blob keeps its tail; the opaque ones come back as they were.
         let mut gm = default_blob(2);

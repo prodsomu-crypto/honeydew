@@ -359,16 +359,38 @@ impl PrecisionPitchDetector {
             return (self.rate / best as f64) as f32;
         }
 
-        // Three-point parabolic interpolation improves the estimate beyond integer-lag
-        // resolution; doing the fit on the YIN trough is more stable than a raw FFT bin.
-        let (left, center, right) = (
-            self.difference[best - 1],
-            self.difference[best],
-            self.difference[best + 1],
+        // Refine the YIN trough with the local normalized-autocorrelation waveform.
+        // For a periodic component, r[k] follows cos(ωk); the three-point recurrence
+        // estimates ω and the fractional phase offset directly. Unlike a parabola, this
+        // remains accurate when a period spans only a few samples (high notes).
+        let correlation = |lag: usize| {
+            let mut cross = 0.0;
+            let mut first_energy = 0.0;
+            let mut second_energy = 0.0;
+            for i in 0..window {
+                let a = self.linear[i];
+                let b = self.linear[i + lag];
+                cross += a * b;
+                first_energy += a * a;
+                second_energy += b * b;
+            }
+            if first_energy > 1e-30 && second_energy > 1e-30 {
+                cross / (first_energy * second_energy).sqrt()
+            } else {
+                0.0
+            }
+        };
+        let (previous, current, next) = (
+            correlation(best - 1),
+            correlation(best),
+            correlation(best + 1),
         );
-        let denominator = left - 2.0 * center + right;
-        let offset = if denominator.abs() > 1e-12 {
-            (0.5 * (left - right) / denominator).clamp(-0.5, 0.5)
+        let cosine = ((previous + next) / (2.0 * current.abs().max(1e-12)))
+            .clamp(-1.0, 1.0);
+        let omega = cosine.acos();
+        let offset = if omega.is_finite() && omega > 1e-8 {
+            let phase_sine = ((next - previous) / (2.0 * omega.sin())).clamp(-1.0, 1.0);
+            (phase_sine.asin() / omega).clamp(-0.5, 0.5)
         } else {
             0.0
         };

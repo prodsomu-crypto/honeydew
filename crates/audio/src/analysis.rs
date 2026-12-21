@@ -1419,16 +1419,19 @@ mod tests {
     }
 
     #[test]
-    fn the_analyzer_tracks_pitch_every_50_ms() {
+    fn the_analyzer_tracks_pitch_every_10_ms_when_its_pitch_tab_is_active() {
         let mut analyzer = effect(26, &[]);
+        analyzer
+            .set_analyzer(analyzer::Setting::PitchActive(true))
+            .unwrap();
         run(&mut analyzer, 48_000, true, sine(220.0, 0.5));
         let pitch = super::analyzer(analyzer.analysis()).unwrap().pitch;
         assert!(
-            near(pitch[analyzer::PITCH - 1], 220.0, 1.0),
+            near(pitch[analyzer::PITCH - 1], 220.0, 0.2),
             "{:?}",
             &pitch[analyzer::PITCH - 5..]
         );
-        // Before the detector's first reading, none.
+        // The first history entries precede the detector's initial analysis window.
         assert_eq!(pitch[0], 0.0);
     }
 

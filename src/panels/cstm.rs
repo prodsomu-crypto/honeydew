@@ -289,8 +289,8 @@ const ANALYZER_NEW: [u8; 140] = le_words([
     bits(0.285_714_27),
     bits(0.5),
     bits(0.142_857_15), // Minimum pitch frequency
-    bits(0.4), // Maximum pitch frequency
-    bits(0.718_75), // Pitch clarity
+    bits(0.4),          // Maximum pitch frequency
+    bits(0.718_75),     // Pitch clarity
 ]);
 
 /// Slicer (33): the `SENS` chunk's sensitivity, the `Sensitivity` knob (`3.1`). Its `AUTO` byte is kept (see
@@ -1130,12 +1130,8 @@ mod tests {
         assert_eq!(blob[32..44], analyzer[32..44]);
 
         // Detection controls are appended without moving the legacy view-state tail.
-        let tuned = cstm_from_settings(
-            26,
-            &map([(13, 0.25), (21, 0.6), (22, 0.9)]),
-            Some(&blob),
-        )
-        .unwrap();
+        let tuned =
+            cstm_from_settings(26, &map([(13, 0.25), (21, 0.6), (22, 0.9)]), Some(&blob)).unwrap();
         assert_eq!(&tuned[44..128], &blob[44..128]);
         let read = settings_from_cstm(26, &tuned).unwrap();
         assert_eq!(read[&13], 0.25);

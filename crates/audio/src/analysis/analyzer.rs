@@ -654,11 +654,11 @@ impl Analyzer {
         let pitch_active = shown && self.pitch_active;
         if pitch_active {
             self.pitch_running = true;
+        } else if self.pitch_running {
+            self.pitch_detector.reset();
+            self.pitch_running = false;
+            self.pitch = 0.0;
         } else {
-            if self.pitch_running {
-                self.pitch_detector.reset();
-                self.pitch_running = false;
-            }
             self.pitch = 0.0;
         }
         if shown {

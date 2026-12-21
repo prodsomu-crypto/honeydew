@@ -327,7 +327,7 @@ pub fn show(
 /// Inserts the Analyzer's pitch export as a native piano-roll clip.
 fn insert_pitch_midi(
     app: &mut AppCtx,
-    owner: usize,
+    _owner: usize,
     export: crate::panels::PitchMidiExport,
 ) -> Nav {
     if export.sample_count == 0 || export.notes.is_empty() {
@@ -364,44 +364,27 @@ fn insert_pitch_midi(
         });
     }
 
-    // Keep the current instrument when it has a melodic notes lane. For audio, effects or drums,
-    // create a dedicated lightweight synth channel so the result is editable and immediately playable.
-    let existing = app.song.channels.get(owner).and_then(|channel| {
-        matches!(
-            channel.kind,
-            ChannelKind::Instrument | ChannelKind::Synth(_)
-        )
-        .then(|| {
-            channel
-                .lanes
-                .iter()
-                .position(|lane| lane.kind == LaneKind::Notes)
-        })
-        .flatten()
-    });
-    let (target_channel, lane_index) = if let Some(lane) = existing {
-        (owner, lane)
-    } else {
-        let name = app.song.free_name("Analyzer MIDI");
-        let at = app.song.channels.len();
-        let Some(index) = app
-            .song
-            .insert_channel(at, ChannelKind::Synth(SynthKind::MiniSynth))
-        else {
-            return Nav::Open(Overlay::Message {
-                tag: "analyzer-pitch-midi-channel-limit",
-                lines: vec![
-                    "Could not create an instrument channel for the MIDI pattern.".into(),
-                    "Delete an unused channel and try again.".into(),
-                ],
-                confirm: None,
-                extra: None,
-            });
-        };
-        app.song.channels[index].name = name;
-        *app.selected = index;
-        (index, 0)
+    // Always create a separate, immediately playable MIDI track. MiniSynth is the
+    // lightest built-in melodic instrument and does not disturb the source channel.
+    let name = app.song.free_name("Analyzer MIDI");
+    let at = app.song.channels.len();
+    let Some(target_channel) = app
+        .song
+        .insert_channel(at, ChannelKind::Synth(SynthKind::MiniSynth))
+    else {
+        return Nav::Open(Overlay::Message {
+            tag: "analyzer-pitch-midi-channel-limit",
+            lines: vec![
+                "Could not create an instrument channel for the MIDI pattern.".into(),
+                "Delete an unused channel and try again.".into(),
+            ],
+            confirm: None,
+            extra: None,
+        });
     };
+    app.song.channels[target_channel].name = name;
+    *app.selected = target_channel;
+    let lane_index = 0;
 
     let bar_beats = f64::from(app.song.time_sig.bar_beats().max(1));
     let duration_ticks = (duration_beats * f64::from(PPQ))

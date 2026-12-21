@@ -91,7 +91,7 @@ pub fn panel() -> Option<Panel> {
             graph(11).draw(pitch_track),
             vstack([
                 knob(12, "Reference").default(0.5).value_fn(reference),
-                knob(20, "Min Hz").default(0.142_857_15).value_fn(pitch_min),
+                knob(13, "Min Hz").default(0.142_857_15).value_fn(pitch_min),
                 knob(21, "Max Hz").default(0.4).value_fn(pitch_max),
                 knob(22, "Clarity").default(0.718_75).value_fn(pitch_clarity),
             ])

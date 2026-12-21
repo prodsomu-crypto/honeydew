@@ -1676,10 +1676,9 @@ fn pitch_track(
     }
     let reference = 400.0 + 80.0 * setting(state, 12, 0.5);
     let mut curve = Vec::new();
-    let mut export_entries = None;
-    if let Some(view) = graphs.data(View::Pitch, ui, module) {
+    let view = graphs.data(View::Pitch, ui, module);
+    if let Some(view) = view.as_ref() {
         let entries = &view.pitch;
-        export_entries = Some(entries.to_vec());
         let mut last: Option<(Pos2, f32)> = None;
         for (_, column) in columns(p, cx.m.ppp(), 2.0) {
             let back = x.value((column - p.left()) / p.width());
@@ -1720,10 +1719,9 @@ fn pitch_track(
     if std::mem::take(&mut state.pitch_export_requested) {
         let graph = &graphs.graphs[View::Pitch as usize];
         let selection = if graph.zoom { graph.sel } else { graph.view };
-        state.pitch_export = Some(pitch_midi_export(
-            export_entries.as_deref().unwrap_or_default(),
-            selection,
-            reference,
+        state.pitch_export = Some(view.as_ref().map_or_else(
+            PitchMidiExport::default,
+            |view| pitch_midi_export(&view.pitch, selection, reference),
         ));
     }
     graphs.store(ui, module);

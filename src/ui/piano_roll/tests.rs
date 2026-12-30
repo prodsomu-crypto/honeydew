@@ -511,6 +511,25 @@ fn ghost_notes_are_the_other_clips_notes_inside_the_clip_window() {
 }
 
 #[test]
+fn automation_parent_ghosts_only_come_from_the_channel_main_notes_lane() {
+    let song = ghost_song();
+    let automation = &song.channels[2].lanes[1].clips[0];
+    let ghosts = ghost_notes_from_lane(
+        &song,
+        (2, 1),
+        (2, 0),
+        Some(automation),
+        4,
+        0.0..512.0,
+        1.0,
+    );
+    assert_eq!(
+        ghosts.iter().map(|ghost| (ghost.channel, ghost.lane, ghost.key)).collect::<Vec<_>>(),
+        [(2, 0, 41)]
+    );
+}
+
+#[test]
 fn ghost_notes_follow_the_clip_offset() {
     let mut song = ghost_song();
     song.channels[1].lanes[0].clips[0].offset_beats = 1.0;

@@ -35,7 +35,8 @@
 //! control` and `Clear target`, which set the param it drives ([`retarget`], a final song edit and so an undo step); its
 //! header shows the target's name.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::RandomState};
+use std::hash::{BuildHasher, Hash, Hasher};
 
 use eframe::egui::{
     Align2, Area, Color32, CornerRadius, Event, FontId, Id, Mesh, Order, Painter, Pos2, Rangef,
@@ -52,7 +53,7 @@ use crate::midi::links;
 use crate::panels::inst::soundfont_player::{self, Press, SoundFonts};
 use crate::panels::inst::{potion, slicer, three_osc};
 use crate::panels::{self, PanelState, PitchMidiExport, cstm};
-use crate::params::{COMMON_PARAMS, ParamSpec, Role, module_spec};
+use crate::params::{COMMON_PARAMS, ParamKind, ParamSpec, Role, menu_value, module_spec};
 use crate::project_files::PresetSource;
 use crate::song::{
     AutomationTarget, Channel, ChannelKind, LaneKind, MidiSend, Modulation, ModuleInstance, Rack,
@@ -510,6 +511,8 @@ pub enum CardAction {
     InsertBelow,
     Replace,
     Delete,
+    /// Randomises the eligible parameters of a native Honeydew module.
+    Randomise,
     /// `Set Range` (`Set First Note` on a Slicer): instrument cards only.
     SetRange,
     /// `Set Full Range`: instrument cards but the Slicer's, while the key range is not 0–127.
@@ -522,6 +525,149 @@ pub enum CardAction {
     ClearTarget,
     /// A DW Sampler's `New from samples…`: the instrument builder ([`builder_item`]).
     NewFromSamples,
+}
+
+/// Deterministic stream used by the native-module randomiser; a fresh seed is made for each menu pick.
+#[derive(Clone, Copy)]
+struct RandomStream(u64);
+
+impl RandomStream {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut value = self.0;
+        value = (value ^ (value >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        value ^ (value >> 31)
+    }
+
+    fn unit(&mut self) -> f32 {
+        (self.next_u64() >> 40) as f32 / 16_777_216.0
+    }
+
+    fn index(&mut self, len: usize) -> usize {
+        (self.next_u64() % len as u64) as usize
+    }
+}
+
+fn output_volume_parameter(name: &str) -> bool {
+    [
+        "Level",
+        "Master",
+        "Volume",
+        "Output",
+        "Output Level",
+        "Main Level",
+        "Master Level",
+        "Output Volume",
+        "Master Volume",
+        "Main Volume",
+        "Output Gain",
+        "Out Gain",
+        "Post Gain",
+        "Volume Multiplier",
+    ]
+    .iter()
+    .any(|candidate| name.eq_ignore_ascii_case(candidate))
+}
+
+fn action_parameter(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.contains("action")
+        || name.contains("import")
+        || name.contains("browse")
+        || name.contains("load sample")
+        || name.contains("open file")
+}
+
+fn randomisable_menu_choice(label: &str) -> bool {
+    let label = label.trim().to_ascii_lowercase();
+    !matches!(label.as_str(), "custom" | "load" | "browse" | "import" | "save" | "open")
+        && !label.starts_with("load ")
+        && !label.starts_with("browse ")
+        && !label.starts_with("import ")
+        && !label.starts_with("save ")
+}
+
+fn randomisable_parameter(module: &ModuleInstance, index: usize) -> bool {
+    if index == 0 {
+        return false; // Enable is intentionally never randomised.
+    }
+    let Some(spec) = module.param_spec(index) else {
+        return false;
+    };
+    let name = spec.name.trim();
+    if name.is_empty() || output_volume_parameter(name) || action_parameter(name) {
+        return false;
+    }
+    match spec.kind {
+        ParamKind::Continuous { .. } | ParamKind::Toggle => true,
+        ParamKind::Menu { items } | ParamKind::MenuBy { items, .. } => {
+            items.iter().any(|item| randomisable_menu_choice(item))
+        }
+    }
+}
+
+/// Whether a card has native sound parameters that can safely be randomised on Android.
+fn randomisable_module(module: &ModuleInstance) -> bool {
+    if crate::song::plugin::is_plugin(module.type_id)
+        || matches!(
+            module.type_id,
+            honeydew_audio::lemon::REVERB | honeydew_audio::lemon::LIMITER
+        )
+        || honeydew_audio::radiant::definition(module.type_id).is_some()
+    {
+        return false;
+    }
+    module_spec(module.type_id).is_some_and(|spec| {
+        matches!(spec.role, Role::Instrument | Role::Effect | Role::NoteEffect)
+    }) && (1..module.params.len()).any(|index| randomisable_parameter(module, index))
+}
+
+/// Randomises eligible parameters in place, leaving Enable, output level, common params and action controls intact.
+/// Returns the changed parameter indices so the rack can send them through its normal audio/update path.
+fn randomise_module(module: &mut ModuleInstance, seed: u64) -> Vec<i32> {
+    if !randomisable_module(module) {
+        return Vec::new();
+    }
+    let mut rng = RandomStream(seed);
+    let mut changed = Vec::new();
+    for index in 1..module.params.len() {
+        let Some(spec) = module.param_spec(index) else {
+            continue;
+        };
+        if !randomisable_parameter(module, index) {
+            continue;
+        }
+        let value = match spec.kind {
+            ParamKind::Continuous { .. } => rng.unit(),
+            ParamKind::Toggle => {
+                if rng.next_u64() & 1 == 0 { 0.0 } else { 1.0 }
+            }
+            ParamKind::Menu { items } | ParamKind::MenuBy { items, .. } => {
+                let choices: Vec<usize> = items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(item, label)| randomisable_menu_choice(label).then_some(item))
+                    .collect();
+                if choices.is_empty() {
+                    continue;
+                }
+                menu_value(choices[rng.index(choices.len())], items.len())
+            }
+        };
+        if module.params[index].to_bits() != value.to_bits() {
+            module.params[index] = value;
+            changed.push(index as i32);
+        }
+    }
+    changed
+}
+
+fn randomise_seed(instance_id: i32, now: f64) -> u64 {
+    let mut hasher = RandomState::new().build_hasher();
+    instance_id.hash(&mut hasher);
+    now.to_bits().hash(&mut hasher);
+    hasher.finish()
 }
 
 /// What a preset picker loads into.
@@ -595,7 +741,8 @@ pub fn apply(rack: &mut Rack, instance_id: i32, action: CardAction) -> Outcome {
         | CardAction::Sidechain
         | CardAction::Modulate
         | CardAction::ClearTarget
-        | CardAction::NewFromSamples => Outcome::Nothing,
+        | CardAction::NewFromSamples
+        | CardAction::Randomise => Outcome::Nothing,
         // The engine reads the key range at build.
         CardAction::SetFullRange => {
             let file = &mut rack.modules[index].file;
@@ -2988,6 +3135,10 @@ impl RackPanel {
             };
             let keyed = module.takes_key();
             let mut items = card_menu(module.minimized, module.type_id, full_range(module), keyed);
+            if randomisable_module(module) {
+                // Column 2, below the ordinary Copy / Insert / Replace / Delete rows.
+                items.push(PopupItem::new(CardAction::Randomise, 1, 5, "Randomise"));
+            }
             let plugin = module.file.plugin.as_deref();
             let controller = plugin.is_some_and(crate::plugins::builtin::controller);
             if module.type_id == honeydew_audio::modulator::MODULATOR || controller {
@@ -3034,7 +3185,17 @@ impl RackPanel {
                 self.played.clear();
                 actions.setting_changes.push(learn(index, id, true));
             }
-            match selected.map(|action| self.act(&mut channel.rack, id, action)) {
+            if selected == Some(CardAction::Randomise) {
+                let seed = randomise_seed(id, ui.input(|i| i.time));
+                if let Some(module) = channel.rack.get_mut(id) {
+                    let changed = randomise_module(module, seed);
+                    self.report(actions, index, module, changed);
+                }
+            }
+            match selected
+                .filter(|action| *action != CardAction::Randomise)
+                .map(|action| self.act(&mut channel.rack, id, action))
+            {
                 Some(Outcome::ChainChanged) => actions.replace_song = true,
                 Some(Outcome::Browse(at)) => actions.open_browser = Some(at),
                 Some(Outcome::Minimized) => actions.minimized = true,

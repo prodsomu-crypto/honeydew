@@ -52,6 +52,7 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
         previewing: app.previewing,
         covered: app.covered,
         continuous: app.settings.continuous_scroll,
+        ghost_notes: app.ghost_notes,
         init: state.init,
         sample_rate: app.audio.sample_rate().map_or(0.0, |r| r as f32),
     };

@@ -91,7 +91,7 @@ use eframe::egui::{
 use crate::metrics::{FontSize, Metrics};
 use crate::params::menu_value;
 use crate::song::points::{self, LAST_ROW, Point, PointKey};
-use crate::song::{Clip, LaneKind, PPQ, Song, TimeSig};
+use crate::song::{AutomationTarget, Clip, LaneKind, PPQ, Song, TimeSig};
 use crate::theme::channel_color;
 use crate::ui::clips::{
     self, FloatingRow, GridView, HandlePress, Marquee, Part, Selection, TimeAxis, hold_square,
@@ -101,7 +101,9 @@ use crate::ui::drum_grid::edit::{MARK_GAP, grid_lines};
 use crate::ui::edit_keys::{self, EditKey};
 use crate::ui::insert;
 use crate::ui::piano_roll::Snap;
-use crate::ui::piano_roll::notes::{auto_grid, box_end, snap_round};
+use crate::ui::piano_roll::notes::{
+    Ghost, auto_grid, box_end, ghost_notes_from_lane, snap_round,
+};
 use crate::ui::popup;
 use crate::ui::preview::ClipKey;
 use crate::ui::region::{self, RegionOp, TimeRange};
@@ -122,6 +124,8 @@ const POINT_R: f32 = 0.2;
 const LINE_PX: f32 = 1.5;
 /// Past the loop end: black at α 0.15.
 const PAST_END: u8 = 38;
+/// Ghost notes from the parent track sit faintly behind the automation curve.
+const GHOST_NOTE_ALPHA: f32 = 0.18;
 /// The animations' a ← 0.6·a per 60 Hz frame; while dragged it stops at 0.01.
 const ANIM_RATE: f32 = 0.6;
 const DRAG_FLOOR: f32 = 0.01;
@@ -179,6 +183,21 @@ pub(crate) fn wobble_scale(a: f32) -> f32 {
     1.0 + (1.0 - a) * (TAU * (1.0 - a)).sin()
 }
 
+/// A compact identifier for MIDI CC automation lanes; other channel and module params have no tag.
+fn midi_cc_label(target: Option<AutomationTarget>) -> Option<String> {
+    let target = target?;
+    if target.instance_id != 0 {
+        return None;
+    }
+    let index = usize::try_from(target.param).ok()?;
+    if !(7..=133).contains(&index) {
+        return None;
+    }
+    let name = crate::song::ChannelParams::name(index)
+        .unwrap_or_else(|| format!("CC {}", index - 7));
+    Some(format!("MIDI {name}"))
+}
+
 /// What the host lends the editor for a frame.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Options {
@@ -196,6 +215,8 @@ pub struct Options {
     pub covered: bool,
     /// The setting `Continuous scrolling during playback`.
     pub continuous: bool,
+    /// The shared `Enable ghost notes` setting.
+    pub ghost_notes: bool,
     /// The target's init value, while the song holds another for the frame (its automated value at the playhead,
     /// `app/automation.rs`); `None`: the song's.
     pub init: Option<f32>,
@@ -445,6 +466,30 @@ impl AutomationEditor {
         f.rows = view.rows;
         let ax = view.axis(f.grid.left());
         let snap = self.snap.active(auto_grid(ax.beat_w, u, sig), sig);
+        // The automation clip supplies the time mapping; only the channel's main Notes lane supplies ghost notes.
+        let ghosts = if opts.ghost_notes {
+            song.channels
+                .get(key.channel)
+                .and_then(|ch| ch.lanes.iter().position(|lane| lane.kind == LaneKind::Notes))
+                .map_or_else(Vec::new, |parent_lane| {
+                    let view = ax.tick(f.grid.left())..ax.tick(f.grid.right());
+                    let px = (ax.tick(f.grid.left() + 1.0 / m.ppp()) - view.start)
+                        .abs()
+                        .max(f64::EPSILON);
+                    ghost_notes_from_lane(
+                        song,
+                        (key.channel, key.lane),
+                        (key.channel, parent_lane),
+                        clip_of(song, key),
+                        b,
+                        view,
+                        px,
+                    )
+                })
+        } else {
+            Vec::new()
+        };
+        let cc_label = midi_cc_label(lane_target);
 
         // The gestures.
         let grid = ui.interact(f.grid, id().with("grid"), Sense::click_and_drag());
@@ -516,6 +561,7 @@ impl AutomationEditor {
             (color, init),
             (sig, loop_ticks),
             (&target, hover),
+            (&ghosts, cc_label.as_deref()),
             now,
         );
         // The ↔ bar under the selection box's bottom-right.
@@ -1044,6 +1090,7 @@ impl AutomationEditor {
         (color, init): (Color32, Option<f32>),
         (sig, loop_ticks): (TimeSig, f64),
         (target, hover): (&Target, Option<usize>),
+        (ghosts, cc_label): (&[Ghost], Option<&str>),
         now: f64,
     ) {
         let (c, m) = (&cx.theme.colors, cx.m);
@@ -1082,6 +1129,23 @@ impl AutomationEditor {
         for (tick, w) in grid_lines(t0, t1, ax.beat_w, m.u(1.0), sig, MARK_GAP, self.snap.size) {
             vline(ax.x(tick), w, bg);
         }
+        // Parent-track note ghosts use the same 0…127 value mapping as the editor's vertical axis.
+        let row_h = (value.height() / f.rows[1].max(1.0) as f32).max(px);
+        for ghost in ghosts {
+            let left = ax.x(ghost.pos);
+            let right = ax.x(ghost.pos + ghost.len);
+            if right <= grid.left() || left >= grid.right() {
+                continue;
+            }
+            let midi_value = (u32::from(ghost.key) * u32::from(KEY.max()) / 127) as u16;
+            let y = f.point_y(midi_value, KEY.max());
+            let note = Rect::from_min_max(
+                pos2(left.max(grid.left()), y - row_h * 0.35),
+                pos2(right.min(grid.right()), y + row_h * 0.35),
+            );
+            let ink = channel_color(ghost.hue, cx.theme).to_color32().gamma_multiply(GHOST_NOTE_ALPHA);
+            gp.rect_filled(note, 2.0, ink);
+        }
         // 5.
         let end = ax.x(loop_ticks).max(grid.left());
         if end < grid.right() {
@@ -1092,6 +1156,22 @@ impl AutomationEditor {
         if let Some(v) = init {
             let y = f.frac_y(v) - 0.5 * px;
             hline(&gp, grid.x_range(), y, 1.0, c.menu_fill.to_color32(), m);
+        }
+        // A small tag makes CC lanes distinguishable from ordinary parameter automation.
+        if let Some(label) = cc_label {
+            let font = m.font_id(FontSize::Pt10);
+            let shown = widgets::truncated_text(&gp, label, font.clone(), m.u(9.0), 0);
+            if !shown.is_empty() {
+                let galley = gp.layout_no_wrap(shown, font, text);
+                let pad = vec2(m.u(0.18), m.u(0.08));
+                let at = pos2(
+                    m.round_px(grid.right() - galley.size().x - 2.0 * pad.x - m.u(0.25)),
+                    m.round_px(grid.top() + m.u(0.25)),
+                );
+                let plate = Rect::from_min_size(at, galley.size() + 2.0 * pad);
+                gp.rect_filled(plate, 2.0, bg.gamma_multiply(0.78));
+                gp.galley(plate.min + pad, galley, text);
+            }
         }
         // The selection guides: left and top, right and bottom too once the box is wider or taller than 1 px.
         if let Some(r) = sbox {

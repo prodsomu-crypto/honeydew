@@ -938,9 +938,36 @@ impl Ghost {
 /// `px` ticks (a pixel) long ([`Clip::plays_to_draw`]). So the walk is bounded by the view, not by a file's loop or
 /// visible lengths. A hidden track's notes (`Hide track`) are never ghosts, whatever
 /// Settings `Show hidden tracks` (the playlist's) says.
+/// The notes of every notes clip but the edited one, mapped into the edited clip's content.
 pub fn ghost_notes(
     song: &Song,
     (channel, lane): (usize, usize),
+    clip: Option<&Clip>,
+    beats_per_bar: u32,
+    view: std::ops::Range<f64>,
+    px: f64,
+) -> Vec<Ghost> {
+    ghost_notes_in_lanes(song, (channel, lane), None, clip, beats_per_bar, view, px)
+}
+
+/// The notes of one parent notes lane, mapped into an automation clip's content. The source is kept separate from
+/// `edited`: the editor is drawing notes from its channel's main notes lane behind a different lane's automation.
+pub fn ghost_notes_from_lane(
+    song: &Song,
+    edited: (usize, usize),
+    source: (usize, usize),
+    clip: Option<&Clip>,
+    beats_per_bar: u32,
+    view: std::ops::Range<f64>,
+    px: f64,
+) -> Vec<Ghost> {
+    ghost_notes_in_lanes(song, edited, Some(source), clip, beats_per_bar, view, px)
+}
+
+fn ghost_notes_in_lanes(
+    song: &Song,
+    edited_lane: (usize, usize),
+    source: Option<(usize, usize)>,
     clip: Option<&Clip>,
     beats_per_bar: u32,
     view: std::ops::Range<f64>,
@@ -952,10 +979,16 @@ pub fn ghost_notes(
     // Song tick s of the pass plays at content u mod lp, u = s − start + off running over [off, off + lp).
     let off = offset.rem_euclid(lp);
     let mut ghosts = Vec::new();
-    let edited = (channel, lane, clip.map(|c| c.id));
+    let edited = (edited_lane.0, edited_lane.1, clip.map(|c| c.id));
     for (ci, ch) in song.channels.iter().enumerate() {
-        let notes =
-            (ch.lanes.iter().enumerate()).filter(|(_, l)| l.kind == LaneKind::Notes && !l.hidden);
+        if source.is_some_and(|(source_channel, _)| source_channel != ci) {
+            continue;
+        }
+        let notes = (ch.lanes.iter().enumerate()).filter(|(li, l)| {
+            l.kind == LaneKind::Notes
+                && !l.hidden
+                && source.is_none_or(|(_, source_lane)| source_lane == *li)
+        });
         for (li, l) in notes {
             for c in l.clips.iter().filter(|c| (ci, li, Some(c.id)) != edited) {
                 // A note that starts before the view reaches into it by its length.

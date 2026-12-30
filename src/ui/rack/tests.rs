@@ -4901,3 +4901,64 @@ fn a_level_dialog_sliders_menu_is_above_the_dialog_and_a_tap_on_the_dialog_close
         assert!(rig.drawn("Wet Pan"), "{label}: and left the dialog open");
     }
 }
+
+
+#[test]
+fn native_randomise_preserves_enable_output_level_and_common_params() {
+    let mut gmsynth = ModuleInstance::new(2, 2);
+    gmsynth.params[0] = 0.0;
+    gmsynth.params[1] = 0.37; // GMSynth's output Level.
+    let common = gmsynth.common;
+    let changed = randomise_module(&mut gmsynth, 0x1234_5678);
+    assert!(!changed.is_empty(), "other synth controls should randomise");
+    assert!(changed.iter().any(|index| *index >= 2));
+    assert_eq!(gmsynth.params[0], 0.0, "Enable must be preserved");
+    assert_eq!(gmsynth.params[1], 0.37, "output Level must be preserved");
+    assert_eq!(gmsynth.common, common, "common output params must be preserved");
+    for index in changed {
+        let spec = gmsynth.param_spec(index as usize).expect("a registered param");
+        if !spec.kind.items().is_empty() {
+            assert!(
+                spec.kind.item(gmsynth.params[index as usize]) < spec.kind.items().len(),
+                "randomised menu value must select a valid item"
+            );
+        }
+    }
+
+    let mut potion = ModuleInstance::new(53, 3);
+    potion.params[18] = 0.62; // Potion's Master output level.
+    randomise_module(&mut potion, 0x8765_4321);
+    assert_eq!(potion.params[18], 0.62, "Potion Master must be preserved");
+}
+
+#[test]
+fn native_randomise_is_reproducible_for_a_fixed_seed() {
+    let mut first = ModuleInstance::new(0, 2);
+    let mut second = ModuleInstance::new(0, 3);
+    let a = randomise_module(&mut first, 0xA11C_E55);
+    let b = randomise_module(&mut second, 0xA11C_E55);
+    assert!(!a.is_empty());
+    assert_eq!(first.params, second.params);
+    assert_eq!(a, b);
+}
+
+#[test]
+fn native_randomise_excludes_radiant_lemon_and_hosted_plugins() {
+    let radiant = honeydew_audio::radiant::EFFECTS[0].id;
+    for type_id in [
+        radiant,
+        honeydew_audio::lemon::REVERB,
+        honeydew_audio::lemon::LIMITER,
+        crate::song::plugin::PLUGIN_INSTRUMENT,
+        crate::song::plugin::PLUGIN_EFFECT,
+    ] {
+        let module = ModuleInstance::new(type_id, 2);
+        assert!(
+            !randomisable_module(&module),
+            "module type {type_id} must not show Randomise"
+        );
+        assert!(randomise_module(&mut module.clone(), 0xFEED).is_empty());
+    }
+    assert!(randomisable_module(&ModuleInstance::new(0, 2)), "MiniSynth");
+    assert!(randomisable_module(&ModuleInstance::new(6, 3)), "native effect");
+}

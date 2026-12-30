@@ -1536,3 +1536,26 @@ fn with_value_snap_at_10_percent_a_dragged_point_lands_on_a_line_and_off_it_move
     assert_eq!(rig.points(), [p(256, 39893)]);
     assert!((0..=10).all(|k| line(k) != 39893));
 }
+
+
+#[test]
+fn midi_cc_automation_gets_a_distinct_label() {
+    assert_eq!(
+        midi_cc_label(Some(AutomationTarget { instance_id: 0, param: 8 })).as_deref(),
+        Some("MIDI CC 1 Modulation")
+    );
+    assert_eq!(
+        midi_cc_label(Some(AutomationTarget { instance_id: 0, param: 7 })).as_deref(),
+        Some("MIDI CC 0 Bank Select")
+    );
+    assert_eq!(
+        midi_cc_label(Some(AutomationTarget { instance_id: 7, param: 8 })),
+        None,
+        "module parameters are not MIDI CC lanes"
+    );
+    assert_eq!(
+        midi_cc_label(Some(AutomationTarget { instance_id: 0, param: 4 })),
+        None,
+        "pitch bend is not a MIDI CC lane"
+    );
+}

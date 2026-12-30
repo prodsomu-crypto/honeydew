@@ -4939,8 +4939,8 @@ fn native_randomise_preserves_enable_output_level_and_common_params() {
 fn native_randomise_is_reproducible_for_a_fixed_seed() {
     let mut first = ModuleInstance::new(0, 2);
     let mut second = ModuleInstance::new(0, 3);
-    let a = randomise_module(&mut first, 0xA11C_E55);
-    let b = randomise_module(&mut second, 0xA11C_E55);
+    let a = randomise_module(&mut first, 0x0A11_CE55);
+    let b = randomise_module(&mut second, 0x0A11_CE55);
     assert!(!a.is_empty());
     assert_eq!(first.params, second.params);
     assert_eq!(a, b);

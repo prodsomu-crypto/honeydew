@@ -581,8 +581,10 @@ fn action_parameter(name: &str) -> bool {
 
 fn randomisable_menu_choice(label: &str) -> bool {
     let label = label.trim().to_ascii_lowercase();
-    !matches!(label.as_str(), "custom" | "load" | "browse" | "import" | "save" | "open")
-        && !label.starts_with("load ")
+    !matches!(
+        label.as_str(),
+        "custom" | "load" | "browse" | "import" | "save" | "open"
+    ) && !label.starts_with("load ")
         && !label.starts_with("browse ")
         && !label.starts_with("import ")
         && !label.starts_with("save ")
@@ -619,7 +621,10 @@ fn randomisable_module(module: &ModuleInstance) -> bool {
         return false;
     }
     module_spec(module.type_id).is_some_and(|spec| {
-        matches!(spec.role, Role::Instrument | Role::Effect | Role::NoteEffect)
+        matches!(
+            spec.role,
+            Role::Instrument | Role::Effect | Role::NoteEffect
+        )
     }) && (1..module.params.len()).any(|index| randomisable_parameter(module, index))
 }
 
@@ -641,7 +646,11 @@ fn randomise_module(module: &mut ModuleInstance, seed: u64) -> Vec<i32> {
         let value = match spec.kind {
             ParamKind::Continuous { .. } => rng.unit(),
             ParamKind::Toggle => {
-                if rng.next_u64() & 1 == 0 { 0.0 } else { 1.0 }
+                if rng.next_u64() & 1 == 0 {
+                    0.0
+                } else {
+                    1.0
+                }
             }
             ParamKind::Menu { items } | ParamKind::MenuBy { items, .. } => {
                 let choices: Vec<usize> = items

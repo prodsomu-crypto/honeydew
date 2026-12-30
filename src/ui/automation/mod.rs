@@ -101,9 +101,7 @@ use crate::ui::drum_grid::edit::{MARK_GAP, grid_lines};
 use crate::ui::edit_keys::{self, EditKey};
 use crate::ui::insert;
 use crate::ui::piano_roll::Snap;
-use crate::ui::piano_roll::notes::{
-    Ghost, auto_grid, box_end, ghost_notes_from_lane, snap_round,
-};
+use crate::ui::piano_roll::notes::{Ghost, auto_grid, box_end, ghost_notes_from_lane, snap_round};
 use crate::ui::popup;
 use crate::ui::preview::ClipKey;
 use crate::ui::region::{self, RegionOp, TimeRange};
@@ -193,8 +191,8 @@ fn midi_cc_label(target: Option<AutomationTarget>) -> Option<String> {
     if !(7..=133).contains(&index) {
         return None;
     }
-    let name = crate::song::ChannelParams::name(index)
-        .unwrap_or_else(|| format!("CC {}", index - 7));
+    let name =
+        crate::song::ChannelParams::name(index).unwrap_or_else(|| format!("CC {}", index - 7));
     Some(format!("MIDI {name}"))
 }
 
@@ -470,7 +468,11 @@ impl AutomationEditor {
         let ghosts = if opts.ghost_notes {
             song.channels
                 .get(key.channel)
-                .and_then(|ch| ch.lanes.iter().position(|lane| lane.kind == LaneKind::Notes))
+                .and_then(|ch| {
+                    ch.lanes
+                        .iter()
+                        .position(|lane| lane.kind == LaneKind::Notes)
+                })
                 .map_or_else(Vec::new, |parent_lane| {
                     let view = ax.tick(f.grid.left())..ax.tick(f.grid.right());
                     let px = (ax.tick(f.grid.left() + 1.0 / m.ppp()) - view.start)
@@ -1143,7 +1145,9 @@ impl AutomationEditor {
                 pos2(left.max(grid.left()), y - row_h * 0.35),
                 pos2(right.min(grid.right()), y + row_h * 0.35),
             );
-            let ink = channel_color(ghost.hue, cx.theme).to_color32().gamma_multiply(GHOST_NOTE_ALPHA);
+            let ink = channel_color(ghost.hue, cx.theme)
+                .to_color32()
+                .gamma_multiply(GHOST_NOTE_ALPHA);
             gp.rect_filled(note, 2.0, ink);
         }
         // 5.

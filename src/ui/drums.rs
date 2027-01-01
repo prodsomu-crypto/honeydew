@@ -486,10 +486,8 @@ pub fn show_pads_with_long_press(
             let id = ui.id().with(("slicer pad", pad));
             pad_ids.push(id);
             // Slightly inset, non-overlapping targets keep each long press bound to one hex pad.
-            let bounds = Rect::from_center_size(
-                center / ppp,
-                vec2(1.8 * grid.r, 1.7 * grid.r) / ppp,
-            );
+            let bounds =
+                Rect::from_center_size(center / ppp, vec2(1.8 * grid.r, 1.7 * grid.r) / ppp);
             let mut pad_response = ui.interact(bounds, id, Sense::click());
             if crate::ui::gesture::long_press(ui, &mut pad_response, m) {
                 long_pressed.push(pad);

@@ -108,14 +108,20 @@ impl ProjectFiles {
             if stem.chars().count() >= 64 {
                 break;
             }
-            stem.push(if ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.') {
-                ch
-            } else {
-                '_'
-            });
+            stem.push(
+                if ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.') {
+                    ch
+                } else {
+                    '_'
+                },
+            );
         }
         let stem = stem.trim().trim_matches('.');
-        let stem = if stem.is_empty() { "Downloaded SoundFont" } else { stem };
+        let stem = if stem.is_empty() {
+            "Downloaded SoundFont"
+        } else {
+            stem
+        };
         let dir = self
             .soundfonts_dir()
             .ok_or_else(|| io::Error::other("The user SoundFonts folder is unavailable"))?;
@@ -344,9 +350,10 @@ mod tests {
         );
         assert_eq!(files.library_changes(), 0);
         assert!(
-            files.soundfont(&user("My SoundFonts/Warm Keys.sf2")).is_err(),
+            files
+                .soundfont(&user("My SoundFonts/Warm Keys.sf2"))
+                .is_err(),
             "rejected files must not appear in the SoundFont Player library"
         );
     }
-
 }

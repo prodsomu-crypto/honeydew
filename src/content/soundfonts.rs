@@ -109,7 +109,10 @@ impl SoundFont {
             || self.name.to_ascii_lowercase().contains(&query)
             || self.vendor.to_ascii_lowercase().contains(&query)
             || self.description.to_ascii_lowercase().contains(&query)
-            || self.tags.iter().any(|tag| tag.to_ascii_lowercase().contains(&query))
+            || self
+                .tags
+                .iter()
+                .any(|tag| tag.to_ascii_lowercase().contains(&query))
     }
 
     pub fn size_label(&self) -> String {
@@ -169,8 +172,8 @@ pub fn parse_registry(bytes: &[u8]) -> Result<Vec<SoundFont>, String> {
     if bytes.is_empty() || bytes.len() as u64 > MAX_REGISTRY_BYTES {
         return Err("The SoundFont catalogue is empty or exceeds the 4 MiB safety limit.".into());
     }
-    let registry: Registry =
-        serde_json::from_slice(bytes).map_err(|error| format!("Invalid SoundFont catalogue: {error}"))?;
+    let registry: Registry = serde_json::from_slice(bytes)
+        .map_err(|error| format!("Invalid SoundFont catalogue: {error}"))?;
     if registry.schema_version != 1 {
         return Err(format!(
             "Unsupported SoundFont catalogue schema version {}.",
@@ -195,7 +198,11 @@ pub fn parse_registry(bytes: &[u8]) -> Result<Vec<SoundFont>, String> {
         {
             continue;
         }
-        if !bank.files.iter().any(|file| file.format.eq_ignore_ascii_case("sf2")) {
+        if !bank
+            .files
+            .iter()
+            .any(|file| file.format.eq_ignore_ascii_case("sf2"))
+        {
             continue;
         }
         let direct = bank.files.iter().find_map(direct_file);
@@ -239,12 +246,21 @@ pub fn parse_registry(bytes: &[u8]) -> Result<Vec<SoundFont>, String> {
             source_url: bank.source,
             homepage: bank.homepage.filter(|url| https_url(url)),
             preset_count: bank.presets.filter(|count| (1..=10_000).contains(count)),
-            tags: bank.tags.into_iter().filter(|tag| !tag.trim().is_empty()).take(40).collect(),
+            tags: bank
+                .tags
+                .into_iter()
+                .filter(|tag| !tag.trim().is_empty())
+                .take(40)
+                .collect(),
             download: direct,
             source_only_reason,
         });
     }
-    entries.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()));
+    entries.sort_by(|a, b| {
+        a.name
+            .to_ascii_lowercase()
+            .cmp(&b.name.to_ascii_lowercase())
+    });
     Ok(entries)
 }
 
@@ -260,7 +276,9 @@ fn direct_file(file: &BankFile) -> Option<DownloadFile> {
     {
         return None;
     }
-    let expected_bytes = file.size.filter(|size| (1..=MAX_BANK_BYTES).contains(size))?;
+    let expected_bytes = file
+        .size
+        .filter(|size| (1..=MAX_BANK_BYTES).contains(size))?;
     let sha256 = file.sha256.as_deref()?.to_ascii_lowercase();
     if sha256.len() != 64 || !sha256.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return None;
@@ -289,9 +307,9 @@ fn valid_slug(slug: &str) -> bool {
                 && *part != "."
                 && *part != ".."
                 && part.len() <= 80
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte))
+                && part.bytes().all(|byte| {
+                    byte.is_ascii_lowercase() || byte.is_ascii_digit() || b"._-".contains(&byte)
+                })
         })
 }
 
@@ -303,9 +321,7 @@ fn https_url(url: &str) -> bool {
         .strip_prefix("https://")
         .and_then(|rest| rest.split(['/', '?', '#']).next())
         .unwrap_or_default();
-    !host.is_empty()
-        && !host.contains('@')
-        && !host.chars().any(char::is_whitespace)
+    !host.is_empty() && !host.contains('@') && !host.chars().any(char::is_whitespace)
 }
 
 fn is_open_license(license: &str) -> bool {
@@ -357,7 +373,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn file(url: &str, install: &str, size: Option<u64>, sha256: Option<&str>) -> serde_json::Value {
+    fn file(
+        url: &str,
+        install: &str,
+        size: Option<u64>,
+        sha256: Option<&str>,
+    ) -> serde_json::Value {
         let mut value = json!({
             "url": url,
             "format": "sf2",
@@ -372,7 +393,11 @@ mod tests {
         value
     }
 
-    fn bank(license: &str, redistributable: bool, files: Vec<serde_json::Value>) -> serde_json::Value {
+    fn bank(
+        license: &str,
+        redistributable: bool,
+        files: Vec<serde_json::Value>,
+    ) -> serde_json::Value {
         json!({
             "slug":"test/bank",
             "name":"Warm Keys",
@@ -409,7 +434,12 @@ mod tests {
         let archive = bank(
             "CC-BY-4.0",
             true,
-            vec![file("https://cdn.example.org/warm.7z", "archive", Some(10_000), Some(HASH))],
+            vec![file(
+                "https://cdn.example.org/warm.7z",
+                "archive",
+                Some(10_000),
+                Some(HASH),
+            )],
         );
         let items = parse_registry(&registry(vec![direct, archive])).unwrap();
         assert_eq!(items.len(), 2);
@@ -447,14 +477,40 @@ mod tests {
     #[test]
     fn direct_download_requires_https_sf2_size_and_sha256() {
         let bad = [
-            file("http://cdn.example.org/warm.sf2", "file", Some(10_000), Some(HASH)),
-            file("https://cdn.example.org/warm.sf3", "file", Some(10_000), Some(HASH)),
-            file("https://cdn.example.org/warm.sf2", "file", Some(10_000), None),
-            file("https://cdn.example.org/warm.sf2", "file", Some(MAX_BANK_BYTES + 1), Some(HASH)),
-            file("https://cdn.example.org/warm.sf2", "archive", Some(10_000), Some(HASH)),
+            file(
+                "http://cdn.example.org/warm.sf2",
+                "file",
+                Some(10_000),
+                Some(HASH),
+            ),
+            file(
+                "https://cdn.example.org/warm.sf3",
+                "file",
+                Some(10_000),
+                Some(HASH),
+            ),
+            file(
+                "https://cdn.example.org/warm.sf2",
+                "file",
+                Some(10_000),
+                None,
+            ),
+            file(
+                "https://cdn.example.org/warm.sf2",
+                "file",
+                Some(MAX_BANK_BYTES + 1),
+                Some(HASH),
+            ),
+            file(
+                "https://cdn.example.org/warm.sf2",
+                "archive",
+                Some(10_000),
+                Some(HASH),
+            ),
         ];
         for entry in bad {
-            let items = parse_registry(&registry(vec![bank("CC0-1.0", true, vec![entry])])).unwrap();
+            let items =
+                parse_registry(&registry(vec![bank("CC0-1.0", true, vec![entry])])).unwrap();
             assert_eq!(items.len(), 1);
             assert!(items[0].download.is_none());
         }
@@ -486,7 +542,11 @@ mod tests {
             )],
         );
         invalid_source["source"] = json!("http://example.org/bank");
-        assert!(parse_registry(&registry(vec![invalid_source])).unwrap().is_empty());
+        assert!(
+            parse_registry(&registry(vec![invalid_source]))
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

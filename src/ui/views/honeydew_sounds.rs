@@ -7,21 +7,21 @@
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::path::PathBuf;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+use std::sync::Arc;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-use std::sync::Arc;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::thread;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use eframe::egui;
 use crate::audio_link::AudioLink;
 use crate::project_files::ProjectFiles;
 use crate::song::Song;
 use crate::ui::UiCtx;
+use eframe::egui;
 
 use crate::content::soundfonts::{self, Kind, Provider, SoundFont};
 
@@ -40,7 +40,11 @@ pub(crate) struct State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     loading: Option<Receiver<Result<Vec<SoundFont>, String>>>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    download: Option<(SoundFont, Receiver<Result<VerifiedBank, String>>, Arc<AtomicU64>)>,
+    download: Option<(
+        SoundFont,
+        Receiver<Result<VerifiedBank, String>>,
+        Arc<AtomicU64>,
+    )>,
     status: String,
 }
 
@@ -105,7 +109,9 @@ impl State {
             return;
         }
         let Some(file) = asset.download.clone() else {
-            self.status = "This bank needs archive extraction or a manual download from its source page.".into();
+            self.status =
+                "This bank needs archive extraction or a manual download from its source page."
+                    .into();
             return;
         };
         let Some(temp_dir) = self.temp_dir.clone() else {
@@ -151,16 +157,17 @@ impl State {
             }
         }
 
-        let ready = self.download.as_ref().and_then(|(asset, receiver, _)| {
-            match receiver.try_recv() {
-                Ok(result) => Some((asset.clone(), result)),
-                Err(TryRecvError::Disconnected) => Some((
-                    asset.clone(),
-                    Err("SoundFont download worker stopped unexpectedly.".into()),
-                )),
-                Err(TryRecvError::Empty) => None,
-            }
-        });
+        let ready =
+            self.download
+                .as_ref()
+                .and_then(|(asset, receiver, _)| match receiver.try_recv() {
+                    Ok(result) => Some((asset.clone(), result)),
+                    Err(TryRecvError::Disconnected) => Some((
+                        asset.clone(),
+                        Err("SoundFont download worker stopped unexpectedly.".into()),
+                    )),
+                    Err(TryRecvError::Empty) => None,
+                });
         if let Some((asset, result)) = ready {
             self.download = None;
             match result {
@@ -174,14 +181,14 @@ impl State {
                         asset.license_url.as_deref().unwrap_or("Not supplied"),
                         asset.source_url,
                         asset.homepage.as_deref().unwrap_or("Not supplied"),
-                        asset.download.as_ref().map_or("Not supplied", |file| file.sha256.as_str()),
+                        asset
+                            .download
+                            .as_ref()
+                            .map_or("Not supplied", |file| file.sha256.as_str()),
                         verified.presets
                     );
-                    match files.keep_downloaded_soundfont(
-                        &asset.name,
-                        verified.bytes,
-                        &attribution,
-                    ) {
+                    match files.keep_downloaded_soundfont(&asset.name, verified.bytes, &attribution)
+                    {
                         Ok(path) => {
                             self.status = format!(
                                 "Installed {} ({} presets) in My SoundFonts: {}. Open the SoundFont Player's Patch picker to load it.",
@@ -425,7 +432,10 @@ pub(crate) fn show_in_panel(
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     if let Some((asset, _, progress)) = state.download.as_ref() {
         let received = progress.load(Ordering::Relaxed);
-        let total = asset.download.as_ref().map_or(0, |file| file.expected_bytes);
+        let total = asset
+            .download
+            .as_ref()
+            .map_or(0, |file| file.expected_bytes);
         let fraction = if total == 0 {
             0.0
         } else {
@@ -508,7 +518,11 @@ pub(crate) fn show_in_panel(
                             if ui
                                 .add_enabled(
                                     download_enabled,
-                                    egui::Button::new(if downloading { "Downloading…" } else { "↓ Install SF2" }),
+                                    egui::Button::new(if downloading {
+                                        "Downloading…"
+                                    } else {
+                                        "↓ Install SF2"
+                                    }),
                                 )
                                 .clicked()
                             {

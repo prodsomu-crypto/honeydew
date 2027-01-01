@@ -44,9 +44,9 @@ use crate::ui::drums::{self, DrumsAction, DrumsState, PAD_COUNT, StripPage};
 use crate::ui::focus_lost;
 use crate::ui::graph_lane::{self, GraphLane};
 use crate::ui::keyboard_settings::pads_rect;
+use crate::ui::popup::{self, PopupItem};
 use crate::ui::rack::PresetTarget;
 use crate::ui::step_seq::{self, DrumPads, StepAction, StepSeqView};
-use crate::ui::popup::{self, PopupItem};
 use crate::ui::widgets::{Bar, ItemList, item_list_index};
 
 /// The page tabs, in `StripPage::ALL` order.
@@ -689,7 +689,11 @@ pub fn pads_channel(song: &Song, current: usize) -> Option<usize> {
     let first = channel.lanes.first()?;
     (first.kind == LaneKind::Drums
         || (first.kind == LaneKind::Notes
-            && channel.rack.modules.iter().any(|module| module.type_id == 33)))
+            && channel
+                .rack
+                .modules
+                .iter()
+                .any(|module| module.type_id == 33)))
     .then_some(current)
 }
 
@@ -879,12 +883,8 @@ fn show_pads(pads: &mut Pads, ui: &mut egui::Ui, app: &mut AppCtx, channel: usiz
                 items.push(PopupItem::header(0, 1, "No slices loaded"));
             } else {
                 for slice in 0..slice_count.min(128) {
-                    let mut item = PopupItem::new(
-                        slice as u8,
-                        0,
-                        slice + 1,
-                        format!("Slice {}", slice + 1),
-                    );
+                    let mut item =
+                        PopupItem::new(slice as u8, 0, slice + 1, format!("Slice {}", slice + 1));
                     item.current = mapping[pad] == slice as u8;
                     items.push(item);
                 }
@@ -894,14 +894,7 @@ fn show_pads(pads: &mut Pads, ui: &mut egui::Ui, app: &mut AppCtx, channel: usiz
             let grid = drums::pad_grid(keyboard * ppp, screen_w, app.cx.m.u_px());
             let center = grid.centres[pad] / ppp;
             let id = egui::Id::new(("slicer slice assignment", channel, instance_id, pad));
-            let result = popup::show(
-                ui.ctx(),
-                id,
-                center,
-                app.regions.screen,
-                &items,
-                &app.cx,
-            );
+            let result = popup::show(ui.ctx(), id, center, app.regions.screen, &items, &app.cx);
             if let Some(slice) = result.selected {
                 mapping[pad] = slice;
                 let changed = app.song.channels[channel]

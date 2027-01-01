@@ -943,7 +943,10 @@ mod tests {
             crate::content::soundfonts::MAX_BANK_BYTES + 1,
             &|_| {},
         );
-        assert_eq!(oversized_bank.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(
+            oversized_bank.unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
         assert!(!path.exists());
     }
 

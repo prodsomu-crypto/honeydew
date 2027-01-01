@@ -131,7 +131,10 @@ pub(crate) fn slice_key(
     if slice >= loaded.slices.len() {
         return None;
     }
-    loaded.first.checked_add(u8::try_from(slice).ok()?).filter(|&key| key <= 127)
+    loaded
+        .first
+        .checked_add(u8::try_from(slice).ok()?)
+        .filter(|&key| key <= 127)
 }
 
 /// A loop, a Sensitivity (its bits) and the slices detected there.

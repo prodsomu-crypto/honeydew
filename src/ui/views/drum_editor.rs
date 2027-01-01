@@ -737,8 +737,7 @@ fn show_pads(pads: &mut Pads, ui: &mut egui::Ui, app: &mut AppCtx, channel: usiz
         // Present the Slicer assignments through the existing hex-pad painter. Each assigned pad gets a display
         // slot; the real MIDI note is resolved through the Slicer's detected slice list below.
         let mut kit = DrumKit::default();
-        for pad in 0..PAD_COUNT {
-            let slice = mapping[pad];
+        for (pad, slice) in mapping.iter().copied().enumerate().take(PAD_COUNT) {
             kit.slots.push(SamplerSlot {
                 folder: if slice == u8::MAX {
                     String::new()

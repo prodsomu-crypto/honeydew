@@ -463,6 +463,7 @@ pub fn show_pads(
 }
 
 /// The pad grid with optional per-pad long-press input, used by Slicer slice assignment.
+#[allow(clippy::too_many_arguments)]
 pub fn show_pads_with_long_press(
     ui: &mut Ui,
     cx: &UiCtx,

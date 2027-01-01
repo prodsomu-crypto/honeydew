@@ -25,8 +25,15 @@ use eframe::egui;
 
 use crate::content::soundfonts::{self, Kind, Provider, SoundFont};
 
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+type DownloadState = (
+    SoundFont,
+    Receiver<Result<VerifiedBank, String>>,
+    Arc<AtomicU64>,
+);
+
 #[derive(Default)]
-pub(crate) struct State {
+pub struct State {
     query: String,
     kind: Kind,
     provider: Provider,
@@ -40,11 +47,7 @@ pub(crate) struct State {
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     loading: Option<Receiver<Result<Vec<SoundFont>, String>>>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
-    download: Option<(
-        SoundFont,
-        Receiver<Result<VerifiedBank, String>>,
-        Arc<AtomicU64>,
-    )>,
+    download: Option<DownloadState>,
     status: String,
 }
 
@@ -359,10 +362,11 @@ pub(crate) fn show_in_panel(
     params: PanelParams<'_>,
 ) -> bool {
     let PanelParams {
-        song: _,
-        playhead_tick: _,
-        project: _,
+        song,
+        playhead_tick,
+        project,
     } = params;
+    let _ = (song, playhead_tick, project);
 
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
     {
@@ -530,10 +534,10 @@ pub(crate) fn show_in_panel(
                             }
                         }
                         ui.hyperlink_to("Source ↗", &entry.source_url);
-                        if let Some(homepage) = entry.homepage.as_deref() {
-                            if homepage != entry.source_url {
-                                ui.hyperlink_to("Project ↗", homepage);
-                            }
+                        if let Some(homepage) = entry.homepage.as_deref()
+                            && homepage != entry.source_url
+                        {
+                            ui.hyperlink_to("Project ↗", homepage);
                         }
                         if let Some(license_url) = entry.license_url.as_deref() {
                             ui.hyperlink_to("Licence ↗", license_url);

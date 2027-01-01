@@ -80,7 +80,7 @@ pub(crate) fn set_pad_map(module: &mut ModuleInstance, map: &[u8; PAD_MAP_COUNT]
     let mut chunks = ChunkIter::new(previous, "CSTM");
     let mut output = Vec::with_capacity(previous.len() + PAD_MAP_COUNT + 8);
     let mut replaced = false;
-    while let Some(chunk) = chunks.next() {
+    for chunk in chunks.by_ref() {
         let Ok(chunk) = chunk else {
             return false;
         };

@@ -431,7 +431,7 @@ mod tests {
                 Some(HASH),
             )],
         );
-        let archive = bank(
+        let mut archive = bank(
             "CC-BY-4.0",
             true,
             vec![file(
@@ -441,6 +441,7 @@ mod tests {
                 Some(HASH),
             )],
         );
+        archive["slug"] = json!("test/archive");
         let items = parse_registry(&registry(vec![direct, archive])).unwrap();
         assert_eq!(items.len(), 2);
         assert!(items.iter().any(|item| item.download.is_some()));

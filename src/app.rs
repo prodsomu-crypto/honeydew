@@ -534,7 +534,7 @@ impl HoneydewApp {
         self.restore_last_song(ctx);
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
         {
-            self.slots.honeydew_sounds.begin_default_feed();
+            self.slots.honeydew_sounds.begin_default_feed(&self.files);
         }
         let screen = |o: &Overlay| matches!(o, Overlay::Busy { title } if title == Self::STARTING);
         self.nav.overlays.retain(|o| !screen(o));

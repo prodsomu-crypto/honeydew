@@ -34,6 +34,7 @@ pub mod openverse;
 mod presets;
 mod samples;
 pub mod sounds;
+pub mod soundfonts;
 mod templates;
 pub mod web;
 pub mod wikimedia;

@@ -597,8 +597,9 @@ pub fn get(url: &str, to: &Path, grown: &dyn Fn(u64)) -> io::Result<()> {
     }
 }
 
-/// Downloads an HTTPS audio source while enforcing a hard on-disk size limit during transfer.
-/// Only use for audio previews/originals; catalogue and sound-library downloads have their own limits.
+/// Low-level HTTPS transfer with a hard on-disk size limit, including HTTPS-only redirects.
+/// Audio previews use this directly; catalogues and SoundFont banks use their purpose-specific wrappers below
+/// so their separate limits and integrity requirements remain explicit.
 pub fn get_with_limit(url: &str, to: &Path, max_bytes: u64, grown: &dyn Fn(u64)) -> io::Result<()> {
     if !url.starts_with("https://") || url.len() > 4096 || max_bytes == 0 {
         return Err(io::Error::new(
@@ -619,6 +620,39 @@ pub fn get_with_limit(url: &str, to: &Path, max_bytes: u64, grown: &dyn Fn(u64))
             }
         }
     }
+}
+
+/// Downloads the SoundFont catalogue metadata. Its cap is deliberately separate from audio and bank limits.
+pub fn get_catalogue_with_limit(
+    url: &str,
+    to: &Path,
+    max_bytes: u64,
+    grown: &dyn Fn(u64),
+) -> io::Result<()> {
+    if max_bytes == 0 || max_bytes > crate::content::soundfonts::MAX_REGISTRY_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid SoundFont catalogue size limit",
+        ));
+    }
+    get_with_limit(url, to, max_bytes, grown)
+}
+
+/// Downloads a single SF2 bank. The caller must still check its exact size, SHA-256 and SF2 tables
+/// before installing it; this wrapper enforces the SoundFont-specific hard transfer ceiling.
+pub fn get_soundfont_with_limit(
+    url: &str,
+    to: &Path,
+    expected_bytes: u64,
+    grown: &dyn Fn(u64),
+) -> io::Result<()> {
+    if expected_bytes == 0 || expected_bytes > crate::content::soundfonts::MAX_BANK_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "Invalid SoundFont bank size",
+        ));
+    }
+    get_with_limit(url, to, expected_bytes, grown)
 }
 
 #[cfg(not(target_os = "android"))]
@@ -880,6 +914,39 @@ mod tests {
         let picked = pick(legacy, "v0.4.10", "android", false).map(|a| a.name.as_str());
         assert_eq!(picked, Some(names[10]));
     }
+    #[test]
+    fn catalogue_and_soundfont_downloaders_enforce_their_own_limits_without_network_access() {
+        let path = std::env::temp_dir().join("honeydew-soundfont-invalid-download.test");
+        let insecure_catalogue = get_catalogue_with_limit(
+            "http://example.invalid/registry.json",
+            &path,
+            crate::content::soundfonts::MAX_REGISTRY_BYTES,
+            &|_| {},
+        );
+        assert_eq!(
+            insecure_catalogue.unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let oversized_catalogue = get_catalogue_with_limit(
+            "https://example.invalid/registry.json",
+            &path,
+            crate::content::soundfonts::MAX_REGISTRY_BYTES + 1,
+            &|_| {},
+        );
+        assert_eq!(
+            oversized_catalogue.unwrap_err().kind(),
+            io::ErrorKind::InvalidInput
+        );
+        let oversized_bank = get_soundfont_with_limit(
+            "https://example.invalid/bank.sf2",
+            &path,
+            crate::content::soundfonts::MAX_BANK_BYTES + 1,
+            &|_| {},
+        );
+        assert_eq!(oversized_bank.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert!(!path.exists());
+    }
+
     #[test]
     fn limited_download_rejects_insecure_urls_and_zero_limits_without_network_access() {
         let path = std::env::temp_dir().join("honeydew-sounds-invalid-download.test");

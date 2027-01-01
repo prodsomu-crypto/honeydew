@@ -2,6 +2,7 @@
 //! module's `SF2D` names, read for its patches. The app ships no SoundFonts: the user folder holds them, and the
 //! Original Content folder's `SoundFonts` folder, once the user dropped it in ([`super::content`]).
 
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use super::ProjectFiles;
@@ -69,6 +70,80 @@ impl ProjectFiles {
             Some(String::from_utf8_lossy(&bytes).into_owned())
         };
         Ok(vec![crate::sf2::sfz_patch(&path, &bytes, &include)])
+    }
+}
+
+impl ProjectFiles {
+    /// Installs a verified SF2 bank into My SoundFonts and keeps its author/licence details beside it.
+    /// The file is re-parsed here as a final guard; a caller cannot store arbitrary bytes as an SF2.
+    pub fn keep_downloaded_soundfont(
+        &mut self,
+        title: &str,
+        bytes: Vec<u8>,
+        attribution: &str,
+    ) -> io::Result<PathBuf> {
+        if bytes.is_empty() || bytes.len() as u64 > crate::content::soundfonts::MAX_BANK_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "SoundFont size is outside the allowed limit",
+            ));
+        }
+        if attribution.trim().is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Source and licence details are required",
+            ));
+        }
+        let presets = crate::sf2::presets(&bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))?;
+        if presets.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "The SoundFont contains no playable presets",
+            ));
+        }
+
+        let mut stem = String::new();
+        for ch in title.chars() {
+            if stem.chars().count() >= 64 {
+                break;
+            }
+            stem.push(if ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_' | '.') {
+                ch
+            } else {
+                '_'
+            });
+        }
+        let stem = stem.trim().trim_matches('.');
+        let stem = if stem.is_empty() { "Downloaded SoundFont" } else { stem };
+        let dir = self
+            .soundfonts_dir()
+            .ok_or_else(|| io::Error::other("The user SoundFonts folder is unavailable"))?;
+        let mut name = stem.to_owned();
+        let mut suffix = 2usize;
+        while self.taken(&dir.join(format!("{name}.{SF2_EXT}")))
+            || self.taken(&dir.join(format!("{name}.txt")))
+        {
+            name = format!("{stem} ({suffix})");
+            suffix = suffix.saturating_add(1);
+        }
+        let target = dir.join(format!("{name}.{SF2_EXT}"));
+        let sidecar = target.with_extension("txt");
+
+        // Save the credit record first. If the bank write fails, remove the sidecar rather than leave
+        // an orphan that looks like an installed bank.
+        self.write_user_file(&sidecar, attribution.as_bytes().to_vec())?;
+        if let Err(error) = self.write_user_file(&target, bytes) {
+            if self.copies {
+                use crate::ui::main_menu::SongLibrary;
+                let _ = self.user_copies.remove(&sidecar);
+            } else {
+                let _ = std::fs::remove_file(&sidecar);
+            }
+            return Err(error);
+        }
+        self.library_changes += 1;
+        Ok(target)
     }
 }
 
@@ -225,4 +300,53 @@ mod tests {
         assert_eq!(folder, Err(Sf2Error::Unreadable));
         std::fs::remove_dir_all(&root).unwrap();
     }
+    #[test]
+    fn downloaded_soundfonts_are_validated_saved_with_credits_and_never_overwritten() {
+        let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
+        let bytes = soundfont(&[("Warm Keys", 0, 0), ("Soft Piano", 1, 0)]);
+        let attribution = "Author: Example\nLicence: CC0-1.0\nSource: https://example.org\n";
+        let first = files
+            .keep_downloaded_soundfont("../../Warm Keys: Room/", bytes.clone(), attribution)
+            .unwrap();
+        let second = files
+            .keep_downloaded_soundfont("../../Warm Keys: Room/", bytes.clone(), attribution)
+            .unwrap();
+
+        assert!(first.starts_with(files.soundfonts_dir().unwrap()));
+        assert_eq!(first.extension().and_then(|ext| ext.to_str()), Some("sf2"));
+        assert_ne!(first, second, "an existing bank must never be overwritten");
+        assert_eq!(files.read_user_file(&first).unwrap(), bytes);
+        assert_eq!(
+            files.read_user_file(&first.with_extension("txt")).unwrap(),
+            attribution.as_bytes()
+        );
+        let shorthand = files.shorthand(&first).unwrap();
+        assert_eq!(
+            names(files.soundfont(&shorthand)),
+            Ok(vec!["Warm Keys".into(), "Soft Piano".into()])
+        );
+        assert_eq!(files.library_changes(), 2);
+    }
+
+    #[test]
+    fn downloaded_soundfont_storage_rejects_invalid_banks_and_missing_credits() {
+        let mut files = ProjectFiles::with_provider(Box::new(MemFiles::default()));
+        let valid = soundfont(&[("Warm Keys", 0, 0)]);
+        assert!(
+            files
+                .keep_downloaded_soundfont("Warm Keys", b"RIFF but not an SF2".to_vec(), "Licence")
+                .is_err()
+        );
+        assert!(
+            files
+                .keep_downloaded_soundfont("Warm Keys", valid.clone(), "  ")
+                .is_err()
+        );
+        assert_eq!(files.library_changes(), 0);
+        assert!(
+            files.soundfont(&user("My SoundFonts/Warm Keys.sf2")).is_err(),
+            "rejected files must not appear in the SoundFont Player library"
+        );
+    }
+
 }

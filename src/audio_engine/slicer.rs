@@ -41,6 +41,99 @@ pub(crate) fn sensitivity(module: &ModuleInstance) -> f32 {
     blob.map_or(SENSITIVITY_BEFORE_CSTM, slicer_sensitivity)
 }
 
+/// The Slicer's keyboard pad map: 22 pad entries, each a zero-based slice index; 255 means unassigned.
+/// An older Slicer without SPAD maps pad 0 to slice 0, pad 1 to slice 1, and so on.
+const PAD_MAP_CHUNK: [u8; 4] = *b"SPAD";
+pub(crate) const PAD_MAP_COUNT: usize = 22;
+pub(crate) const PAD_UNASSIGNED: u8 = u8::MAX;
+
+pub(crate) fn pad_map(module: &ModuleInstance) -> [u8; PAD_MAP_COUNT] {
+    let mut map = std::array::from_fn(|i| i as u8);
+    if module.type_id != TYPE_ID {
+        return map;
+    }
+    let Some(blob) = module.file.custom_data.as_deref() else {
+        return map;
+    };
+    let mut chunks = ChunkIter::new(blob, "CSTM");
+    while let Some(Ok(chunk)) = chunks.next() {
+        if chunk.id == PAD_MAP_CHUNK {
+            for (at, &slice) in chunk.payload.iter().take(PAD_MAP_COUNT).enumerate() {
+                map[at] = if slice <= 127 || slice == PAD_UNASSIGNED {
+                    slice
+                } else {
+                    PAD_UNASSIGNED
+                };
+            }
+            break;
+        }
+    }
+    map
+}
+
+/// Writes the Slicer's pad map into its own SPAD chunk, retaining every other CSTM chunk and any trailing bytes.
+pub(crate) fn set_pad_map(module: &mut ModuleInstance, map: &[u8; PAD_MAP_COUNT]) -> bool {
+    if module.type_id != TYPE_ID {
+        return false;
+    }
+    let previous = module.file.custom_data.as_deref().unwrap_or_default();
+    let mut chunks = ChunkIter::new(previous, "CSTM");
+    let mut output = Vec::with_capacity(previous.len() + PAD_MAP_COUNT + 8);
+    let mut replaced = false;
+    while let Some(chunk) = chunks.next() {
+        let Ok(chunk) = chunk else {
+            return false;
+        };
+        let (id, payload): ([u8; 4], &[u8]) = if chunk.id == PAD_MAP_CHUNK {
+            if replaced {
+                continue;
+            }
+            replaced = true;
+            (PAD_MAP_CHUNK, map)
+        } else {
+            (chunk.id, chunk.payload)
+        };
+        let Ok(length) = u32::try_from(payload.len()) else {
+            return false;
+        };
+        output.extend_from_slice(&id);
+        output.extend_from_slice(&length.to_le_bytes());
+        output.extend_from_slice(payload);
+    }
+    output.extend_from_slice(chunks.remainder());
+    if !replaced {
+        output.extend_from_slice(&PAD_MAP_CHUNK);
+        output.extend_from_slice(&(PAD_MAP_COUNT as u32).to_le_bytes());
+        output.extend_from_slice(map);
+    }
+    if previous == output.as_slice() {
+        return false;
+    }
+    module.file.custom_data = Some(output);
+    true
+}
+
+/// The number of detected slices in this Slicer, or zero without a loaded loop.
+pub(crate) fn slice_count(channel: &Channel, instance_id: i32, samples: &SampleCache) -> usize {
+    slicers(channel, samples)
+        .find(|loaded| loaded.instance_id == instance_id)
+        .map_or(0, |loaded| loaded.slices.len())
+}
+
+/// The MIDI key that plays slice, using this Slicer's computed first note and key range.
+pub(crate) fn slice_key(
+    channel: &Channel,
+    instance_id: i32,
+    slice: usize,
+    samples: &SampleCache,
+) -> Option<u8> {
+    let loaded = slicers(channel, samples).find(|loaded| loaded.instance_id == instance_id)?;
+    if slice >= loaded.slices.len() {
+        return None;
+    }
+    loaded.first.checked_add(u8::try_from(slice).ok()?).filter(|&key| key <= 127)
+}
+
 /// A loop, a Sensitivity (its bits) and the slices detected there.
 type Sliced = (Weak<SampleData>, u32, Arc<[usize]>);
 

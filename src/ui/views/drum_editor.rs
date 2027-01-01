@@ -46,6 +46,7 @@ use crate::ui::graph_lane::{self, GraphLane};
 use crate::ui::keyboard_settings::pads_rect;
 use crate::ui::rack::PresetTarget;
 use crate::ui::step_seq::{self, DrumPads, StepAction, StepSeqView};
+use crate::ui::popup::{self, PopupItem};
 use crate::ui::widgets::{Bar, ItemList, item_list_index};
 
 /// The page tabs, in `StripPage::ALL` order.
@@ -176,6 +177,10 @@ pub struct Pads {
     drums: DrumsState,
     /// The pads held and the key each played: a note-off uses it, whatever the kit has become since.
     held: Vec<(usize, u8)>,
+    /// The Slicer instance whose pad map is currently shown.
+    slicer_instance: Option<i32>,
+    /// The pad whose Slicer assignment menu is open, by Slicer instance id.
+    slice_menu: Option<(i32, usize)>,
     /// A tapped pad's note while its gate runs, as (channel, key, end of the gate in egui input time): see
     /// [`TAP_GATE`]. It outlives the pads, so its `NoteOff` never goes out early.
     tap: Option<(usize, u8, f64)>,
@@ -415,7 +420,10 @@ pub fn show(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx, channel: usi
             DrumsAction::CreateFxChannel(slot) => create = Some(slot),
             DrumsAction::LoadSample(slot) => load = Some(slot),
             // The strips play no pads.
-            DrumsAction::PadDown(_) | DrumsAction::PadUp(_) | DrumsAction::Swap(..) => {}
+            DrumsAction::PadDown(_)
+            | DrumsAction::PadUp(_)
+            | DrumsAction::LongPress(_)
+            | DrumsAction::Swap(..) => {}
         }
     }
     state.rack_pending |= rack;
@@ -642,7 +650,11 @@ pub fn after_chrome(state: &mut State, ui: &mut egui::Ui, app: &mut AppCtx) {
     let shown = app.regions.keyboard.height() != 0.0;
     match pads_channel(app.song, *app.selected).filter(|_| shown) {
         Some(channel) => show_pads(pads, ui, app, channel),
-        None => release(pads, app.audio),
+        None => {
+            release(pads, app.audio);
+            pads.slice_menu = None;
+            pads.slicer_instance = None;
+        }
     }
     if let Some((.., off)) = pads.tap {
         // A hidden web page runs no frame to end the gate: the focus-loss frame does.
@@ -673,8 +685,12 @@ pub fn learned_note(state: &mut State, song: &mut Song, key: u8) -> bool {
 /// lane. Not the selected lane, nor the open editor's channel; an audio first lane has the sample row
 /// ([`crate::ui::sample_row::current`]), anything else the keyboard.
 pub fn pads_channel(song: &Song, current: usize) -> Option<usize> {
-    let first = song.channels.get(current)?.lanes.first()?;
-    (first.kind == LaneKind::Drums).then_some(current)
+    let channel = song.channels.get(current)?;
+    let first = channel.lanes.first()?;
+    (first.kind == LaneKind::Drums
+        || (first.kind == LaneKind::Notes
+            && channel.rack.modules.iter().any(|module| module.type_id == 33)))
+    .then_some(current)
 }
 
 /// `channel`'s pads in the pads rect of `app.regions.keyboard` ([`pads_rect`]: 0.35 U under the keys' top, overflowing
@@ -684,75 +700,228 @@ pub fn pads_channel(song: &Song, current: usize) -> Option<usize> {
 /// without a kit has only unused pads. Switching channel lets go of the held pads first; the ids are per channel, so
 /// a press carried over plays nothing.
 fn show_pads(pads: &mut Pads, ui: &mut egui::Ui, app: &mut AppCtx, channel: usize) {
-    if pads.channel != Some(channel) {
+    let slicer_instance = app.song.channels[channel]
+        .rack
+        .modules
+        .iter()
+        .find(|module| module.type_id == 33)
+        .map(|module| module.instance_id);
+    if pads.channel != Some(channel) || pads.slicer_instance != slicer_instance {
         release(pads, app.audio);
+        pads.slice_menu = None;
         pads.channel = Some(channel);
+        pads.slicer_instance = slicer_instance;
     }
-    let ch = &app.song.channels[channel];
-    let empty = DrumKit::default();
-    let kit = ch.drum_kit.as_ref().unwrap_or(&empty);
-    let color = channel_color(ch.hue, app.cx.theme).to_color32();
+
+    let slice_count = slicer_instance.map_or(0, |instance_id| {
+        crate::audio_engine::slicer::slice_count(
+            &app.song.channels[channel],
+            instance_id,
+            &app.audio.samples,
+        )
+    });
+    let mut mapping = std::array::from_fn(|pad| pad as u8);
+    let kit = if let Some(instance_id) = slicer_instance {
+        if let Some(module) = app.song.channels[channel]
+            .rack
+            .modules
+            .iter()
+            .find(|module| module.instance_id == instance_id)
+        {
+            mapping = crate::audio_engine::slicer::pad_map(module);
+        }
+        // Present the Slicer assignments through the existing hex-pad painter. Each assigned pad gets a display
+        // slot; the real MIDI note is resolved through the Slicer's detected slice list below.
+        let mut kit = DrumKit::default();
+        for pad in 0..PAD_COUNT {
+            let slice = mapping[pad];
+            kit.slots.push(SamplerSlot {
+                folder: if slice == u8::MAX {
+                    String::new()
+                } else {
+                    format!("Slice {}", usize::from(slice) + 1)
+                },
+                ..SamplerSlot::default()
+            });
+            kit.file.pads[pad] = if slice == u8::MAX { u8::MAX } else { pad as u8 };
+        }
+        kit
+    } else {
+        app.song.channels[channel]
+            .drum_kit
+            .clone()
+            .unwrap_or_default()
+    };
+
+    let color = channel_color(app.song.channels[channel].hue, app.cx.theme).to_color32();
     let keyboard = pads_rect(app.regions.keyboard, app.cx.m);
     let mut ui = ui.new_child(
         UiBuilder::new()
             .id(("drum pads", channel))
             .max_rect(keyboard),
     );
-    let peaks = slot_peaks(app, channel, kit).into_iter();
-    pads.drums.peaks = peaks.map(|[l, r]| l.max(r)).collect();
+    if slicer_instance.is_some() {
+        pads.drums.peaks.clear();
+    } else {
+        pads.drums.peaks = slot_peaks(app, channel, &kit)
+            .into_iter()
+            .map(|[left, right]| left.max(right))
+            .collect();
+    }
     let locked = app.settings.lock_pads;
-    let actions = drums::show_pads(
+    let actions = drums::show_pads_with_long_press(
         &mut ui,
         &app.cx,
         keyboard,
-        kit,
+        &kit,
         &mut pads.drums,
         color,
         locked,
+        slicer_instance.is_some(),
     );
     let (now, mut pressed, mut swap) = (ui.input(|i| i.time), Vec::new(), None);
     for action in actions {
-        let command = match action {
-            // A pad with no slot plays nothing.
-            DrumsAction::PadDown(pad) => match kit.pad_note(drums::pad_slot(kit, pad)) {
-                Some(key) => {
-                    // A tapped pad still in its gate stops first.
-                    end_tap(pads, app.audio);
-                    pads.held.push((pad, key));
-                    pressed.push(pad);
-                    pads.hits.push((channel, key, Some(PAD_VELOCITY)));
-                    AudioCommand::NoteOn {
-                        channel,
-                        key,
-                        velocity: PAD_VELOCITY,
-                    }
-                }
-                None => continue,
-            },
+        match action {
+            DrumsAction::PadDown(pad) => {
+                let key = if let Some(instance_id) = slicer_instance {
+                    mapping
+                        .get(pad)
+                        .copied()
+                        .filter(|&slice| slice != u8::MAX)
+                        .and_then(|slice| {
+                            crate::audio_engine::slicer::slice_key(
+                                &app.song.channels[channel],
+                                instance_id,
+                                usize::from(slice),
+                                &app.audio.samples,
+                            )
+                        })
+                } else {
+                    kit.pad_note(drums::pad_slot(&kit, pad))
+                };
+                let Some(key) = key else {
+                    continue;
+                };
+                // A tapped pad still in its gate stops first.
+                end_tap(pads, app.audio);
+                pads.held.push((pad, key));
+                pressed.push(pad);
+                pads.hits.push((channel, key, Some(PAD_VELOCITY)));
+                app.audio.send(AudioCommand::NoteOn {
+                    channel,
+                    key,
+                    velocity: PAD_VELOCITY,
+                });
+            }
             DrumsAction::PadUp(pad) => {
-                let Some(i) = pads.held.iter().position(|h| h.0 == pad) else {
+                let Some(i) = pads.held.iter().position(|held| held.0 == pad) else {
                     continue;
                 };
                 let (_, key) = pads.held.remove(i);
                 pads.hits.push((channel, key, None));
-                // Released in the frame of its press: a tap, which sounds until its gate ends (`after_chrome`).
+                // Released in the frame of its press: a tap, which sounds until its gate ends.
                 if pressed.contains(&pad) {
                     pads.tap = Some((channel, key, now + TAP_GATE));
                     continue;
                 }
-                AudioCommand::NoteOff { channel, key }
+                app.audio.send(AudioCommand::NoteOff { channel, key });
+            }
+            DrumsAction::LongPress(pad) => {
+                let Some(instance_id) = slicer_instance else {
+                    continue;
+                };
+                // Stop the initial pad audition before opening the assignment menu.
+                if let Some(i) = pads.held.iter().position(|held| held.0 == pad) {
+                    let (_, key) = pads.held.remove(i);
+                    pads.hits.push((channel, key, None));
+                    app.audio.send(AudioCommand::NoteOff { channel, key });
+                }
+                end_tap(pads, app.audio);
+                pads.slice_menu = Some((instance_id, pad));
             }
             DrumsAction::Swap(a, b) => {
                 swap = Some((a, b));
-                continue;
             }
-            _ => continue,
-        };
-        app.audio.send(command);
+            _ => {}
+        }
     }
-    if let (Some((a, b)), Some(kit)) = (swap, app.song.channels[channel].drum_kit.as_mut()) {
-        kit.file.pads.swap(a, b);
-        app.param_edited();
+
+    if let Some((a, b)) = swap {
+        if let Some(instance_id) = slicer_instance {
+            if a < PAD_COUNT && b < PAD_COUNT {
+                mapping.swap(a, b);
+                let changed = app.song.channels[channel]
+                    .rack
+                    .modules
+                    .iter_mut()
+                    .find(|module| module.instance_id == instance_id)
+                    .is_some_and(|module| {
+                        crate::audio_engine::slicer::set_pad_map(module, &mapping)
+                    });
+                if changed {
+                    pads.slice_menu = None;
+                    app.quiet_edited();
+                }
+            }
+        } else if let Some(kit) = app.song.channels[channel].drum_kit.as_mut() {
+            kit.file.pads.swap(a, b);
+            app.param_edited();
+        }
+    }
+
+    if let Some((instance_id, pad)) = pads.slice_menu {
+        if slicer_instance == Some(instance_id) && pad < PAD_COUNT {
+            let mut items = Vec::with_capacity(slice_count.saturating_add(1));
+            let mut unassigned = PopupItem::new(u8::MAX, 0, 0, "Unassigned");
+            unassigned.current = mapping[pad] == u8::MAX;
+            items.push(unassigned);
+            if slice_count == 0 {
+                items.push(PopupItem::header(0, 1, "No slices loaded"));
+            } else {
+                for slice in 0..slice_count.min(128) {
+                    let mut item = PopupItem::new(
+                        slice as u8,
+                        0,
+                        slice + 1,
+                        format!("Slice {}", slice + 1),
+                    );
+                    item.current = mapping[pad] == slice as u8;
+                    items.push(item);
+                }
+            }
+            let ppp = app.cx.m.ppp();
+            let screen_w = ui.ctx().content_rect().width() * ppp;
+            let grid = drums::pad_grid(keyboard * ppp, screen_w, app.cx.m.u_px());
+            let center = grid.centres[pad] / ppp;
+            let id = egui::Id::new(("slicer slice assignment", channel, instance_id, pad));
+            let result = popup::show(
+                ui.ctx(),
+                id,
+                center,
+                app.regions.screen,
+                &items,
+                &app.cx,
+            );
+            if let Some(slice) = result.selected {
+                mapping[pad] = slice;
+                let changed = app.song.channels[channel]
+                    .rack
+                    .modules
+                    .iter_mut()
+                    .find(|module| module.instance_id == instance_id)
+                    .is_some_and(|module| {
+                        crate::audio_engine::slicer::set_pad_map(module, &mapping)
+                    });
+                pads.slice_menu = None;
+                if changed {
+                    app.quiet_edited();
+                }
+            } else if result.close {
+                pads.slice_menu = None;
+            }
+        } else {
+            pads.slice_menu = None;
+        }
     }
 }
 

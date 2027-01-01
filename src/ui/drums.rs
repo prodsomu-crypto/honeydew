@@ -414,6 +414,8 @@ pub enum DrumsAction {
     PadDown(usize),
     /// The press on the pad ended.
     PadUp(usize),
+    /// A pad was held for the long-press threshold; Slicer uses this to open slice assignment.
+    LongPress(usize),
     /// A picked-up pad was dropped on another: swap the two pads' `PADS` entries ([`pad_slot`]), one undo step.
     Swap(usize, usize),
     /// Slot param `param` of slot `slot` changed in the kit: send it on.
@@ -457,12 +459,48 @@ pub fn show_pads(
     channel: Color32,
     locked: bool,
 ) -> Vec<DrumsAction> {
+    show_pads_with_long_press(ui, cx, rect, kit, state, channel, locked, false)
+}
+
+/// The pad grid with optional per-pad long-press input, used by Slicer slice assignment.
+pub fn show_pads_with_long_press(
+    ui: &mut Ui,
+    cx: &UiCtx,
+    rect: Rect,
+    kit: &DrumKit,
+    state: &mut DrumsState,
+    channel: Color32,
+    locked: bool,
+    long_press: bool,
+) -> Vec<DrumsAction> {
     let (m, colors) = (cx.m, &cx.theme.colors);
     let ppp = m.ppp();
     let screen_w = ui.ctx().content_rect().width() * ppp;
     let grid = pad_grid(rect * ppp, screen_w, m.u_px());
     let response = ui.interact(rect, ui.id().with("drum pads"), Sense::click_and_drag());
     let pad_at = |p: Pos2| grid.pad_at(p * ppp);
+    let mut pad_ids = Vec::new();
+    let mut long_pressed = Vec::new();
+    if long_press {
+        for (pad, &center) in grid.centres.iter().enumerate() {
+            let id = ui.id().with(("slicer pad", pad));
+            pad_ids.push(id);
+            // Slightly inset, non-overlapping targets keep each long press bound to one hex pad.
+            let bounds = Rect::from_center_size(
+                center / ppp,
+                vec2(1.8 * grid.r, 1.7 * grid.r) / ppp,
+            );
+            let mut pad_response = ui.interact(bounds, id, Sense::click());
+            if crate::ui::gesture::long_press(ui, &mut pad_response, m) {
+                long_pressed.push(pad);
+            }
+        }
+    }
+    let touches = if long_press {
+        crate::ui::fingers_on(ui, |id| pad_ids.contains(&id))
+    } else {
+        fingers(ui, response.id)
+    };
 
     let mut actions = Vec::new();
     if ui.input(focus_lost) {
@@ -470,7 +508,7 @@ pub fn show_pads(
         actions.extend(held.map(|f| DrumsAction::PadUp(f.pad)));
     }
     let reach = (1.5 * m.u_px()).trunc();
-    for finger in fingers(ui, response.id) {
+    for finger in touches {
         match finger {
             Finger::Down(id, at) => {
                 let pad = pad_at(at);
@@ -611,6 +649,7 @@ pub fn show_pads(
             painter.add(hex(f.at, size, ppp, channel));
         }
     }
+    actions.extend(long_pressed.into_iter().map(DrumsAction::LongPress));
     actions
 }
 

@@ -892,7 +892,7 @@ impl Rig {
                     all.preset = all.preset.take().or(a.preset);
                     all.picker = all.picker.or(a.picker);
                     all.soundfont = all.soundfont.or(a.soundfont);
-                    all.undo = all.undo.or(a.undo);
+                    all.undo = all.undo.take().or(a.undo);
                     all.close |= a.close;
                     all.touch = all.touch.or(a.touch);
                     all.ask_delete = all.ask_delete.or(a.ask_delete);
@@ -5031,7 +5031,7 @@ fn rack_header_undo_restores_the_last_plugin_control_gesture() {
 
 #[test]
 fn opening_the_analyzer_does_not_create_a_fake_undo_step() {
-    let mut rig = Rig::new(&[26]);
+    let rig = Rig::new(&[26]);
     assert!(!rig.rack.can_undo(rig.channel.id));
 }
 

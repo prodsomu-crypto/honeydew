@@ -1762,9 +1762,8 @@ impl RackPanel {
         let mut actions = RackActions::default();
         // Only clone a module while an input event could be changing one of its controls.
         // This avoids per-frame copies of plugin state on low-power devices.
-        let capture_undo = ui.input(|i| {
-            i.pointer.any_down() || i.pointer.any_pressed() || i.pointer.any_released()
-        });
+        let capture_undo = ui
+            .input(|i| i.pointer.any_down() || i.pointer.any_pressed() || i.pointer.any_released());
         // The links of the channel's `CCLK`: its bound controls' `Unlink from MIDI CC`.
         panels::set_cc_links(ui.ctx(), links::links(&channel.file.cc_links));
         ui.painter().rect_filled(rect, 0.0, contrast);

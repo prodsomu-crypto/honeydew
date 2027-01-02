@@ -221,6 +221,32 @@ pub fn show(
         });
     }
     let channel_id = ch.id;
+    if let Some(before) = actions.undo {
+        let mut restored = false;
+        if let Some(track) = app
+            .song
+            .channels
+            .get_mut(channel)
+            .filter(|track| track.id == channel_id)
+        {
+            for module in before {
+                if let Some(current) = track
+                    .rack
+                    .get_mut(module.instance_id)
+                    .filter(|current| current.type_id == module.type_id)
+                {
+                    *current = module;
+                    restored = true;
+                }
+            }
+        }
+        if restored {
+            // The ordinary rack controls mark the project dirty; retain that behavior while
+            // rebuilding the engine so the restored plugin state is audible immediately.
+            app.channel_param_edited();
+            app.rack_state_rebuilt();
+        }
+    }
     if let Some(export) = actions.pitch_export {
         return Some(insert_pitch_midi(app, channel, export));
     }

@@ -399,9 +399,11 @@ pub struct Chrome {
     pub header_bottom: f32,
     /// The ≡ at the bar's left end, a square of its height.
     pub menu: Rect,
+    /// The rack's undo button, immediately left of the close X or at the side rack's right edge.
+    pub undo: Rect,
     /// Full screen: the close X at the bar's right end, the same square.
     pub close: Option<Rect>,
-    /// The channel name's room: between the buttons with equal insets (full screen), else right of the ≡.
+    /// The channel name's room, between the menu and undo buttons.
     pub name: Rect,
 }
 
@@ -423,16 +425,20 @@ impl Chrome {
             |left: f32| Rect::from_min_size(pos2(left, bar.top()), Vec2::splat(bar.height()));
         let menu = square(bar.left());
         let close = full.then(|| square(bar.right() - bar.height()));
+        let undo_offset = if full { 2.0 } else { 1.0 };
+        let undo = square(bar.right() - undo_offset * bar.height());
         let name = match full {
             true => bar.shrink2(vec2(bar.height(), 0.0)),
             false => bar.with_min_x(menu.right()),
-        };
+        }
+        .with_max_x(undo.left());
         Self {
             full,
             margin,
             bar,
             header_bottom,
             menu,
+            undo,
             close,
             name,
         }
@@ -1400,6 +1406,8 @@ pub struct RackActions {
     pub open_channel: Option<i32>,
     /// The Analyzer requested conversion of its selected pitch history into a MIDI clip.
     pub pitch_export: Option<PitchMidiExport>,
+    /// The rack header's undo request: one gesture's pre-edit module states.
+    pub undo: Option<Vec<ModuleInstance>>,
     /// Potion's visual editor requested its full-screen workspace.
     pub potion_full: Option<i32>,
 }
@@ -1448,6 +1456,15 @@ struct CardEdits {
     /// The Analyzer's converted pitch-history selection, consumed by the rack adapter.
     pitch_export: Option<PitchMidiExport>,
 }
+
+/// A single rack undo step: the pre-edit state of each module touched by one pointer gesture.
+#[derive(Debug, Default)]
+struct RackUndoStep {
+    modules: Vec<ModuleInstance>,
+}
+
+/// The rack keeps module controls/settings undoable without changing the app-wide song-history rules.
+const RACK_UNDO_LIMIT: usize = 64;
 
 /// A card held to reorder it.
 #[derive(Clone, Copy, Debug)]
@@ -1535,6 +1552,10 @@ pub struct RackPanel {
     slid: u64,
     /// The shown channel's id, for its plugin cards.
     channel_id: i32,
+    /// Completed module-control/settings edits, keyed by stable channel id.
+    undo: HashMap<i32, Vec<RackUndoStep>>,
+    /// The first pre-edit module snapshots for the current pointer gesture, by channel id.
+    undo_gesture: HashMap<i32, RackUndoStep>,
     /// Each plugin card's page and editor error, by channel index and instance id.
     plugin_cards: HashMap<(usize, i32), plugin_card::PluginCard>,
     /// Each built-in Lemon plugin's card: its editor's texture and the pointer's state.
@@ -1560,6 +1581,51 @@ pub struct RackPanel {
 }
 
 impl RackPanel {
+    /// Keeps only the first state of a module in a gesture, so moving several controls remains one undo step.
+    fn remember_undo(&mut self, channel_id: i32, module: ModuleInstance) {
+        let step = self.undo_gesture.entry(channel_id).or_default();
+        if !step
+            .modules
+            .iter()
+            .any(|before| before.instance_id == module.instance_id)
+        {
+            step.modules.push(module);
+        }
+    }
+
+    /// Commits a finished pointer gesture to the channel's bounded rack undo history.
+    fn finish_undo(&mut self, channel_id: i32) {
+        let Some(step) = self.undo_gesture.remove(&channel_id) else {
+            return;
+        };
+        if step.modules.is_empty() {
+            return;
+        }
+        let history = self.undo.entry(channel_id).or_default();
+        history.push(step);
+        if history.len() > RACK_UNDO_LIMIT {
+            history.remove(0);
+        }
+    }
+
+    fn can_undo(&self, channel_id: i32) -> bool {
+        self.undo
+            .get(&channel_id)
+            .is_some_and(|history| !history.is_empty())
+            || self
+                .undo_gesture
+                .get(&channel_id)
+                .is_some_and(|step| !step.modules.is_empty())
+    }
+
+    fn take_undo(&mut self, channel_id: i32) -> Option<Vec<ModuleInstance>> {
+        self.finish_undo(channel_id);
+        self.undo
+            .get_mut(&channel_id)?
+            .pop()
+            .map(|step| step.modules)
+    }
+
     /// Follows the channels to `channel(index)` (`None`: gone) after they moved, so that each keeps its panel states
     /// and the rack drawn keeps its scroll and open menu. A gone channel's panel states go, and so does its rack's
     /// state.
@@ -1588,6 +1654,8 @@ impl RackPanel {
             None => {
                 *self = Self {
                     panels,
+                    undo: std::mem::take(&mut self.undo),
+                    undo_gesture: std::mem::take(&mut self.undo_gesture),
                     #[cfg(target_os = "android")]
                     radiant_cards,
                     ..Self::default()
@@ -1691,11 +1759,12 @@ impl RackPanel {
         let rack = Rect::from_min_max(px.min.round(), px.max.round());
         let rect = rack / ppp;
         let mut actions = RackActions::default();
-        self.channel_id = channel.id;
         // The links of the channel's `CCLK`: its bound controls' `Unlink from MIDI CC`.
         panels::set_cc_links(ui.ctx(), links::links(&channel.file.cc_links));
         ui.painter().rect_filled(rect, 0.0, contrast);
         if self.channel != index {
+            // A channel switch ends any pending gesture on the rack that was previously visible.
+            self.finish_undo(self.channel_id);
             // Another channel's rack: a key-learn ends on the channel it was on.
             if let Some((id, _)) = self.learning {
                 actions.setting_changes.push(learn(self.channel, id, false));
@@ -1709,6 +1778,8 @@ impl RackPanel {
                 note_edit: self.note_edit,
                 meters: std::mem::take(&mut self.meters),
                 soundfonts: std::mem::take(&mut self.soundfonts),
+                undo: std::mem::take(&mut self.undo),
+                undo_gesture: std::mem::take(&mut self.undo_gesture),
                 targets: std::mem::take(&mut self.targets),
                 covered: self.covered,
                 multitrack: self.multitrack,
@@ -1718,6 +1789,7 @@ impl RackPanel {
                 ..Self::default()
             };
         }
+        self.channel_id = channel.id;
         self.panels.retain(|&(ch, id, ty), _| {
             ch != index || channel.rack.get(id).is_some_and(|m| m.type_id == ty)
         });
@@ -1807,6 +1879,7 @@ impl RackPanel {
             if held != Some(id) && !ui.clip_rect().intersects(card) {
                 continue;
             }
+            let before = module.clone();
             let edits = self.card(
                 ui,
                 cx,
@@ -1816,6 +1889,10 @@ impl RackPanel {
                 ink,
                 if input { 1 } else { 2 },
             );
+            // Runtime-only panel signals (for example the Analyzer's active-tab flag) are not edits.
+            if !edits.changed.is_empty() || edits.stored {
+                self.remember_undo(channel.id, before);
+            }
             // The name label's gestures: a double tap is the menu's `Minimize` / `Maximize`, a long press holds the
             // card, and its release lets go.
             let header = edits.header;
@@ -1907,8 +1984,31 @@ impl RackPanel {
             self.scroller.let_go(&axes(self.scroll));
         }
 
-        actions.close = self.chrome(ui, cx, rack, &channel.name, ink, contrast);
+        let can_undo = self.can_undo(channel.id);
+        let (close, undo) = self.chrome(ui, cx, rack, &channel.name, ink, contrast, can_undo);
+        actions.close = close;
+        if undo {
+            actions.undo = self.take_undo(channel.id);
+        }
+        let popup_before = [
+            self.card_menu
+                .and_then(|(id, _)| channel.rack.get(id).cloned()),
+            self.dialog
+                .and_then(|(id, _)| channel.rack.get(id).cloned()),
+        ];
         self.popups(ui, cx, index, channel, &mut actions);
+        for before in popup_before.into_iter().flatten() {
+            if channel
+                .rack
+                .get(before.instance_id)
+                .is_some_and(|after| after != &before)
+            {
+                self.remember_undo(channel.id, before);
+            }
+        }
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.finish_undo(channel.id);
+        }
         // A control that took the drag (an Equalizer handle claims it), or a popup open over the rack (a long press's
         // dialog with the finger still down), has the touch: the scroller yields it, as to a held track header, and no
         // scroll, tap or fling comes of it. (A held card's touch the scroller does not see: it lets go of it with the
@@ -3011,9 +3111,9 @@ impl RackPanel {
         }
     }
 
-    /// The fixed chrome over the content ([`Chrome`]): the header bar with the rack ≡, the channel name and, full
+    /// The fixed chrome over the content ([`Chrome`]): the header bar with the rack ≡, track name, undo and, full
     /// screen, the close X; a side rack's shadow, edge line and collapse tab. `rack` is in device pixels. Returns
-    /// whether the X, the collapse tab or the left margin was tapped: the rack closes.
+    /// whether the rack should close and whether its undo button was tapped.
     fn chrome(
         &mut self,
         ui: &mut Ui,
@@ -3022,7 +3122,8 @@ impl RackPanel {
         name: &str,
         ink: Color32,
         contrast: Color32,
-    ) -> bool {
+        can_undo: bool,
+    ) -> (bool, bool) {
         let m = cx.m;
         let (ppp, u) = (m.ppp(), m.u_px());
         let c = Chrome::new(rack, u);
@@ -3049,6 +3150,34 @@ impl RackPanel {
             contrast,
             0,
         );
+        // The rack-local undo button restores the last module-control/settings gesture.
+        let undo_rect = px(c.undo);
+        let undo_response = ui.interact(
+            undo_rect,
+            ui.id().with("rack undo"),
+            if can_undo { Sense::click() } else { Sense::hover() },
+        );
+        if can_undo && widgets::hovered(ui, &undo_response) {
+            let lit = crate::ui::buttons::hover_lit(ink);
+            painter.circle_filled(
+                undo_rect.center(),
+                CLOSE_DISC * undo_rect.width().min(undo_rect.height()),
+                lit,
+            );
+        }
+        draw_icon(
+            &painter,
+            undo_rect,
+            IconId::Undo,
+            if can_undo {
+                contrast
+            } else {
+                contrast.gamma_multiply(0.35)
+            },
+            HEADER_BUTTON_ICON,
+            m,
+        );
+        let undo = can_undo && undo_response.clicked();
         // The ≡: the rack menu.
         let menu = ui.interact(px(c.menu), ui.id().with("rack menu button"), Sense::click());
         draw_icon(
@@ -3120,7 +3249,7 @@ impl RackPanel {
         close |= ui
             .interact(px(margin), ui.id().with("rack margin"), Sense::click())
             .clicked();
-        close
+        (close, undo)
     }
 
     /// The open card menu, rack menu or dialog, and what picking from them does.

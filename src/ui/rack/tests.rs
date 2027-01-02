@@ -892,6 +892,7 @@ impl Rig {
                     all.preset = all.preset.take().or(a.preset);
                     all.picker = all.picker.or(a.picker);
                     all.soundfont = all.soundfont.or(a.soundfont);
+                    all.undo = all.undo.or(a.undo);
                     all.close |= a.close;
                     all.touch = all.touch.or(a.touch);
                     all.ask_delete = all.ask_delete.or(a.ask_delete);
@@ -3759,6 +3760,14 @@ fn the_chrome_is_full_screen_below_20_u_with_margins_from_1_5_down_to_0_5_u() {
     assert!(!side.full && side.close.is_none());
     assert_eq!((side.margin, side.header_bottom), (48.0, 41.0));
     assert_eq!(side.bar, Rect::from_x_y_ranges(578.0..=1122.0, 0.0..=39.0));
+    assert_eq!(
+        side.undo,
+        Rect::from_min_size(pos2(1083.0, 0.0), vec2(39.0, 39.0))
+    );
+    assert_eq!(
+        side.name,
+        Rect::from_x_y_ranges(617.0..=1083.0, 0.0..=39.0)
+    );
     let tab = collapse_tab(rack, u, 270.0);
     assert_eq!(
         (tab.left(), tab.width(), tab.center().y),
@@ -3776,7 +3785,11 @@ fn the_chrome_is_full_screen_below_20_u_with_margins_from_1_5_down_to_0_5_u() {
         full.close,
         Some(Rect::from_min_size(pos2(470.0, 0.0), vec2(54.0, 54.0)))
     );
-    assert_eq!(full.name, Rect::from_x_y_ranges(70.0..=470.0, 0.0..=54.0));
+    assert_eq!(
+        full.undo,
+        Rect::from_min_size(pos2(416.0, 0.0), vec2(54.0, 54.0))
+    );
+    assert_eq!(full.name, Rect::from_x_y_ranges(70.0..=416.0, 0.0..=54.0));
 }
 
 #[test]
@@ -4968,4 +4981,61 @@ fn native_randomise_excludes_radiant_lemon_and_hosted_plugins() {
         randomisable_module(&ModuleInstance::new(6, 3)),
         "native effect"
     );
+}
+
+
+#[test]
+fn rack_undo_groups_module_edits_and_keeps_channel_histories_separate() {
+    let mut panel = RackPanel::default();
+    let first = ModuleInstance::new(6, 2);
+    let mut later_same_module = first.clone();
+    later_same_module.params[1] = 0.9;
+    let second = ModuleInstance::new(11, 3);
+
+    panel.remember_undo(41, first.clone());
+    panel.remember_undo(41, later_same_module);
+    panel.remember_undo(41, second.clone());
+    assert!(panel.can_undo(41));
+    assert!(!panel.can_undo(42));
+
+    panel.finish_undo(41);
+    let restored = panel.take_undo(41).expect("one grouped undo step");
+    assert_eq!(restored, vec![first, second]);
+    assert!(!panel.can_undo(41));
+}
+
+#[test]
+fn rack_header_undo_restores_the_last_plugin_control_gesture() {
+    let mut rig = Rig::new(&[6]);
+    let card = rig.cards()[0];
+    let content = content_rect(card, 5.5, U);
+    let before = rig.module(2).clone();
+    let drive = panels::place(
+        panels::panel_for(6).unwrap(),
+        &before,
+        &PanelState::default(),
+        content,
+        U,
+    )
+    .into_iter()
+    .find(|(label, _)| label.id == 3)
+    .unwrap()
+    .1;
+
+    rig.drag(drive.center(), vec2(0.0, -200.0));
+    assert_ne!(rig.module(2).params[1], before.params[1]);
+    rig.button(drive.center() + vec2(0.0, -200.0), false);
+    assert!(rig.rack.can_undo(rig.channel.id));
+
+    let undo = Chrome::new(rack_rect(SCREEN), U).undo.center();
+    rig.click(undo);
+    let restored = rig.actions.undo.take().expect("header undo action");
+    assert_eq!(restored, vec![before]);
+}
+
+
+#[test]
+fn opening_the_analyzer_does_not_create_a_fake_undo_step() {
+    let mut rig = Rig::new(&[26]);
+    assert!(!rig.rack.can_undo(rig.channel.id));
 }

@@ -3764,10 +3764,7 @@ fn the_chrome_is_full_screen_below_20_u_with_margins_from_1_5_down_to_0_5_u() {
         side.undo,
         Rect::from_min_size(pos2(1083.0, 0.0), vec2(39.0, 39.0))
     );
-    assert_eq!(
-        side.name,
-        Rect::from_x_y_ranges(617.0..=1083.0, 0.0..=39.0)
-    );
+    assert_eq!(side.name, Rect::from_x_y_ranges(617.0..=1083.0, 0.0..=39.0));
     let tab = collapse_tab(rack, u, 270.0);
     assert_eq!(
         (tab.left(), tab.width(), tab.center().y),
@@ -4983,7 +4980,6 @@ fn native_randomise_excludes_radiant_lemon_and_hosted_plugins() {
     );
 }
 
-
 #[test]
 fn rack_undo_groups_module_edits_and_keeps_channel_histories_separate() {
     let mut panel = RackPanel::default();
@@ -5032,7 +5028,6 @@ fn rack_header_undo_restores_the_last_plugin_control_gesture() {
     let restored = rig.actions.undo.take().expect("header undo action");
     assert_eq!(restored, vec![before]);
 }
-
 
 #[test]
 fn opening_the_analyzer_does_not_create_a_fake_undo_step() {

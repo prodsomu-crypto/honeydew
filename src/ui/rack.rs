@@ -3165,7 +3165,11 @@ impl RackPanel {
         let undo_response = ui.interact(
             undo_rect,
             ui.id().with("rack undo"),
-            if can_undo { Sense::click() } else { Sense::hover() },
+            if can_undo {
+                Sense::click()
+            } else {
+                Sense::hover()
+            },
         );
         if can_undo && widgets::hovered(ui, &undo_response) {
             let lit = crate::ui::buttons::hover_lit(ink);

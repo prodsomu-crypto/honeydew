@@ -1885,7 +1885,13 @@ impl RackPanel {
             if held != Some(id) && !ui.clip_rect().intersects(card) {
                 continue;
             }
-            let before = capture_undo.then(|| module.clone());
+            let capture_before = capture_undo
+                && ui.input(|i| {
+                    i.pointer
+                        .interact_pos()
+                        .is_some_and(|pos| card.contains(pos))
+                });
+            let before = capture_before.then(|| module.clone());
             let edits = self.card(
                 ui,
                 cx,

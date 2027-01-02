@@ -5034,3 +5034,14 @@ fn opening_the_analyzer_does_not_create_a_fake_undo_step() {
     let mut rig = Rig::new(&[26]);
     assert!(!rig.rack.can_undo(rig.channel.id));
 }
+
+#[test]
+fn rack_undo_capture_includes_the_active_full_screen_editor() {
+    let card = Rect::from_min_size(pos2(100.0, 100.0), vec2(220.0, 180.0));
+    let fullscreen = Rect::from_min_size(Pos2::ZERO, vec2(400.0, 800.0));
+
+    assert!(undo_capture_contains(card, None, pos2(120.0, 130.0)));
+    assert!(!undo_capture_contains(card, None, pos2(300.0, 500.0)));
+    assert!(undo_capture_contains(card, Some(fullscreen), pos2(300.0, 500.0)));
+    assert!(!undo_capture_contains(card, Some(fullscreen), pos2(500.0, 500.0)));
+}

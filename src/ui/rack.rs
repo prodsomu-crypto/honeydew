@@ -1457,6 +1457,11 @@ struct CardEdits {
     pitch_export: Option<PitchMidiExport>,
 }
 
+/// Whether a pointer event can edit the module in its card or its active full-screen editor.
+fn undo_capture_contains(card: Rect, full_screen_editor: Option<Rect>, pos: Pos2) -> bool {
+    card.contains(pos) || full_screen_editor.is_some_and(|rect| rect.contains(pos))
+}
+
 /// A single rack undo step: the pre-edit state of each module touched by one pointer gesture.
 #[derive(Debug, Default)]
 struct RackUndoStep {
@@ -1884,11 +1889,13 @@ impl RackPanel {
             if held != Some(id) && !ui.clip_rect().intersects(card) {
                 continue;
             }
+            let full_screen_editor = (self.radiant_full == Some((self.channel, id)))
+                .then(|| ui.ctx().content_rect());
             let capture_before = capture_undo
                 && ui.input(|i| {
-                    i.pointer
-                        .interact_pos()
-                        .is_some_and(|pos| card.contains(pos))
+                    i.pointer.interact_pos().is_some_and(|pos| {
+                        undo_capture_contains(card, full_screen_editor, pos)
+                    })
                 });
             let before = capture_before.then(|| module.clone());
             let edits = self.card(

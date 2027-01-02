@@ -439,10 +439,20 @@ pub fn cstm_from_settings(
                     put(fields, settings, &mut out);
                     return Some(out);
                 }
-                // Upgrade the legacy Analyzer layout by appending the new fields after its
-                // complete 128-byte payload. This preserves every byte of its saved view state.
+                // A legacy Analyzer (128 bytes) has no pitch controls yet. Keep it byte-for-byte
+                // compatible while only its original controls change; append the pitch fields only
+                // when one of those new controls is actually edited.
                 if type_id == 26 && p.len() >= 128 && new_len == 140 {
+                    let pitch_changed = ANALYZER[11..].iter().any(|field| {
+                        settings
+                            .get(&field.n)
+                            .is_some_and(|&value| !value.is_nan() && value != field.default)
+                    });
                     let mut out = p.to_vec();
+                    if !pitch_changed {
+                        put(&ANALYZER[..11], settings, &mut out);
+                        return Some(out);
+                    }
                     out.extend_from_slice(&new?[p.len()..]);
                     put(fields, settings, &mut out);
                     return Some(out);
@@ -745,6 +755,7 @@ mod tests {
     fn analyzer_blob() -> Vec<u8> {
         let mut blob = le(&[0.6, 0.5, 1.0, 0.0, 0.7, 1.0, 0.0, 0.2, 0.75, 0.4, 0.9]);
         blob.extend((0..84).map(|i| i as u8 ^ 0xA5));
+        blob.extend(le(&[0.8, 0.6, 0.9]));
         blob
     }
 
@@ -859,6 +870,9 @@ mod tests {
                     (8, 3.0),
                     (9, 0.4),
                     (12, 0.9),
+                    (13, 0.8),
+                    (21, 0.6),
+                    (22, 0.9),
                 ]),
             ),
             (
@@ -890,6 +904,7 @@ mod tests {
         assert_eq!(default_blob(25), pitcher);
         let mut analyzer = le(&[0.0, 1.0, 0.5, 1.0, 0.5, 0.0, 0.0, 0.5, 0.0, 1.0, 0.5]);
         analyzer.extend(analyzer_view());
+        analyzer.extend(le(&[0.142_857_15, 0.4, 0.718_75]));
         assert_eq!(default_blob(26), analyzer);
         // A Slicer writes no blob of its own: only one with a loop, which the wiring makes.
         assert_eq!(cstm_from_settings(33, &map([(3100, 0.6)]), None), None);
@@ -1085,6 +1100,33 @@ mod tests {
                 "type {type_id}"
             );
         }
+    }
+
+    #[test]
+    fn legacy_analyzer_migrates_only_when_a_new_pitch_control_changes() {
+        let mut legacy = le(&[0.6, 0.5, 1.0, 0.0, 0.7, 1.0, 0.0, 0.2, 0.75, 0.4, 0.9]);
+        legacy.extend((0..84).map(|i| i as u8 ^ 0xA5));
+        assert_eq!(legacy.len(), 128);
+
+        let original = settings_from_cstm(26, &legacy).unwrap();
+        let mut old_control_edit = original.clone();
+        old_control_edit.insert(12, 0.75);
+        let saved = cstm_from_settings(26, &old_control_edit, Some(&legacy)).unwrap();
+        assert_eq!(saved.len(), 128, "editing an original control must not migrate");
+        assert_eq!(&saved[44..], &legacy[44..], "the saved view state must stay intact");
+        assert_eq!(settings_from_cstm(26, &saved).unwrap()[&12], 0.75);
+
+        let mut pitch_edit = original;
+        pitch_edit.insert(13, 0.8);
+        pitch_edit.insert(21, 0.6);
+        pitch_edit.insert(22, 0.9);
+        let upgraded = cstm_from_settings(26, &pitch_edit, Some(&legacy)).unwrap();
+        assert_eq!(upgraded.len(), 140);
+        assert_eq!(&upgraded[..128], &legacy[..], "migration must preserve the legacy payload");
+        let restored = settings_from_cstm(26, &upgraded).unwrap();
+        assert_eq!(restored[&13], 0.8);
+        assert_eq!(restored[&21], 0.6);
+        assert_eq!(restored[&22], 0.9);
     }
 
     #[test]

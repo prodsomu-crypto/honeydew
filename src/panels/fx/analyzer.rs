@@ -2063,10 +2063,13 @@ pub const REFERENCE: Reference = Reference {
         (8, 0.0),
         (9, 1.0),
         (12, 0.5),
+        (13, 0.142_857_15),
         (14, 2.0),
         (15, 1.0),
         (16, 1.0),
         (17, 0.5),
+        (21, 0.4),
+        (22, 0.718_75),
         // The Spectrum's tilt: the default, and the continuous `dB/oct` value used by `Custom`.
         (TILT, 2.0),
         (TILT_STEP, TILT_STEP_DEFAULT),
@@ -2124,7 +2127,14 @@ pub const REFERENCE: Reference = Reference {
         Case {
             name: "PITCH",
             tab: 4,
-            rows: &[graph(11), slider(12, "Reference").value("440 Hz"), TABS],
+            rows: &[
+                graph(11),
+                row(12, Widget::Knob, "Reference", [11.8, 0.0, 2.2, 1.635]).value("440.00 Hz"),
+                row(13, Widget::Knob, "Min Hz", [11.8, 1.635, 2.2, 1.635]).value("40 Hz"),
+                row(21, Widget::Knob, "Max Hz", [11.8, 3.27, 2.2, 1.635]).value("1500 Hz"),
+                row(22, Widget::Knob, "Clarity", [11.8, 4.905, 2.2, 1.635]).value("88%"),
+                TABS,
+            ],
             ..Case::DEFAULT
         },
         Case {
@@ -2176,6 +2186,12 @@ mod live {
     /// The Analyzer's slab after `seconds` of `signal(t) -> (L, R)` at 48 kHz.
     fn slab(seconds: f32, signal: impl Fn(f32) -> (f32, f32)) -> Vec<f32> {
         let mut effect = AudioEffect::new(26, 48_000.0).unwrap();
+        // Match the rack: analysis is populated only while watched, and YIN is enabled
+        // only when the Pitch page is selected.
+        effect.watch(seconds + 1.0);
+        effect
+            .set_analyzer(honeydew_audio::analysis::analyzer::Setting::PitchActive(true))
+            .unwrap();
         let frames = (seconds * 48_000.0) as usize;
         let (mut l, mut r): (Vec<f32>, Vec<f32>) =
             (0..frames).map(|i| signal(i as f32 / 48_000.0)).unzip();
@@ -2685,7 +2701,7 @@ mod live {
         let p = card.plot(11);
         card.click(pos2(p.right() - 0.5 * U, p.center().y));
         assert!(
-            card.texts().iter().any(|t| t == "A4 +0%"),
+            card.texts().iter().any(|t| t == "A4 +0.0¢"),
             "{:?}",
             card.texts()
         );
@@ -2718,7 +2734,7 @@ mod live {
             let mut card = flagged(Card::new(4, &[], Some(slab(6.0, tone(220.0, 0.5)))));
             let p = card.plot(11);
             card.click(pos2(p.right() - 0.5 * U, p.center().y));
-            let note = format!("{a} +0%");
+            let note = format!("{a} +0.0¢");
             assert!(card.texts().contains(&note), "{offset}: {:?}", card.texts());
         }
     }

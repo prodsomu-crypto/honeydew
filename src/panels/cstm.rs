@@ -1112,8 +1112,16 @@ mod tests {
         let mut old_control_edit = original.clone();
         old_control_edit.insert(12, 0.75);
         let saved = cstm_from_settings(26, &old_control_edit, Some(&legacy)).unwrap();
-        assert_eq!(saved.len(), 128, "editing an original control must not migrate");
-        assert_eq!(&saved[44..], &legacy[44..], "the saved view state must stay intact");
+        assert_eq!(
+            saved.len(),
+            128,
+            "editing an original control must not migrate"
+        );
+        assert_eq!(
+            &saved[44..],
+            &legacy[44..],
+            "the saved view state must stay intact"
+        );
         assert_eq!(settings_from_cstm(26, &saved).unwrap()[&12], 0.75);
 
         let mut pitch_edit = original;
@@ -1122,7 +1130,11 @@ mod tests {
         pitch_edit.insert(22, 0.9);
         let upgraded = cstm_from_settings(26, &pitch_edit, Some(&legacy)).unwrap();
         assert_eq!(upgraded.len(), 140);
-        assert_eq!(&upgraded[..128], &legacy[..], "migration must preserve the legacy payload");
+        assert_eq!(
+            &upgraded[..128],
+            &legacy[..],
+            "migration must preserve the legacy payload"
+        );
         let restored = settings_from_cstm(26, &upgraded).unwrap();
         assert_eq!(restored[&13], 0.8);
         assert_eq!(restored[&21], 0.6);

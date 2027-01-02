@@ -2190,7 +2190,9 @@ mod live {
         // only when the Pitch page is selected.
         effect.watch(seconds + 1.0);
         effect
-            .set_analyzer(honeydew_audio::analysis::analyzer::Setting::PitchActive(true))
+            .set_analyzer(honeydew_audio::analysis::analyzer::Setting::PitchActive(
+                true,
+            ))
             .unwrap();
         let frames = (seconds * 48_000.0) as usize;
         let (mut l, mut r): (Vec<f32>, Vec<f32>) =

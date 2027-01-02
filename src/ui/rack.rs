@@ -1652,6 +1652,7 @@ impl RackPanel {
                 }
             }
             None => {
+                self.finish_undo(self.channel_id);
                 *self = Self {
                     panels,
                     undo: std::mem::take(&mut self.undo),
@@ -1759,6 +1760,11 @@ impl RackPanel {
         let rack = Rect::from_min_max(px.min.round(), px.max.round());
         let rect = rack / ppp;
         let mut actions = RackActions::default();
+        // Only clone a module while an input event could be changing one of its controls.
+        // This avoids per-frame copies of plugin state on low-power devices.
+        let capture_undo = ui.input(|i| {
+            i.pointer.any_down() || i.pointer.any_pressed() || i.pointer.any_released()
+        });
         // The links of the channel's `CCLK`: its bound controls' `Unlink from MIDI CC`.
         panels::set_cc_links(ui.ctx(), links::links(&channel.file.cc_links));
         ui.painter().rect_filled(rect, 0.0, contrast);
@@ -1879,7 +1885,7 @@ impl RackPanel {
             if held != Some(id) && !ui.clip_rect().intersects(card) {
                 continue;
             }
-            let before = module.clone();
+            let before = capture_undo.then(|| module.clone());
             let edits = self.card(
                 ui,
                 cx,
@@ -1890,7 +1896,9 @@ impl RackPanel {
                 if input { 1 } else { 2 },
             );
             // Runtime-only panel signals (for example the Analyzer's active-tab flag) are not edits.
-            if !edits.changed.is_empty() || edits.stored {
+            if (!edits.changed.is_empty() || edits.stored)
+                && let Some(before) = before
+            {
                 self.remember_undo(channel.id, before);
             }
             // The name label's gestures: a double tap is the menu's `Minimize` / `Maximize`, a long press holds the
@@ -1990,14 +1998,16 @@ impl RackPanel {
         if undo {
             actions.undo = self.take_undo(channel.id);
         }
-        let popup_before = [
-            self.card_menu
-                .and_then(|(id, _)| channel.rack.get(id).cloned()),
-            self.dialog
-                .and_then(|(id, _)| channel.rack.get(id).cloned()),
-        ];
+        let popup_before = capture_undo.then(|| {
+            [
+                self.card_menu
+                    .and_then(|(id, _)| channel.rack.get(id).cloned()),
+                self.dialog
+                    .and_then(|(id, _)| channel.rack.get(id).cloned()),
+            ]
+        });
         self.popups(ui, cx, index, channel, &mut actions);
-        for before in popup_before.into_iter().flatten() {
+        for before in popup_before.into_iter().flatten().flatten() {
             if channel
                 .rack
                 .get(before.instance_id)

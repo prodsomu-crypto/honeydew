@@ -5042,6 +5042,14 @@ fn rack_undo_capture_includes_the_active_full_screen_editor() {
 
     assert!(undo_capture_contains(card, None, pos2(120.0, 130.0)));
     assert!(!undo_capture_contains(card, None, pos2(300.0, 500.0)));
-    assert!(undo_capture_contains(card, Some(fullscreen), pos2(300.0, 500.0)));
-    assert!(!undo_capture_contains(card, Some(fullscreen), pos2(500.0, 500.0)));
+    assert!(undo_capture_contains(
+        card,
+        Some(fullscreen),
+        pos2(300.0, 500.0)
+    ));
+    assert!(!undo_capture_contains(
+        card,
+        Some(fullscreen),
+        pos2(500.0, 500.0)
+    ));
 }
